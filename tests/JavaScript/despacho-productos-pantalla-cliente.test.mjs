@@ -27,7 +27,7 @@ const typographySource = readFileSync(
 test("la pantalla de productos usa un contrato distinto al de Minorista", () => {
   assert.match(
     consumerSource,
-    /from "\.\/product-dispatch-customer-display\.js"/
+    /from "\.\/product-dispatch-customer-display\.js(?:\?v=\d+)?"/
   );
   assert.doesNotMatch(consumerSource, /retail-customer-display\.js/);
   assert.doesNotMatch(consumerSource, /pantalla-cliente-minorista/);
@@ -149,7 +149,7 @@ test("ofrece pantalla completa y selección del monitor del cliente", () => {
   assert.match(consumerSource, /globalThis\.getScreenDetails\(\)/);
   assert.match(
     consumerSource,
-    /document\.documentElement\.requestFullscreen\(\{ navigationUI: "hide", screen \}\)/
+    /windowPlacement\.fullscreenOnScreen\(screen\)/
   );
   assert.match(consumerSource, /elements\.screenList\.replaceChildren\(\)/);
   assert.match(consumerSource, /requestFullscreenOnScreen\(screen, index\)/);

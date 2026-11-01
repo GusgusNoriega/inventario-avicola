@@ -256,6 +256,7 @@ export function printProductDispatchTicket(response, options = {}) {
   const ticket = ticketData(response);
   const printFrame = document.createElement("iframe");
   let cleanupTimer = null;
+  let cleanedUp = false;
 
   printFrame.className = "ticket-print-frame";
   printFrame.title = `Impresión de ${ticket.code || ticket.codigo || "ticket"}`;
@@ -270,15 +271,19 @@ export function printProductDispatchTicket(response, options = {}) {
     }
 
     const cleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
       if (cleanupTimer) window.clearTimeout(cleanupTimer);
       printFrame.remove();
+      options.onAfterPrint?.();
     };
 
     printWindow.addEventListener("afterprint", cleanup, { once: true });
     cleanupTimer = window.setTimeout(cleanup, 60000);
     window.setTimeout(() => {
       try {
-        printWindow.focus();
+        options.onBeforePrint?.();
+        if (options.focus !== false) printWindow.focus();
         printWindow.print();
         options.onSuccess?.();
       } catch (error) {

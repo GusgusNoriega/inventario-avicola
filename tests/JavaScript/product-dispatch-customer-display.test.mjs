@@ -242,6 +242,7 @@ test("el payload redondea los valores y conserva una allowlist pública exacta",
     producerId: "product-dispatch-tab-a",
     producerInstance: 8001,
     revision: 3,
+    printingUntil: 0,
     companyTitle: "La Central de los Pollos",
     activeList: {
       number: 2,

@@ -2,9 +2,11 @@ import {
   buildProductDispatchCustomerDisplayChannelName,
   buildProductDispatchCustomerDisplayStorageKey,
   productDispatchCustomerDisplayPayloadMatches,
+  productDispatchCustomerDisplayIsPrinting,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_REQUEST_TYPE,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_RESET_TYPE
-} from "./product-dispatch-customer-display.js";
+} from "./product-dispatch-customer-display.js?v=20261101";
+import { createProductCustomerDisplayWindowPlacement } from "./product-dispatch-customer-display-window.js";
 import { initializeProductCustomerDisplayTypography } from "./product-dispatch-customer-display-typography.js";
 import { formatWeightValue } from "./despacho-productos-despacho-utils.js";
 
@@ -52,6 +54,8 @@ let lastPayloadTimestamp = 0;
 let lastRevision = 0;
 let lastProducerInstance = 0;
 let typographySettings = null;
+let lastPayload = null;
+const windowPlacement = createProductCustomerDisplayWindowPlacement({ window: globalThis, document });
 
 function normalizeNumber(value) {
   if (value === null || value === undefined || String(value).trim() === "") return null;
@@ -114,6 +118,7 @@ function clearDisplay(statusMessage = "Esperando despacho", removeStorage = fals
   elements.announcement.textContent = "";
   renderEmptyRow();
   lastUpdateAt = 0;
+  lastPayload = null;
   if (removeStorage) removeStoredState();
 }
 
@@ -203,7 +208,8 @@ function renderPayload(payload) {
     && payloadProducerInstance > 0;
 
   if (
-    (hasTimestamp && Date.now() - payloadTimestamp > DISPLAY_TTL_MS)
+    (hasTimestamp && Date.now() - payloadTimestamp > DISPLAY_TTL_MS
+      && !productDispatchCustomerDisplayIsPrinting(payload))
     || payloadIsOlder({
       payloadTimestamp,
       payloadRevision,
@@ -259,6 +265,10 @@ function renderPayload(payload) {
   }
   if (hasRevision) lastRevision = payloadRevision;
   if (hasTimestamp) lastPayloadTimestamp = payloadTimestamp;
+  if (lastPayload?.printingUntil && !productDispatchCustomerDisplayIsPrinting(payload)) {
+    windowPlacement.restore();
+  }
+  lastPayload = payload;
   lastUpdateAt = Date.now();
 }
 
@@ -282,7 +292,8 @@ function readStoredState() {
   try {
     const payload = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
     const payloadTimestamp = Date.parse(payload?.updatedAt || "");
-    if (Number.isFinite(payloadTimestamp) && Date.now() - payloadTimestamp > DISPLAY_TTL_MS) {
+    if (Number.isFinite(payloadTimestamp) && Date.now() - payloadTimestamp > DISPLAY_TTL_MS
+      && !productDispatchCustomerDisplayIsPrinting(payload)) {
       clearDisplay("Esperando despacho", true);
       return;
     }
@@ -321,25 +332,11 @@ async function requestFullscreenOnScreen(screen, index) {
   const name = screenName(screen, index);
   setScreenFeedback(`Abriendo ${name}…`);
   try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    await document.documentElement.requestFullscreen({ navigationUI: "hide", screen });
+    await windowPlacement.fullscreenOnScreen(screen);
     elements.screenDialog.close();
     elements.chooseScreenLabel.textContent = "Cambiar monitor";
   } catch {
-    try {
-      globalThis.moveTo(
-        Number(screen.availLeft) || Number(screen.left) || 0,
-        Number(screen.availTop) || Number(screen.top) || 0
-      );
-      globalThis.resizeTo(
-        Number(screen.availWidth) || Number(screen.width),
-        Number(screen.availHeight) || Number(screen.height)
-      );
-      await document.documentElement.requestFullscreen({ navigationUI: "hide" });
-      elements.screenDialog.close();
-    } catch {
-      setScreenFeedback(`No fue posible abrir ${name}. Revisa el permiso de ventanas.`, true);
-    }
+    setScreenFeedback(`No fue posible abrir ${name}. Revisa el permiso de ventanas.`, true);
   }
 }
 
@@ -439,7 +436,10 @@ elements.fullscreen.addEventListener("click", async () => {
   typographySettings?.close({ restoreFocus: false });
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
-    else await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+    else {
+      windowPlacement.rememberCurrentWindow();
+      await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+    }
   } catch {
     // El usuario también puede usar F11 si su navegador restringe esta acción.
   }
@@ -455,11 +455,18 @@ document.addEventListener("fullscreenchange", () => {
     : "Pantalla completa";
   elements.fullscreenLabel.textContent = label;
   elements.fullscreen.setAttribute("aria-label", label);
+  windowPlacement.restore();
 });
+
+globalThis.addEventListener("pagehide", () => windowPlacement.cancelRestore());
 
 globalThis.setInterval(() => {
   requestCurrentState();
   if (lastUpdateAt && Date.now() - lastUpdateAt > DISPLAY_TTL_MS) {
+    if (productDispatchCustomerDisplayIsPrinting(lastPayload)) {
+      elements.status.textContent = "Imprimiendo ticket…";
+      return;
+    }
     clearDisplay("Esperando despacho", true);
   }
 }, 2000);

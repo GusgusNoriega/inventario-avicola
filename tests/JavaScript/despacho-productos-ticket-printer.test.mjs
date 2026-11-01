@@ -365,3 +365,100 @@ test("la impresión usa un marco oculto y abre directamente el diálogo del nave
     else globalThis.window = previousWindow;
   }
 });
+
+function printerLifecycleHarness(t, { failPrint = false, missingWindow = false } = {}) {
+  const previousDocument = globalThis.document;
+  const previousWindow = globalThis.window;
+  t.after(() => {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+  const calls = [];
+  const frames = [];
+  const timers = new Map();
+  let sequence = 0;
+  globalThis.document = {
+    createElement(tag) {
+      assert.equal(tag, "iframe");
+      const listeners = {};
+      const printListeners = {};
+      const frame = {
+        setAttribute() {},
+        addEventListener(type, callback) { listeners[type] = callback; },
+        remove() { calls.push("remove"); },
+        listeners, printListeners,
+        contentWindow: missingWindow ? null : {
+          addEventListener(type, callback) { printListeners[type] = callback; },
+          focus() { calls.push("focus"); },
+          print() { calls.push("print"); if (failPrint) throw new Error("Impresora no disponible"); }
+        }
+      };
+      frames.push(frame);
+      return frame;
+    },
+    body: { appendChild(frame) { frame.listeners.load(); } }
+  };
+  globalThis.window = {
+    setTimeout(callback, delay) { const id = ++sequence; timers.set(id, { callback, delay }); return id; },
+    clearTimeout(id) { timers.delete(id); }
+  };
+  return {
+    calls, frames, timers,
+    options: {
+      focus: false,
+      onBeforePrint: () => calls.push("before"),
+      onAfterPrint: () => calls.push("after"),
+      onSuccess: () => calls.push("success"),
+      onError: () => calls.push("error")
+    },
+    run(delay) {
+      for (const [id, timer] of [...timers]) {
+        if (timer.delay !== delay) continue;
+        timers.delete(id);
+        timer.callback();
+      }
+    }
+  };
+}
+
+test("el despacho imprime sin enfocar el marco y termina una sola vez al cerrar o cancelar el diálogo", (t) => {
+  const h = printerLifecycleHarness(t);
+  printProductDispatchTicket({ code: "PD-PRUEBA" }, h.options);
+  h.run(150);
+  assert.deepEqual(h.calls, ["before", "print", "success"]);
+  h.frames[0].printListeners.afterprint();
+  h.frames[0].printListeners.afterprint();
+  assert.deepEqual(h.calls, ["before", "print", "success", "remove", "after"]);
+  assert.equal(h.timers.size, 0);
+});
+
+test("una excepción de impresión libera el estado y permite reintentar el mismo ticket", (t) => {
+  const h = printerLifecycleHarness(t, { failPrint: true });
+  const ticket = { code: "PD-REINTENTO" };
+  printProductDispatchTicket(ticket, h.options);
+  h.run(150);
+  assert.deepEqual(h.calls, ["before", "print", "remove", "after", "error"]);
+  printProductDispatchTicket(ticket, h.options);
+  h.run(150);
+  assert.equal(h.frames.length, 2);
+  assert.equal(h.frames[0].srcdoc, h.frames[1].srcdoc);
+  assert.equal(h.calls.filter((call) => call === "after").length, 2);
+});
+
+test("la limpieza de respaldo libera la impresión aunque el navegador no emita afterprint", (t) => {
+  const h = printerLifecycleHarness(t);
+  printProductDispatchTicket({ code: "PD-RESPALDO" }, h.options);
+  h.run(150);
+  h.run(60000);
+  h.frames[0].printListeners.afterprint();
+  assert.equal(h.calls.filter((call) => call === "after").length, 1);
+  assert.equal(h.calls.filter((call) => call === "remove").length, 1);
+});
+
+test("si el marco no carga, informa el error sin anunciar una impresión activa", (t) => {
+  const h = printerLifecycleHarness(t, { missingWindow: true });
+  printProductDispatchTicket({ code: "PD-ERROR" }, h.options);
+  assert.deepEqual(h.calls, ["remove", "error"]);
+});

@@ -30,15 +30,16 @@ import {
   tareKilogramsToGrams,
   validateUnitPrice
 } from "./despacho-productos-despacho-utils.js";
-import { printProductDispatchTicket } from "./despacho-productos-ticket-printer.js";
+import { printProductDispatchTicket } from "./despacho-productos-ticket-printer.js?v=20261101";
 import {
   buildProductDispatchCustomerDisplayChannelName,
   buildProductDispatchCustomerDisplayPayload,
   buildProductDispatchCustomerDisplayStorageKey,
   resolveProductDispatchCustomerDisplayPreview,
+  PRODUCT_DISPATCH_CUSTOMER_DISPLAY_PRINT_TTL_MS,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_REQUEST_TYPE,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_RESET_TYPE
-} from "./product-dispatch-customer-display.js";
+} from "./product-dispatch-customer-display.js?v=20261101";
 import {
   buildTypographyPresetValues,
   defaultTypographyValues,
@@ -380,6 +381,9 @@ let lastProductCustomerDisplayStorageWrite = 0;
 let pendingProductCustomerDisplayStoragePayload = null;
 let productCustomerDisplayStorageTimer = null;
 let productCustomerDisplayHeartbeatTimer = null;
+let productCustomerDisplayWindow = null;
+let productCustomerDisplayWindowUrl = "";
+const productCustomerDisplayPrintJobs = new Map();
 
 function activeDraft() {
   return state.drafts[state.activeIndex];
@@ -500,6 +504,7 @@ function buildCurrentProductCustomerDisplayState() {
     producerInstance: PRODUCT_CUSTOMER_DISPLAY_PRODUCER_INSTANCE,
     revision: ++productCustomerDisplayRevision,
     updatedAt: new Date().toISOString(),
+    printingUntil: Math.max(0, ...productCustomerDisplayPrintJobs.values()),
     companyTitle: state.catalog.customer_display_title,
     activeList: {
       number: state.activeIndex + 1,
@@ -647,12 +652,23 @@ function openProductCustomerDisplay(event) {
   displayUrl.searchParams.set("source", PRODUCT_CUSTOMER_DISPLAY_PRODUCER_ID);
   displayUrl.searchParams.set("branch", productCustomerDisplayBranchId);
   displayUrl.searchParams.set("user", String(currentUserId));
+  if (
+    productCustomerDisplayWindow
+    && !productCustomerDisplayWindow.closed
+    && productCustomerDisplayWindowUrl === displayUrl.toString()
+  ) {
+    // Reutilizar la ventana evita recargarla y perder el monitor o pantalla completa.
+    productCustomerDisplayWindow.focus();
+    return;
+  }
   const displayWindow = globalThis.open(
     displayUrl.toString(),
     `pantalla-cliente-productos-${PRODUCT_CUSTOMER_DISPLAY_PRODUCER_ID}`,
     "popup=yes,width=1366,height=768,resizable=yes,scrollbars=no"
   );
   if (displayWindow) {
+    productCustomerDisplayWindow = displayWindow;
+    productCustomerDisplayWindowUrl = displayUrl.toString();
     displayWindow.focus();
     return;
   }
@@ -1806,6 +1822,21 @@ function showTicketToast(ticket, printed, printError = null) {
   elements.retryPrint.hidden = !printError;
 }
 
+function productCustomerDisplayPrintOptions() {
+  const job = Symbol("product-dispatch-print");
+  return {
+    focus: false,
+    onBeforePrint() {
+      productCustomerDisplayPrintJobs.set(job, Date.now() + PRODUCT_DISPATCH_CUSTOMER_DISPLAY_PRINT_TTL_MS);
+      publishProductCustomerDisplayState(true);
+    },
+    onAfterPrint() {
+      productCustomerDisplayPrintJobs.delete(job);
+      publishProductCustomerDisplayState(true);
+    }
+  };
+}
+
 async function saveActiveDraft(shouldPrint = false) {
   const draft = activeDraft();
   if (!draft.items.length || state.saving) return;
@@ -1833,6 +1864,7 @@ async function saveActiveDraft(shouldPrint = false) {
     if (shouldPrint) {
       try {
         printProductDispatchTicket(ticket, {
+          ...productCustomerDisplayPrintOptions(),
           currency: state.catalog.currency,
           productTicketTitle: state.catalog.product_ticket_title,
           ticketMessage: state.catalog.ticket_message,
@@ -1864,6 +1896,7 @@ function retryPrint() {
   const ticket = state.pendingPrintTicket;
   try {
     printProductDispatchTicket(ticket, {
+      ...productCustomerDisplayPrintOptions(),
       currency: state.catalog.currency,
       productTicketTitle: state.catalog.product_ticket_title,
       ticketMessage: state.catalog.ticket_message,

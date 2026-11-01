@@ -4,6 +4,17 @@ export const PRODUCT_DISPATCH_CUSTOMER_DISPLAY_REQUEST_TYPE =
   "product-dispatch-customer-display-request";
 export const PRODUCT_DISPATCH_CUSTOMER_DISPLAY_RESET_TYPE =
   "product-dispatch-customer-display-reset";
+export const PRODUCT_DISPATCH_CUSTOMER_DISPLAY_PRINT_TTL_MS = 120000;
+
+export function productDispatchCustomerDisplayIsPrinting(payload, now = Date.now()) {
+  const updatedAt = Date.parse(payload?.updatedAt || "");
+  const printingUntil = Number(payload?.printingUntil);
+  return Number.isFinite(updatedAt)
+    && updatedAt <= now + 5000
+    && Number.isFinite(printingUntil)
+    && printingUntil > now
+    && printingUntil <= updatedAt + PRODUCT_DISPATCH_CUSTOMER_DISPLAY_PRINT_TTL_MS;
+}
 
 const MAX_SCOPE_LENGTH = 80;
 const MAX_TITLE_LENGTH = 120;
@@ -234,6 +245,7 @@ export function buildProductDispatchCustomerDisplayPayload({
   producerInstance,
   revision,
   updatedAt,
+  printingUntil = 0,
   companyTitle = "",
   activeList = {},
   preview = {},
@@ -246,6 +258,7 @@ export function buildProductDispatchCustomerDisplayPayload({
     producerId: normalizeScopeValue(producerId),
     producerInstance: normalizeInteger(producerInstance),
     revision: normalizeInteger(revision),
+    printingUntil: normalizeInteger(printingUntil),
     companyTitle: normalizeString(
       companyTitle,
       MAX_TITLE_LENGTH,
