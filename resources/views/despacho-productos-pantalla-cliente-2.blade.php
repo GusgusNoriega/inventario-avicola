@@ -30,11 +30,8 @@
     <section class="pdcd-content" aria-label="Información de la venta en vivo">
       <section class="pdcd-live" aria-labelledby="productCustomerDisplayLiveHeading">
         <div class="pdcd-live-heading">
-          <span id="productCustomerDisplayLiveHeading">Peso neto</span>
-          <div class="pdcd-live-heading-meta">
-            <strong id="productCustomerDisplaySelectedScale" class="pdcd-selected-scale" hidden></strong>
-            <small id="productCustomerDisplayLiveStatus">Sin cálculo</small>
-          </div>
+          <span id="productCustomerDisplayLiveHeading">Balanza</span>
+          <small id="productCustomerDisplayLiveStatus">Sin cálculo</small>
         </div>
         <div class="pdcd-current-product" aria-label="Producto actual">
           <div class="pdcd-current-product-image">

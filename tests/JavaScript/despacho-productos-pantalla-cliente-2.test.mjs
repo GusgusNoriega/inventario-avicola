@@ -51,10 +51,11 @@ test("Despacho 2 publica la balanza elegida y la pantalla cliente 2 muestra su n
   assert.match(dispatchView, /Balanza \{\{ \$scaleNumber \}\}/);
   assert.match(dispatchSource, /selectedScaleNumber: state\.activeScaleIndex \+ 1/);
   assert.match(productDisplayContract, /selectedScaleNumber/);
-  assert.match(customerDisplay2View, /id="productCustomerDisplaySelectedScale"/);
+  assert.match(customerDisplay2View, /id="productCustomerDisplayLiveHeading">Balanza/);
   assert.match(customerDisplay2Source, /Number\(payload\.selectedScaleNumber\)/);
-  assert.match(customerDisplay2Source, /elements\.selectedScale\.textContent = hasSelectedScaleNumber[\s\S]*?`Balanza \$\{selectedScaleNumber\}`/);
-  assert.match(customerDisplay2Styles, /\.pdcd-selected-scale\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(customerDisplay2Source, /elements\.liveHeading\.textContent = hasSelectedScaleNumber[\s\S]*?`Balanza \$\{selectedScaleNumber\}`/);
+  assert.match(customerDisplay2Styles, /\.pdcd-live-heading span \{[^}]*font-size:/);
+  assert.doesNotMatch(customerDisplay2View, /productCustomerDisplaySelectedScale/);
   assert.match(routes, /Route::view\('\/despacho-productos\/despacho-2\/pantalla-cliente', 'despacho-productos-pantalla-cliente-2'/);
 });
 

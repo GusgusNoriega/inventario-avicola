@@ -31,10 +31,10 @@ const STORAGE_KEY = buildProductDispatchCustomerDisplayStorageKey(
 const elements = {
   title: document.getElementById("productCustomerDisplayTitle"),
   status: document.getElementById("productCustomerDisplayStatus"),
+  liveHeading: document.getElementById("productCustomerDisplayLiveHeading"),
   liveNet: document.getElementById("productCustomerDisplayLiveNet"),
   liveAmount: document.getElementById("productCustomerDisplayLiveAmount"),
   liveStatus: document.getElementById("productCustomerDisplayLiveStatus"),
-  selectedScale: document.getElementById("productCustomerDisplaySelectedScale"),
   currentProductImage: document.getElementById("productCustomerDisplayCurrentProductImage"),
   currentProductInitial: document.getElementById("productCustomerDisplayCurrentProductInitial"),
   currentProductName: document.getElementById("productCustomerDisplayCurrentProductName"),
@@ -201,10 +201,9 @@ function clearDisplay(statusMessage = "Esperando despacho", removeStorage = fals
   elements.title.textContent = "Despacho de productos";
   elements.status.textContent = statusMessage;
   elements.status.classList.add("is-waiting");
+  elements.liveHeading.textContent = "Balanza";
   elements.liveNet.textContent = "---";
   elements.liveAmount.textContent = "S/ 0.00";
-  elements.selectedScale.hidden = true;
-  elements.selectedScale.textContent = "";
   renderCurrentProduct(null, true, "PEN");
   elements.liveStatus.textContent = "Sin cálculo";
   elements.listHeading.textContent = "Lista 1";
@@ -342,10 +341,9 @@ function renderPayload(payload) {
   elements.status.classList.remove("is-waiting");
   const selectedScaleNumber = Number(payload.selectedScaleNumber);
   const hasSelectedScaleNumber = selectedScaleNumber === 1 || selectedScaleNumber === 2;
-  elements.selectedScale.hidden = !hasSelectedScaleNumber;
-  elements.selectedScale.textContent = hasSelectedScaleNumber
+  elements.liveHeading.textContent = hasSelectedScaleNumber
     ? `Balanza ${selectedScaleNumber}`
-    : "";
+    : "Balanza";
   elements.liveNet.textContent = currentProductNet === null && previewNet === null
     ? "---"
     : formatWeightValue(currentProductNet ?? previewNet);
