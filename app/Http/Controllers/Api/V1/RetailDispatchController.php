@@ -10,6 +10,7 @@ use App\Models\TerceroRole;
 use App\Models\TicketDespacho;
 use App\Models\TipoBandeja;
 use App\Models\TipoPollo;
+use App\Services\DispatchTicketIntegrity;
 use App\Services\OperationContextService;
 use App\Services\RetailConfigurationService;
 use App\Services\RetailDispatchService;
@@ -148,12 +149,13 @@ class RetailDispatchController extends Controller
         $branch = $this->context->branch($request);
         $companyId = $this->context->companyId($request);
         $station = $this->retailStation($request);
-        $result = $this->dispatches->register(
-            $companyId,
-            $branch,
-            $this->context->actor($request, (int) $branch->id),
-            $request->validated(),
-            $station
+        $actor = $this->context->actor($request, (int) $branch->id);
+        $data = $request->validated();
+        $result = DispatchTicketIntegrity::register(
+            $companyId, $actor, $data['draft_id'],
+            fn () => $this->dispatches->register(
+                $companyId, $branch, $actor, $data, $station, $request->boolean('print_requested')
+            )
         );
 
         return response()->json([
@@ -168,6 +170,22 @@ class RetailDispatchController extends Controller
                 $this->ticketMessages->current($companyId)
             ),
         ], $result['already_registered'] ? 200 : 201);
+    }
+
+    public function printable(Request $request, int $ticket): JsonResponse
+    {
+        $data = $request->validate(['draft_id' => ['required', 'uuid']]);
+        $branch = $this->context->branch($request);
+        $companyId = $this->context->companyId($request);
+        $station = $this->retailStation($request);
+        $saved = DispatchTicketIntegrity::printable(
+            $companyId, (int) $branch->id, $this->context->actor($request, (int) $branch->id),
+            $ticket, $data['draft_id'], $station
+        );
+
+        return response()->json(['data' => $this->formatTicket(
+            $saved, $station, $this->ticketTitles->current($companyId), $this->ticketMessages->current($companyId)
+        )]);
     }
 
     /** @return array<string, mixed> */
@@ -247,7 +265,7 @@ class RetailDispatchController extends Controller
                 'net_weight_kg' => round((float) $ticket->pesadas->sum('peso_neto_kg'), 3),
                 'amount' => round($totalAmount, 2),
             ],
-            'weighings' => $ticket->pesadas->map(function ($weighing) use ($prices, $sign): array {
+            'weighings' => $ticket->pesadas->sortBy('numero')->map(function ($weighing) use ($prices, $sign): array {
                 $frozenPrice = $prices->get($weighing->tipo_pollo_id);
                 $price = round(
                     (float) ($frozenPrice?->precio_kg ?? 0),

@@ -57,8 +57,10 @@ class StoreDispatchTicketRequest extends FormRequest
             'weighings' => ['required', 'array', 'min:1', 'max:500'],
             'weighings.*' => [
                 'required',
-                'array:local_id,chicken_type_code,chicken_condition,chicken_sex,cage_type_code,origin,weight_source,scale_reading,birds_per_cage,cage_count,read_weight_kg,gross_weight_kg,weighed_at',
+                'array:local_id,chicken_type_code,chicken_condition,chicken_sex,cage_type_code,origin,weight_source,scale_reading,birds_per_cage,cage_count,read_weight_kg,gross_weight_kg,expected_net_kg,expected_tare_kg,weighed_at',
             ],
+            'weighings.*.expected_net_kg' => ['sometimes', 'numeric', 'gt:0'],
+            'weighings.*.expected_tare_kg' => ['sometimes', 'numeric', 'min:0'],
             'weighings.*.local_id' => ['required', 'integer', 'min:1', 'distinct'],
             'weighings.*.chicken_type_code' => [
                 'required',

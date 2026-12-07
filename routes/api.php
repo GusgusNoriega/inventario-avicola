@@ -347,6 +347,9 @@ Route::prefix('v1')->group(function (): void {
         ]);
     Route::post('/operacion/tickets', [DispatchTicketController::class, 'store'])
         ->middleware($operationWriteMiddleware);
+    Route::post('/operacion/tickets/{ticket}/impresion', [DispatchTicketController::class, 'printable'])
+        ->whereNumber('ticket')
+        ->middleware($operationWriteMiddleware);
     Route::prefix('despacho-mayorista-2')
         ->middleware($wholesaleTwoMiddleware)
         ->group(function (): void {
@@ -444,6 +447,9 @@ Route::prefix('v1')->group(function (): void {
         ->middleware($retailOneMiddleware);
     Route::post('/despacho-minorista/tickets', [RetailDispatchController::class, 'store'])
         ->middleware($retailOneMiddleware);
+    Route::post('/despacho-minorista/tickets/{ticket}/impresion', [RetailDispatchController::class, 'printable'])
+        ->whereNumber('ticket')
+        ->middleware($retailOneMiddleware);
     Route::prefix('despacho-minorista-2')
         ->group(function () use ($retailTwoMiddleware): void {
             Route::get('/catalogo', [RetailDispatchController::class, 'catalog'])
@@ -455,6 +461,10 @@ Route::prefix('v1')->group(function (): void {
                 ->defaults('retail_station', 2)
                 ->middleware($retailTwoMiddleware);
             Route::post('/tickets', [RetailDispatchController::class, 'store'])
+                ->defaults('retail_station', 2)
+                ->middleware($retailTwoMiddleware);
+            Route::post('/tickets/{ticket}/impresion', [RetailDispatchController::class, 'printable'])
+                ->whereNumber('ticket')
                 ->defaults('retail_station', 2)
                 ->middleware($retailTwoMiddleware);
         });

@@ -221,6 +221,7 @@ function createRuntime(options = {}) {
   }
 
   const runtimeFactory = new Function(
+    "ownsDispatchStation", "confirmNewDraft", "matchesRetailTicket",
     "RETAIL_STATION",
     "JOURNEY_PRICE_MANAGEMENT_ENABLED",
     "RETAIL_CHICKEN_TYPE_CODES",
@@ -286,6 +287,7 @@ function createRuntime(options = {}) {
   );
 
   const runtime = runtimeFactory(
+    () => true, () => false, options.matchesRetailTicket || (() => true),
     "2",
     options.journeyPriceManagementEnabled ?? true,
     ["POLLO_BENEFICIADO", "POLLO_PELADO"],
@@ -583,6 +585,27 @@ test("el refresco remoto actualiza la jornada pero conserva override y tarifa CL
   );
   assert.equal(harness.persistCalls, 1);
   assert.equal(harness.renderCalls, 1);
+});
+
+test("conserva la lista y no imprime si la respuesta no coincide con el borrador", async () => {
+  const harness = createRuntime({ withClient: false, matchesRetailTicket: () => false });
+  harness.list.items = [{ chickenTypeCode: "POLLO_PELADO", readWeight: 12, netWeight: 10, tareWeight: 2 }];
+  const save = harness.runtime.saveDispatch();
+  await harness.runtime.saveDispatch();
+  assert.equal(harness.requests.length, 1);
+  harness.pendingResponses[0].resolve({ data: { global_prices: { POLLO_PELADO: 9 } } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.requests.length, 2);
+  const body = JSON.parse(harness.requests[1].options.body);
+  assert.equal(body.print_requested, true);
+  assert.equal(body.weighings[0].expected_net_kg, 10);
+  harness.pendingResponses[1].resolve({ data: { code: "OTRO" } });
+  await save;
+  assert.equal(harness.state.lists[0], harness.list);
+  assert.equal(harness.list.items.length, 1);
+  assert.equal(harness.list.saving, false);
+  assert.equal(harness.printedTicket, null);
+  assert.equal(harness.issues[0].caption, "Impresión detenida");
 });
 
 test("saveDispatch exige revisar un cambio remoto y solo publica tras un segundo intento estable", async () => {

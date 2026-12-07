@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Operation\StoreDispatchTicketRequest;
 use App\Models\TicketDespacho;
 use App\Services\DispatchTicketService;
+use App\Services\DispatchTicketIntegrity;
 use App\Services\OperationContextService;
 use App\Services\TicketMessageService;
 use App\Services\TicketTitleService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class DispatchTicketController extends Controller
 {
@@ -24,11 +26,13 @@ class DispatchTicketController extends Controller
     {
         $branch = $this->context->branch($request);
         $companyId = $this->context->companyId($request);
-        $result = $this->tickets->register(
-            $companyId,
-            $branch,
-            $this->context->actor($request, (int) $branch->id),
-            $request->validated()
+        $actor = $this->context->actor($request, (int) $branch->id);
+        $data = $request->validated();
+        $result = DispatchTicketIntegrity::register(
+            $companyId, $actor, $data['draft_id'],
+            fn () => $this->tickets->register(
+                $companyId, $branch, $actor, $data
+            )
         );
 
         return response()->json([
@@ -42,6 +46,22 @@ class DispatchTicketController extends Controller
                 $this->ticketMessages->current($companyId)
             ),
         ], $result['already_registered'] ? 200 : 201);
+    }
+
+    public function printable(Request $request, int $ticket): JsonResponse
+    {
+        $data = $request->validate(['draft_id' => ['required', 'uuid']]);
+        $branch = $this->context->branch($request);
+        $companyId = $this->context->companyId($request);
+        $station = 0;
+        $saved = DispatchTicketIntegrity::printable(
+            $companyId, (int) $branch->id, $this->context->actor($request, (int) $branch->id),
+            $ticket, $data['draft_id'], $station
+        );
+
+        return response()->json(['data' => $this->formatTicket(
+            $saved, $this->ticketTitles->current($companyId), $this->ticketMessages->current($companyId)
+        )]);
     }
 
     /**
@@ -87,10 +107,17 @@ class DispatchTicketController extends Controller
                 ]
                 : null,
             'weighing_count' => $ticket->pesadas->count(),
-            'weighings' => $ticket->pesadas
+            'weighings' => $ticket->pesadas->sortBy('numero')
                 ->map(fn ($weighing) => [
                     'id' => $weighing->id,
                     'number' => $weighing->numero,
+                    'chicken_type_code' => $weighing->tipoPollo->codigo,
+                    'birds_per_cage' => (int) $weighing->aves_por_java,
+                    'cage_count' => (int) $weighing->cantidad_javas,
+                    'read_weight_kg' => (float) $weighing->peso_leido_kg,
+                    'gross_weight_kg' => (float) $weighing->peso_bruto_kg,
+                    'tare_weight_kg' => (float) $weighing->tara_total_kg,
+                    'net_weight_kg' => (float) $weighing->peso_neto_kg,
                     'chicken_condition' => $weighing->condicion_pollo,
                     'chicken_sex' => $weighing->sexo,
                 ])

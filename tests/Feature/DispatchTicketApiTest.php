@@ -420,6 +420,86 @@ class DispatchTicketApiTest extends TestCase
         $this->assertDatabaseCount('pesadas', 0);
     }
 
+    public function test_return_cannot_reuse_a_draft_with_another_client_or_different_weighings(): void
+    {
+        $url = '/api/v1/operacion/tickets';
+        $payload = $this->returnTicketPayload();
+        $row = array_replace($payload['weighings'][0], [
+            'weight_source' => 'MANUAL', 'birds_per_cage' => 5,
+            'gross_weight_kg' => 19.7, 'read_weight_kg' => 19.7,
+        ]);
+        $payload['weighings'] = [$row];
+        $saved = $this->postJson($url, $payload)->assertCreated()
+            ->assertJsonPath('data.weighings.0.net_weight_kg', 12.7)->json('data');
+        $second = $this->postJson('/api/v1/clientes', $this->partyPayload(
+            'Segundo cliente', '20333333333', [8.5, 9.5, 10.5]
+        ))->assertCreated()->json('data.id');
+        $other = $payload;
+        $other['destination']['id'] = $second;
+        $this->postJson($url, $other)->assertUnprocessable()->assertJsonValidationErrors('draft_id');
+        $other['weighings'] = [];
+        foreach ([68.5, 132.3, 131] as $i => $weight) {
+            $other['weighings'][] = array_replace($row, [
+                'local_id' => $i + 1, 'cage_count' => $i ? 5 : 3, 'birds_per_cage' => 6,
+                'gross_weight_kg' => $weight, 'read_weight_kg' => $weight,
+            ]);
+        }
+        $this->postJson($url, $other)->assertUnprocessable()->assertJsonValidationErrors('draft_id');
+        $changed = $payload;
+        $changed['weighings'][0]['gross_weight_kg'] = 29.7;
+        $this->postJson($url, $changed)->assertUnprocessable()->assertJsonValidationErrors('draft_id');
+        $this->assertDatabaseHas('auditoria_eventos', [
+            'accion' => 'CONFLICTO_BORRADOR', 'entidad_id' => $payload['draft_id'],
+        ]);
+        $this->assertDatabaseCount('pesadas', 1);
+        $this->assertDatabaseCount('tickets_despacho', 1);
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('data.id', $saved['id']);
+        $other['draft_id'] = (string) Str::uuid();
+        $secondTicket = $this->postJson($url, $other)->assertCreated()->json('data');
+        $this->assertNotSame($saved['code'], $secondTicket['code']);
+        $this->assertEqualsWithDelta(240.8, array_sum(array_column($secondTicket['weighings'], 'net_weight_kg')), 0.001);
+    }
+
+    public function test_unexpected_tare_rolls_back_the_whole_dispatch(): void
+    {
+        $payload = $this->returnTicketPayload();
+        $payload['weighings'][0]['expected_tare_kg'] = 7;
+        $payload['weighings'][0]['expected_net_kg'] = 15;
+        $payload['weighings'][1]['expected_tare_kg'] = 5;
+        $this->postJson('/api/v1/operacion/tickets', $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('weighings.1.expected_tare_kg');
+        $this->assertDatabaseCount('pesadas', 0);
+        $this->assertDatabaseCount('tickets_despacho', 0);
+        $this->assertDatabaseMissing('auditoria_eventos', ['accion' => 'REGISTRAR_DESPACHO']);
+    }
+
+    public function test_wholesale_print_uses_saved_weights_and_blocks_subsequent_changes(): void
+    {
+        $url = '/api/v1/operacion/tickets';
+        $payload = $this->returnTicketPayload();
+        $saved = $this->postJson($url, $payload)->assertCreated()->json('data');
+        $print = $url.'/'.$saved['id'].'/impresion';
+        $reference = ['draft_id' => $payload['draft_id']];
+        $this->postJson($print, ['draft_id' => (string) Str::uuid()])->assertNotFound();
+        $this->postJson($print, $reference)->assertOk()
+            ->assertJsonPath('data.destination.id', $this->clientId)
+            ->assertJsonPath('data.weighings', $saved['weighings']);
+        $this->assertDatabaseHas('auditoria_eventos', ['accion' => 'SOLICITAR_IMPRESION', 'entidad_id' => $saved['id']]);
+        DB::table('pesadas')->where('ticket_id', $saved['id'])->update(['peso_neto_kg' => 999]);
+        $this->postJson($print, $reference)->assertUnprocessable()->assertJsonValidationErrors('ticket');
+        $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('draft_id');
+        $this->assertDatabaseHas('auditoria_eventos', ['accion' => 'BLOQUEAR_IMPRESION', 'entidad_id' => $saved['id']]);
+    }
+
+    public function test_return_code_remains_reserved_after_changing_the_operating_day(): void
+    {
+        $url = '/api/v1/operacion/tickets';
+        $saved = $this->postJson($url, $this->returnTicketPayload())->assertCreated()->json('data');
+        DB::table('jornadas_operativas')->update(['fecha_operativa' => '2020-01-01']);
+        $this->postJson($url, $this->returnTicketPayload())->assertCreated()
+            ->assertJsonPath('data.code', substr($saved['code'], 0, -3).'002');
+    }
+
     public function test_same_draft_id_is_idempotent(): void
     {
         $payload = $this->ticketPayload();

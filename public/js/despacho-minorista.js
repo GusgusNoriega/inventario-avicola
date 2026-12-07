@@ -35,8 +35,11 @@ import {
 import { filterAndRankRetailClients } from "./retail-client-search.js";
 import { newestRecordsFirst } from "./record-order.js";
 
+import { claimDispatchStation, confirmNewDraft, matchesRetailTicket } from "./dispatch-integrity.js";
+
 const retailStationElement = document.querySelector("#retailStation");
 const RETAIL_STATION = String(retailStationElement?.dataset.retailStation || "1");
+const ownsDispatchStation = await claimDispatchStation("minorista-" + RETAIL_STATION);
 const RETAIL_API_BASE = String(retailStationElement?.dataset.retailApiBase || "/despacho-minorista");
 const JOURNEY_PRICE_MANAGEMENT_ENABLED = retailStationElement?.dataset.journeyPriceManagementEnabled === "true";
 const RETAIL_CUSTOMER_DISPLAY_PRODUCER_SESSION_KEY = `sistema-pollos-pantalla-cliente-minorista-${RETAIL_STATION}-productor-v1`;
@@ -434,7 +437,7 @@ function restoreLists(branchId) {
 }
 
 function persistLists() {
-  if (!state.storageKey) return;
+  if (!state.storageKey || !ownsDispatchStation()) return;
 
   const serializable = state.lists.map((list) => ({
     draftId: list.draftId,
@@ -1755,6 +1758,7 @@ function confirmRemoveSelectedWeighing() {
   }
 
   const list = activeList();
+  if (list.saving) return;
   const index = list.items.findIndex((item) => item.id === selected.id);
   if (index < 0) {
     state.selectedItem = null;
@@ -2320,6 +2324,7 @@ function assignClient(clientId) {
   if (!client) return;
 
   const list = activeList();
+  if (list.saving) return;
   if (String(list.clientId) !== String(client.id)) {
     list.clientId = String(client.id);
   }
@@ -2936,7 +2941,7 @@ async function printTicketAndReport(ticket) {
   try {
     await printRegisteredTicket(ticket);
     state.pendingPrintTicket = null;
-    setMessage(`${ticket.code} impreso o enviado a PDF correctamente.`);
+    setMessage(`${ticket.code} enviado a impresión.`);
     return true;
   } catch (error) {
     showPrintError(ticket, error);
@@ -2946,14 +2951,32 @@ async function printTicketAndReport(ticket) {
 
 async function retryPendingPrint() {
   const ticket = state.pendingPrintTicket;
-  if (!ticket) return;
+  if (!ticket || !ownsDispatchStation()) return;
 
+  state.pendingPrintTicket = null;
   closeModal(elements.errorModal);
-  setMessage(`Abriendo nuevamente la impresión de ${ticket.code}...`);
-  await printTicketAndReport(ticket);
+  elements.station.inert = true;
+  try {
+    const { data } = await apiRequest(`${RETAIL_API_BASE}/tickets/${ticket.id}/impresion`, {
+      method: "POST",
+      body: JSON.stringify({ draft_id: ticket.draft_id })
+    });
+    if (!ownsDispatchStation()) return;
+    if (data?.id !== ticket.id || data.draft_id !== ticket.draft_id || data.code !== ticket.code
+      || data.status !== "CERRADO" || data.channel !== "MINORISTA"
+      || !Array.isArray(data.weighings) || !data.weighings.length) {
+      throw new Error("No se pudo verificar la copia del ticket.");
+    }
+    await printTicketAndReport(data);
+  } catch (error) {
+    showPrintError(ticket, new Error(error.data?.errors?.ticket?.[0] || "No se pudo verificar el ticket para reimprimirlo."));
+  } finally {
+    if (!hasOpenRetailModal()) elements.station.inert = false;
+  }
 }
 
 async function saveDispatch(delivery = null) {
+  if (!ownsDispatchStation()) return;
   const listIndex = state.activeList;
   const list = state.lists[listIndex];
   if (!list || list.saving || !list.items.length) return;
@@ -3031,12 +3054,14 @@ async function saveDispatch(delivery = null) {
         .filter(([, value]) => Number.isFinite(Number(value)) && roundMoney(value) >= 0.01)
         .map(([code, value]) => [code, formatMoneyValue(value)])
     );
+    if (!ownsDispatchStation() || state.lists[listIndex] !== list) return;
     let response;
     try {
       response = await apiRequest(`${RETAIL_API_BASE}/tickets`, {
         method: "POST",
         body: JSON.stringify({
           draft_id: list.draftId,
+          print_requested: true,
           operation_type: list.operationType,
           client_id: list.clientId ? Number(list.clientId) : null,
           delivery,
@@ -3051,12 +3076,20 @@ async function saveDispatch(delivery = null) {
             birds_per_tray: item.birdsPerTray,
             tray_count: item.trayCount,
             read_weight_kg: item.readWeight,
+            expected_tare_kg: item.tareWeight,
+            expected_net_kg: item.netWeight,
             weighed_at: item.weighedAt,
             scale_reading: item.weightSource === "MANUAL" ? null : (item.scaleReading || null)
           }))
         })
       });
     } catch (error) {
+      if (state.lists[listIndex] === list && confirmNewDraft(error)) {
+        list.draftId = createDraftId();
+        persistLists();
+        setMessage("Nuevo borrador preparado. Revisa los datos y vuelve a grabar si corresponde.");
+        return;
+      }
       const priceChanged = RETAIL_STATION === "2"
         && Object.keys(error.data?.errors || {})
           .some((field) => field.startsWith("expected_prices"));
@@ -3082,7 +3115,17 @@ async function saveDispatch(delivery = null) {
       return;
     }
 
-    const ticket = response.data;
+    const ticket = response?.data;
+    if (!ownsDispatchStation() || state.lists[listIndex] !== list) return;
+    if (!matchesRetailTicket(ticket, list)) {
+      showLocalActionIssue({
+        caption: "Impresión detenida",
+        title: "No se pudo verificar el registro",
+        message: "La respuesta no coincide con la lista. Se conservaron todas las pesadas.",
+        help: "Verifica el ticket en Gestión de pesadas antes de continuar. No vuelvas a capturar la venta."
+      });
+      return;
+    }
     state.deliveryMode = null;
     setMessage(`${response.message || "Despacho minorista registrado correctamente."} Abriendo impresión; también puedes elegir Guardar como PDF.`);
     clearRegisteredList(listIndex, list.draftId, ticket);
@@ -3634,6 +3677,7 @@ document.addEventListener("click", (event) => {
 
   const operationButton = event.target.closest("[data-retail-operation]");
   if (operationButton) {
+    if (activeList().saving) return;
     activeList().operationType = operationButton.dataset.retailOperation === OPERATION_RETURN
       ? OPERATION_RETURN
       : OPERATION_SALE;

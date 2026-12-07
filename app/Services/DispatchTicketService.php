@@ -77,8 +77,13 @@ class DispatchTicketService
                     ]);
                 }
 
+                $this->loadTicket($existing);
+                if ($this->sourceModule() === null) {
+                    DispatchTicketIntegrity::confirm($companyId, $actor, $existing, $data, 0, true);
+                }
+
                 return [
-                    'ticket' => $this->loadTicket($existing),
+                    'ticket' => $existing,
                     'already_registered' => true,
                 ];
             }
@@ -190,6 +195,10 @@ class DispatchTicketService
                 $tareWeight = $weights['tare_weight_kg'];
                 $netWeight = $weights['net_weight_kg'];
 
+                if ($this->sourceModule() === null) {
+                    DispatchTicketIntegrity::verifyWeights($weighing, $index, $tareWeight, $netWeight);
+                }
+
                 $scaleReading = $this->scaleReadings->record(
                     (int) $branch->id,
                     $actor,
@@ -238,8 +247,13 @@ class DispatchTicketService
             );
             $this->financialObligations->syncTicket($companyId, $ticket, $actor);
 
+            $this->loadTicket($ticket);
+            if ($this->sourceModule() === null) {
+                DispatchTicketIntegrity::confirm($companyId, $actor, $ticket, $data, 0, false);
+            }
+
             return [
-                'ticket' => $this->loadTicket($ticket),
+                'ticket' => $ticket,
                 'already_registered' => false,
             ];
         }, 3);
@@ -621,6 +635,10 @@ class DispatchTicketService
     ): string {
         $prefix = ($operationType === TicketDespacho::OPERATION_RETURN ? 'D-' : 'T-')
             .$operatingDate->format('Ymd').'-';
+        if ($this->sourceModule() === null) {
+            return DispatchTicketIntegrity::nextCode((int) $journey->sucursal_id, $prefix);
+        }
+
         $next = TicketDespacho::query()
             ->where('jornada_id', $journey->id)
             ->where('codigo', 'like', $prefix.'%')
@@ -868,7 +886,7 @@ class DispatchTicketService
             'almacenDestino',
             'vehiculoEntrega',
             'conductorEntrega',
-            'pesadas',
+            ...($this->sourceModule() === null ? ['pesadas.tipoPollo'] : ['pesadas']),
         ]);
     }
 }

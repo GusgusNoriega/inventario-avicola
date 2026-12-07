@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { matchesRetailTicket, matchesWholesaleTicket, wholesalePrintData } from "../../public/js/dispatch-integrity.js";
+import { buildWeightControlTicketHtml } from "../../public/js/ticket-printer.js";
+
+const source = readFileSync(new URL("../../public/js/app.js", import.meta.url), "utf8");
+const print = source.slice(source.indexOf("async function printDispatchTicket"), source.indexOf("function getDeliveryTrucks"));
+const ticket = {
+  id: 19063, code: "D-20261206-034", operation_type: "DEVOLUCION", status: "CERRADO",
+  draft_id: "draft-a", registered_at: "2026-12-06T17:07:42Z",
+  destination: { type: "CLIENTE", id: 24, name: "Cliente A" },
+  weighings: [{
+    number: 1, chicken_type_code: "POLLO_VIVO", chicken_condition: "VIVO", birds_per_cage: 5,
+    cage_count: 1, read_weight_kg: 19.7, gross_weight_kg: 19.7, tare_weight_kg: 7, net_weight_kg: 12.7
+  }]
+};
+function wholesaleHarness() {
+  const truck = {
+    id: "1", draftId: ticket.draft_id, registration: { id: ticket.id, code: ticket.code },
+    cages: [{ taraTotalKg: 7, pesoNetoKg: 12.7 }]
+  };
+  const payload = structuredClone(ticket);
+  const result = { printed: [], cleared: [], errors: [], calls: 0 };
+  const context = {
+    state: { trucks: [truck] }, pendingTicketRegistrations: new Set(), pendingPrints: new Set(),
+    resettingDay: false, ownsDispatchStation: () => true, normalizeTicketRegistration: (value) => value,
+    renderSelectedTruckDetails() {}, buildDispatchTicketPayload: () => payload,
+    matchesWholesaleTicket, wholesalePrintData,
+    setFormMessage: (message) => result.errors.push(message),
+    apiRequest: async (url, options) => {
+      result.calls++;
+      assert.equal(url, "/operacion/tickets/19063/impresion");
+      assert.deepEqual(JSON.parse(options.body), { draft_id: "draft-a" });
+      return { data: structuredClone(ticket) };
+    },
+    printWeightControlTicket: (data, callbacks) => { result.printed.push(data); callbacks.onSuccess(); },
+    clearRegisteredTruckColumn: (id) => result.cleared.push(id)
+  };
+  vm.runInNewContext(print, context);
+  return { truck, payload, result, context, run: () => context.printDispatchTicket("1") };
+}
+
+test("Mayorista rechaza el cliente y las tres pesadas locales de otra devolución", async () => {
+  const { truck, payload, run, result } = wholesaleHarness();
+  payload.destination.id = 66;
+  truck.cages = [47.5, 97.3, 96].map((pesoNetoKg, i) => ({ pesoNetoKg, taraTotalKg: i ? 35 : 21 }));
+  await run();
+  assert.deepEqual(result.printed, []);
+  assert.deepEqual(result.cleared, []);
+  assert.equal(truck.cages.length, 3);
+  assert.match(result.errors[0], /no coincide/);
+});
+
+test("una sola consulta e impresión ante doble clic, usando el registro confirmado", async () => {
+  const { payload, result, run } = wholesaleHarness();
+  payload.destination.name = "Nombre local obsoleto";
+  await Promise.all([run(), run()]);
+  assert.equal(result.calls, 1);
+  assert.deepEqual(result.cleared, ["1"]);
+  assert.equal(result.printed.length, 1);
+  const html = buildWeightControlTicketHtml(result.printed[0]);
+  assert.match(html, /Cliente A/i);
+  assert.doesNotMatch(html, /obsoleto/);
+  assert.match(html, /12\.70/);
+});
+
+test("ante fallos, cambios o respuestas incompletas no se imprime ni se libera la columna", async () => {
+  for (const apiRequest of [
+    async () => { throw new Error("sin conexión"); },
+    async () => ({ data: { ...ticket, status: "ANULADO" } }),
+    async () => ({ data: { ...ticket, draft_id: "otro" } }),
+    async () => ({ data: { ...ticket, weighings: [] } }),
+    async () => ({ data: { ...ticket, destination: { ...ticket.destination, id: 99 } } })
+  ]) {
+    const { context, result, run } = wholesaleHarness();
+    context.apiRequest = apiRequest;
+    await run();
+    assert.equal(result.printed.length + result.cleared.length, 0);
+    assert.equal(result.errors.length, 1);
+    assert.equal(context.pendingPrints.size, 0);
+  }
+});
+
+test("la lista minorista debe coincidir en destino, pesadas, tara, ajuste y operación", () => {
+  const row = { number: 1, chicken_type_code: "POLLO_PELADO", adjustment: { code: "A" },
+    tray_type_code: "B", birds_per_tray: 5, tray_count: 1, read_weight_kg: 12,
+    gross_weight_kg: 12.25, tare_weight_kg: 2, net_weight_kg: 10.25 };
+  const retail = { ...ticket, channel: "MINORISTA", client: { id: 7 }, weighings: [row] };
+  const list = { draftId: "draft-a", clientId: "7", operationType: "DEVOLUCION", items: [{
+    chickenTypeCode: "POLLO_PELADO", adjustmentCode: "A", trayTypeCode: "B", birdsPerTray: 5,
+    trayCount: 1, readWeight: 12, grossWeight: 12.25, tareWeight: 2, netWeight: 10.25
+  }] };
+  assert.equal(matchesRetailTicket(retail, list), true);
+  for (const change of [{ client: null }, { operation_type: "DESPACHO" }, { draft_id: "otro" },
+    { weighings: [{ ...row, read_weight_kg: 25 }] }, { weighings: [{ ...row, adjustment: { code: "B" } }] },
+    { weighings: [{ ...row, tare_weight_kg: 1, net_weight_kg: 11.25 }] }]) {
+    assert.equal(matchesRetailTicket({ ...retail, ...change }, list), false);
+  }
+});
+
+test("la misma estación bloquea otra pestaña y las otras dos siguen disponibles", async () => {
+  const raw = readFileSync(new URL("../../public/js/dispatch-integrity.js", import.meta.url), "utf8");
+  const locks = new Set();
+  const open = async (name) => {
+    const events = {};
+    const context = {
+      addEventListener: (event, callback) => { events[event] = callback; },
+      document: { createElement: () => ({ addEventListener() {}, append() {}, showModal() {} }), body: { append() {} } },
+      navigator: { locks: { request: async (key, options, callback) => {
+        if (locks.has(key)) return callback(null);
+        locks.add(key);
+        await callback({ name: key });
+        locks.delete(key);
+      } } }
+    };
+    vm.runInNewContext(raw.replaceAll("export function", "function").replace("export async", "async"), context);
+    const owns = await context.claimDispatchStation(name);
+    return { owns, close: events.pagehide };
+  };
+  const first = await open("mayorista");
+  await assert.rejects(open("mayorista"), /bloqueada/);
+  assert.equal((await open("minorista-1")).owns(), true);
+  assert.equal((await open("minorista-2")).owns(), true);
+  first.close();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(first.owns(), false);
+  assert.equal((await open("mayorista")).owns(), true);
+});

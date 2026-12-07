@@ -4,6 +4,9 @@ import { apiRequest } from "./api-client.js";
 import { printWeightControlTicket } from "./ticket-printer.js";
 import { newestRecordsFirst } from "./record-order.js";
 
+import { claimDispatchStation, confirmNewDraft, matchesWholesaleTicket, wholesalePrintData } from "./dispatch-integrity.js";
+
+const ownsDispatchStation = await claimDispatchStation("mayorista");
 const LEGACY_STORAGE_KEY = STORAGE_KEY;
 const STORAGE_KEY_PREFIX = "sistema-pollos-state-v2";
 const STORAGE_MIGRATION_KEY = "sistema-pollos-state-v2-migrated-branch";
@@ -510,6 +513,8 @@ let scaleDebugEnabled = true;
 let scaleDebugLastPayloads = { 1: null, 2: null };
 let scaleDebugLastChunks = { 1: null, 2: null };
 const pendingTicketRegistrations = new Set();
+const pendingPrints = new Set();
+let resettingDay = false;
 let keypadContext = {
   targetInput: null,
   value: "",
@@ -645,6 +650,12 @@ function createDefaultTruck(index) {
     destination: null,
     cages: []
   };
+}
+
+function isColumnBusy(truck) {
+  if (!resettingDay && !pendingTicketRegistrations.has(truck.id)) return false;
+  setFormMessage("Espera a que termine el registro de esta columna.", true);
+  return true;
 }
 
 function isTruckRegistered(truck) {
@@ -3088,6 +3099,7 @@ function saveScaleSerialOptions(scaleId) {
 }
 
 function saveState() {
+  if (!ownsDispatchStation()) return false;
   try {
     localStorage.setItem(activeStorageKey, JSON.stringify(state));
     return true;
@@ -3217,6 +3229,7 @@ function reconcileTruckClientAssignments(shouldSave = false) {
   let changed = false;
 
   state.trucks.forEach((truck) => {
+    if (pendingTicketRegistrations.has(truck.id)) return;
     const catalogDestination = getClientById(truck.clientId);
     const savedDestination = normalizeStoredDestination(truck.destination, truck.clientId);
 
@@ -6706,71 +6719,46 @@ function buildTruckTableRows(truck) {
     .join("");
 }
 
-function getTicketTypeCode(typeId, condition = "vivo", operationType = TICKET_OPERATIONS.DISPATCH) {
-  if (normalizeTicketOperation(operationType) === TICKET_OPERATIONS.RETURN) {
-    return normalizeReturnCondition(condition || typeId) === "muerto" ? "PM" : "PV";
-  }
-
-  const normalizedType = normalizeType(typeId);
-  return normalizedType === "pollo_pelado" ? "PP" : "PV";
-}
-
-function buildDispatchTicketData(truck) {
-  const registration = normalizeTicketRegistration(truck?.registration);
-  const operationType = getTruckOperationType(truck);
-
-  return {
-    code: getTruckTicketLabel(truck),
-    operationType,
-    destinationName: getTruckClientName(truck),
-    ticketTitle: String(operationCatalog?.ticket_title || registration?.ticketTitle || "").trim(),
-    ticketMessage: registration?.hasTicketMessage
-      ? registration.ticketMessage
-      : operationCatalog?.ticket_message || "",
-    emittedAt: registration?.registeredAt || null,
-    delivery: registration?.delivery || null,
-    records: truck.cages.map((cage) => ({
-      typeCode: getTicketTypeCode(cage.tipo, cage.chickenCondition, operationType),
-      birdsPerCage: normalizeBirdCountPerJava(
-        cage.cantidadAvesPorJava ?? cage.cantidadPollosPorJava,
-        0
-      ),
-      cages: normalizeJavaCount(cage.cantidadJavas, 1),
-      grossWeight: Number(cage.pesoBrutoKg ?? cage.pesoKg) || 0,
-      tareWeight: Number(cage.taraTotalKg) || 0,
-      netWeight: Number(cage.pesoNetoKg ?? cage.pesoKg) || 0
-    }))
-  };
-}
-
-function printDispatchTicket(truckId) {
+async function printDispatchTicket(truckId) {
   const truck = state.trucks.find((item) => item.id === truckId);
-
-  if (!truck) {
-    setFormMessage("No se encontró el ticket seleccionado.", true);
-    return;
-  }
-
-  if (!truck.cages.length) {
-    setFormMessage(`${truck.name} no tiene registros para imprimir.`, true);
-    return;
-  }
-
-  if (!isTruckRegistered(truck)) {
+  const registration = normalizeTicketRegistration(truck?.registration);
+  if (!registration || !truck.cages.length) {
     setFormMessage("Primero registra el ticket en la base de datos.", true);
     return;
   }
+  if (!ownsDispatchStation() || resettingDay || pendingTicketRegistrations.has(truck.id) || pendingPrints.has(truck.id)) return;
 
-  const ticketCode = getTruckTicketLabel(truck);
-
-  printWeightControlTicket(buildDispatchTicketData(truck), {
-    frameTitle: `Impresión de ${truck.name}`,
-    onSuccess: () => clearRegisteredTruckColumn(
-      truck.id,
-      `${ticketCode} enviado a impresión. ${truck.name} está limpia y lista para otro ticket.`
-    ),
-    onError: () => setFormMessage("No se pudo iniciar la impresión del ticket.", true)
-  });
+  pendingPrints.add(truck.id);
+  renderSelectedTruckDetails();
+  try {
+    const { data } = await apiRequest(`/operacion/tickets/${registration.id}/impresion`, {
+      method: "POST",
+      body: JSON.stringify({ draft_id: truck.draftId })
+    });
+    if (!ownsDispatchStation() || !state.trucks.includes(truck)) return;
+    if (data?.id !== registration.id || data.code !== registration.code
+      || !matchesWholesaleTicket(data, buildDispatchTicketPayload(truck), truck.cages)) {
+      throw new Error("La columna no coincide con el ticket guardado. Revisa el original en Gestión de pesadas.");
+    }
+    await new Promise((resolve, reject) => {
+      printWeightControlTicket(wholesalePrintData(data), {
+        frameTitle: `Impresión de ${data.code}`,
+        onSuccess: resolve,
+        onError: () => reject(new Error("No se pudo iniciar la impresión. El ticket quedó guardado."))
+      });
+    });
+    if (ownsDispatchStation() && state.trucks.includes(truck) && truck.registration?.id === registration.id) {
+      pendingPrints.delete(truck.id);
+      clearRegisteredTruckColumn(truck.id, `${data.code} enviado a impresión. ${truck.name} está disponible.`);
+    }
+  } catch (error) {
+    setFormMessage(error.data?.errors?.ticket?.[0] || (error.status
+      ? "No se pudo verificar el ticket. Reintenta la impresión sin volver a registrarlo."
+      : error.message), true, { title: "Impresión detenida" });
+  } finally {
+    pendingPrints.delete(truck.id);
+    renderSelectedTruckDetails();
+  }
 }
 
 function getDeliveryTrucks() {
@@ -6978,6 +6966,8 @@ function buildDispatchTicketPayload(truck, deliverySelection = null) {
         cage_count: normalizeJavaCount(cage.cantidadJavas, 1),
         read_weight_kg: roundWeight(Number(cage.pesoLeidoKg ?? cage.pesoBrutoKg)),
         gross_weight_kg: roundWeight(Number(cage.pesoBrutoKg ?? cage.pesoKg)),
+        expected_tare_kg: cage.taraTotalKg,
+        expected_net_kg: cage.pesoNetoKg,
         weighed_at: cage.timestamp
       };
 
@@ -7060,7 +7050,7 @@ async function registerDispatchTicket(truckId, deliverySelection = null) {
     return;
   }
 
-  if (pendingTicketRegistrations.has(truck.id)) {
+  if (!ownsDispatchStation() || resettingDay || pendingTicketRegistrations.has(truck.id)) {
     return;
   }
 
@@ -7086,31 +7076,28 @@ async function registerDispatchTicket(truckId, deliverySelection = null) {
       method: "POST",
       body: JSON.stringify(payload)
     });
-    truck.registration = normalizeTicketRegistration({
-      id: response.data?.id,
-      code: response.data?.code,
-      operation_type: response.data?.operation_type,
-      status: response.data?.status,
-      operating_date: response.data?.operating_date,
-      registered_at: response.data?.registered_at,
-      ...(Object.prototype.hasOwnProperty.call(response.data || {}, "ticket_title")
-        ? { ticket_title: response.data.ticket_title }
-        : {}),
-      ...(Object.prototype.hasOwnProperty.call(response.data || {}, "ticket_message")
-        ? { ticket_message: response.data.ticket_message }
-        : {}),
-      destination: response.data?.destination,
-      delivery: response.data?.delivery
-    });
+    if (!ownsDispatchStation() || !state.trucks.includes(truck)) return;
+    if (truck.draftId !== payload.draft_id
+      || !matchesWholesaleTicket(response.data, buildDispatchTicketPayload(truck, deliverySelection), truck.cages)) {
+      setFormMessage("La respuesta no coincide con la columna. Se conservaron las pesadas. Verifica el ticket en Gestión de pesadas antes de continuar.", true, { title: "Registro sin verificar" });
+      return;
+    }
+    truck.registration = normalizeTicketRegistration(response.data);
     saveState();
     renderAll();
     setFormMessage(
       `${response.data?.code || truck.name} registrado con ${response.data?.weighing_count || truck.cages.length} pesadas.`
     );
   } catch (error) {
+    if (state.trucks.includes(truck) && truck.draftId === payload.draft_id && confirmNewDraft(error)) {
+      truck.draftId = createDraftId();
+      saveState();
+      setFormMessage("Nuevo borrador preparado. Revisa el cliente y las pesadas antes de registrarlo.");
+      return;
+    }
     const presentation = getApiErrorPresentation(error);
     setFormMessage(presentation.message, true, {
-      title: "No se registró el ticket",
+      title: "Registro sin confirmar",
       details: presentation.details
     });
   } finally {
@@ -7199,7 +7186,7 @@ function buildSelectedTruckDetails(truck, totals) {
         class="print-ticket-btn"
         type="button"
         data-print-ticket="${escapeHtml(truck.id)}"
-        ${totals.records && registration ? "" : "disabled"}
+        ${totals.records && registration && !pendingPrints.has(truck.id) ? "" : "disabled"}
       >Imprimir ticket</button>
     </div>
   `;
@@ -7763,6 +7750,7 @@ function addCage(event) {
     return;
   }
 
+  if (isColumnBusy(truck)) return;
   if (isTruckRegistered(truck)) {
     setFormMessage(`${getTruckTicketLabel(truck)} ya está registrado y no admite nuevas pesadas.`, true);
     return;
@@ -7891,6 +7879,7 @@ function toggleTicketOperation() {
     return;
   }
 
+  if (isColumnBusy(truck)) return;
   if (isTruckRegistered(truck)) {
     setFormMessage(`${getTruckTicketLabel(truck)} ya está registrado y no puede cambiar de tipo.`, true);
     return;
@@ -7947,6 +7936,7 @@ function openClientModal(truckId, mode = "destination") {
     return;
   }
 
+  if (isColumnBusy(truck)) return;
   if (isTruckRegistered(truck)) {
     setFormMessage(`${getTruckTicketLabel(truck)} ya está registrado y su destino no puede modificarse.`, true);
     return;
@@ -7994,6 +7984,7 @@ function assignClientToTruck(clientId) {
     return;
   }
 
+  if (isColumnBusy(truck)) return;
   if (isTruckRegistered(truck)) {
     closeClientModal();
     setFormMessage(`${getTruckTicketLabel(truck)} ya está registrado y su destino no puede modificarse.`, true);
@@ -8122,6 +8113,7 @@ function openCageModal(truckId, cageId) {
   }
 
   const { truck, cage } = found;
+  if (isColumnBusy(truck)) return;
   if (isTruckRegistered(truck)) {
     setFormMessage(`${getTruckTicketLabel(truck)} ya está registrado. Sus pesadas son de solo lectura.`, true);
     return;
@@ -8215,6 +8207,7 @@ function saveCageChanges(event) {
   }
 
   const { truck, cage } = found;
+  if (isColumnBusy(truck)) return;
   if (isTruckRegistered(truck)) {
     closeItemModal();
     setFormMessage(`${getTruckTicketLabel(truck)} ya está registrado. Sus pesadas no pueden modificarse.`, true);
@@ -8400,6 +8393,7 @@ function deleteCageRecord() {
   }
 
   const { truck, cage } = found;
+  if (isColumnBusy(truck)) return;
   if (isTruckRegistered(truck)) {
     closeItemModal();
     setFormMessage(`${getTruckTicketLabel(truck)} ya está registrado. Sus pesadas no pueden eliminarse.`, true);
@@ -8435,8 +8429,8 @@ function clearRegisteredTruckColumn(truckId, successMessage = "") {
     return;
   }
 
-  if (pendingTicketRegistrations.has(truck.id)) {
-    setFormMessage(`${truck.name} todavía se está registrando.`, true);
+  if (pendingTicketRegistrations.has(truck.id) || pendingPrints.has(truck.id)) {
+    setFormMessage("Espera a que termine el registro o la impresión.", true);
     return;
   }
 
@@ -8473,6 +8467,10 @@ function handleCageRowActivation(row) {
 }
 
 async function resetDay() {
+  if (resettingDay || pendingTicketRegistrations.size || pendingPrints.size) {
+    setFormMessage("Espera a que terminen los registros e impresiones pendientes.", true);
+    return;
+  }
   const confirmed = window.confirm("Se borrarán todos los tickets de despacho y registros guardados. ¿Continuar?");
   if (!confirmed) {
     return;
@@ -8482,9 +8480,12 @@ async function resetDay() {
   const hasRememberedScaleConnection = SCALE_IDS.some((scaleId) => {
     return Boolean(scaleConnectionPreferences[scaleId]?.autoConnectMode);
   });
-  await Promise.all(
-    SCALE_IDS.map((scaleId) => disconnectScale(scaleId, false, false))
-  );
+  resettingDay = true;
+  try {
+    await Promise.all(SCALE_IDS.map((scaleId) => disconnectScale(scaleId, false, false)));
+  } finally {
+    resettingDay = false;
+  }
   state = createDefaultState();
   applyScaleConnectionPreferences(state, scaleConnectionPreferences);
   scaleReadingSequences = { 1: 0, 2: 0 };
@@ -8952,7 +8953,7 @@ function bindEvents() {
       return;
     }
 
-    printDispatchTicket(printBtn.dataset.printTicket);
+    void printDispatchTicket(printBtn.dataset.printTicket);
   });
 
   elements.trucksGrid.addEventListener("click", (event) => {

@@ -37,7 +37,8 @@ class RetailDispatchService
         object $branch,
         User $actor,
         array $data,
-        int $station = 1
+        int $station = 1,
+        bool $printRequested = false
     ): array {
         $station = $station === 2 ? 2 : 1;
         $expectedScaleCode = $this->configuration->scaleCode($station);
@@ -50,7 +51,7 @@ class RetailDispatchService
             }
         }
 
-        return DB::transaction(function () use ($companyId, $branch, $actor, $data, $station): array {
+        return DB::transaction(function () use ($companyId, $branch, $actor, $data, $station, $printRequested): array {
             DB::table('empresas')->where('id', $companyId)->lockForUpdate()->first(['id']);
             $existing = TicketDespacho::query()
                 ->where('referencia_externa', $data['draft_id'])
@@ -94,8 +95,11 @@ class RetailDispatchService
                     ]);
                 }
 
+                $this->loadTicket($existing);
+                DispatchTicketIntegrity::confirm($companyId, $actor, $existing, $data, $station, true, $printRequested);
+
                 return [
-                    'ticket' => $this->loadTicket($existing),
+                    'ticket' => $existing,
                     'already_registered' => true,
                 ];
             }
@@ -229,7 +233,7 @@ class RetailDispatchService
 
             $ticket = TicketDespacho::query()->create([
                 'jornada_id' => $journey->id,
-                'codigo' => $this->nextTicketCode($journey, $operatingDate),
+                'codigo' => DispatchTicketIntegrity::nextCode((int) $branch->id, 'M-'.$operatingDate->format('Ymd').'-'),
                 'referencia_externa' => $data['draft_id'],
                 'canal' => TicketDespacho::CHANNEL_RETAIL,
                 'tipo_operacion' => $data['operation_type'],
@@ -279,6 +283,8 @@ class RetailDispatchService
                         "weighings.{$index}.read_weight_kg" => 'El peso ajustado debe ser mayor que la tara total de las bandejas.',
                     ]);
                 }
+
+                DispatchTicketIntegrity::verifyWeights($weighing, $index, $tareWeight, $netWeight);
 
                 $scaleReading = $this->scaleReadings->record(
                     (int) $branch->id,
@@ -330,8 +336,11 @@ class RetailDispatchService
             );
             $this->financialObligations->syncTicket($companyId, $ticket, $actor);
 
+            $this->loadTicket($ticket);
+            DispatchTicketIntegrity::confirm($companyId, $actor, $ticket, $data, $station, false, $printRequested);
+
             return [
-                'ticket' => $this->loadTicket($ticket),
+                'ticket' => $ticket,
                 'already_registered' => false,
             ];
         }, 3);
@@ -401,21 +410,6 @@ class RetailDispatchService
         }
 
         return $journey;
-    }
-
-    private function nextTicketCode(JornadaOperativa $journey, CarbonImmutable $operatingDate): string
-    {
-        $prefix = 'M-'.$operatingDate->format('Ymd').'-';
-        $next = TicketDespacho::query()
-            ->where('jornada_id', $journey->id)
-            ->where('codigo', 'like', $prefix.'%')
-            ->pluck('codigo')
-            ->map(fn (string $code): int => ctype_digit(substr($code, strlen($prefix)))
-                ? (int) substr($code, strlen($prefix))
-                : 0)
-            ->max() + 1;
-
-        return $prefix.str_pad((string) $next, 3, '0', STR_PAD_LEFT);
     }
 
     /**

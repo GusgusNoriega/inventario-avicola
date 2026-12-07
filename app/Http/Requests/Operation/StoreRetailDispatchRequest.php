@@ -90,8 +90,10 @@ class StoreRetailDispatchRequest extends FormRequest
             'weighings' => ['required', 'array', 'min:1', 'max:100'],
             'weighings.*' => [
                 'required',
-                'array:local_id,chicken_type_code,adjustment_code,tray_type_code,weight_source,scale_reading,birds_per_tray,tray_count,read_weight_kg,weighed_at',
+                'array:local_id,chicken_type_code,adjustment_code,tray_type_code,weight_source,scale_reading,birds_per_tray,tray_count,read_weight_kg,expected_net_kg,expected_tare_kg,weighed_at',
             ],
+            'weighings.*.expected_net_kg' => ['sometimes', 'numeric', 'gt:0'],
+            'weighings.*.expected_tare_kg' => ['sometimes', 'numeric', 'min:0'],
             'weighings.*.local_id' => ['required', 'integer', 'min:1', 'distinct'],
             'weighings.*.chicken_type_code' => [
                 'required',
