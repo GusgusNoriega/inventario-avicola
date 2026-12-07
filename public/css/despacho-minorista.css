@@ -1119,6 +1119,15 @@ button.rd-value-card {
   --rd-list-accent: #b4dc52;
 }
 
+.rd-list-card.is-turkey-list {
+  --rd-list-accent: #38d9a0;
+}
+
+.rd-list-card.is-turkey-list:not(.is-active) {
+  border-color: color-mix(in srgb, var(--rd-list-accent) 55%, var(--rd-border-soft));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rd-list-accent) 9%, #161b24), #0b0e13 48%);
+}
+
 .rd-list-card.is-active {
   border-color: var(--rd-list-accent);
   background: linear-gradient(180deg, color-mix(in srgb, var(--rd-list-accent) 13%, #161b24), #0b0e13 38%);

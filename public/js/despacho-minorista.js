@@ -54,6 +54,7 @@ const PUBLIC_SALE_LABEL = "Venta público";
 const SEX_MALE = "MACHO";
 const RETAIL_DRESSED_CHICKEN_CODE = "POLLO_PELADO";
 const RETAIL_TURKEY_CODE = "PAVO";
+const RETAIL_TURKEY_TRAY_CODE = "JABA_PAVO_9KG";
 const MAX_RETAIL_BIRD_QUANTITY = 40;
 const STATION_2_LIST_ADJUSTMENT_CODES = [
   "MACHO_CERRADO",
@@ -306,6 +307,7 @@ const state = {
   },
   activeList: 0,
   chickenType: null,
+  lastNonTurkeyTrayCode: null,
   sex: SEX_MALE,
   adjustmentCode: null,
   liveWeight: null,
@@ -762,8 +764,54 @@ function isTurkeyType(code = state.chickenType) {
 function selectChickenType(code) {
   const chickenType = chickenTypeByCode(code);
   if (!chickenType) return false;
+  const previousCode = state.chickenType;
   state.chickenType = chickenType.code;
+  if (previousCode !== chickenType.code) {
+    syncTraySelectionForProductChange(previousCode, chickenType.code);
+  }
   return true;
+}
+
+function setBirdCapacityFromSelectedTray() {
+  const tray = selectedTray();
+  if (!tray?.bird_capacity) return;
+
+  elements.birdsPerTray.value = Math.min(
+    MAX_RETAIL_BIRD_QUANTITY,
+    Math.max(1, Math.round(Number(tray.bird_capacity)))
+  );
+}
+
+function syncTraySelectionForProductChange(previousCode, nextCode) {
+  if (!elements.trayType.options.length) return;
+
+  if (String(nextCode || "").toUpperCase() === RETAIL_TURKEY_CODE) {
+    const currentCode = elements.trayType.value;
+    if (currentCode && currentCode !== RETAIL_TURKEY_TRAY_CODE) {
+      state.lastNonTurkeyTrayCode = currentCode;
+    }
+
+    const turkeyTray = state.catalog.tray_types.find((tray) => tray.code === RETAIL_TURKEY_TRAY_CODE);
+    if (turkeyTray) {
+      elements.trayType.value = turkeyTray.code;
+      setBirdCapacityFromSelectedTray();
+    }
+    return;
+  }
+
+  if (
+    String(previousCode || "").toUpperCase() === RETAIL_TURKEY_CODE
+    && elements.trayType.value === RETAIL_TURKEY_TRAY_CODE
+  ) {
+    const restoreTray = state.catalog.tray_types.find(
+      (tray) => tray.code === state.lastNonTurkeyTrayCode && tray.code !== RETAIL_TURKEY_TRAY_CODE
+    ) || state.catalog.tray_types.find((tray) => tray.code !== RETAIL_TURKEY_TRAY_CODE);
+
+    if (restoreTray) {
+      elements.trayType.value = restoreTray.code;
+      setBirdCapacityFromSelectedTray();
+    }
+  }
 }
 
 function ensureDressedChickenTypeSelection() {
@@ -1466,6 +1514,10 @@ function renderLists() {
       ? chickenTypeByCode(RETAIL_TURKEY_CODE)
       : null;
     const totals = listTotals(list);
+    const hasTurkey = list.items.some((item) => isTurkeyType(item.chickenTypeCode));
+    const highlightForTurkey = turkeyColumn
+      || hasTurkey
+      || (listIndex === state.activeList && isTurkeyType());
     const operationLabel = list.operationType === OPERATION_RETURN ? "Devolución" : "Venta";
     const customerLabel = customerLabelFor(list);
     const headerTitle = processedType?.name || turkeyType?.name || fixedAdjustment?.name || customerLabel;
@@ -1493,7 +1545,7 @@ function renderLists() {
       : '<tr><td colspan="4"><div class="rd-empty-list">Selecciona esta lista y captura un peso.</div></td></tr>';
 
     return `
-      <article class="rd-list-card ${LIST_CLASSES[listIndex]} ${listIndex === state.activeList ? "is-active" : ""} ${list.saving ? "is-saving" : ""}" data-retail-list="${listIndex}" role="button" tabindex="0" aria-pressed="${listIndex === state.activeList}">
+      <article class="rd-list-card ${LIST_CLASSES[listIndex]} ${highlightForTurkey ? "is-turkey-list" : ""} ${listIndex === state.activeList ? "is-active" : ""} ${list.saving ? "is-saving" : ""}" data-retail-list="${listIndex}" role="button" tabindex="0" aria-pressed="${listIndex === state.activeList}">
         <header class="rd-list-head">
           <span class="rd-list-number">${listIndex + 1}</span>
           <span class="rd-list-client"><strong>${escapeHtml(headerTitle)}</strong><small>${escapeHtml(headerSubtitle)}</small></span>
@@ -3475,13 +3527,7 @@ function renderTrayOptions() {
   elements.trayType.innerHTML = state.catalog.tray_types.map((tray) => `
     <option value="${escapeHtml(tray.code)}">${escapeHtml(tray.name)} · tara ${Number(tray.weight_kg || 0).toFixed(3)} kg</option>
   `).join("");
-  const tray = selectedTray();
-  if (tray?.bird_capacity) {
-    elements.birdsPerTray.value = Math.min(
-      MAX_RETAIL_BIRD_QUANTITY,
-      Math.max(1, Math.round(Number(tray.bird_capacity)))
-    );
-  }
+  setBirdCapacityFromSelectedTray();
 }
 
 async function loadCatalog() {
@@ -3514,6 +3560,9 @@ async function loadCatalog() {
     recalculateDraftItems();
     elements.branchName.textContent = state.catalog.branch?.name || "Sucursal sin nombre";
     renderTrayOptions();
+    if (isTurkeyType()) {
+      syncTraySelectionForProductChange(null, RETAIL_TURKEY_CODE);
+    }
 
     const defaultAdjustment = state.catalog.adjustments.find((adjustment) => adjustment.is_default)
       || state.catalog.adjustments[0];
@@ -3603,13 +3652,7 @@ elements.trayCount.addEventListener("input", renderWeightPreview);
 elements.birdsPerTray.addEventListener("input", renderWeightPreview);
 elements.openCustomerDisplay?.addEventListener("click", openRetailCustomerDisplay);
 elements.trayType.addEventListener("change", () => {
-  const tray = selectedTray();
-  if (tray?.bird_capacity) {
-    elements.birdsPerTray.value = Math.min(
-      MAX_RETAIL_BIRD_QUANTITY,
-      Math.max(1, Math.round(Number(tray.bird_capacity)))
-    );
-  }
+  setBirdCapacityFromSelectedTray();
   renderWeightPreview();
 });
 elements.trayCountTrigger.addEventListener("click", () => openModal(elements.trayCountModal));
