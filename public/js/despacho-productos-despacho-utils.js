@@ -3,9 +3,9 @@ export const PRODUCT_DISPATCH_SCALE_CODE = "BALANZA_DESPACHO_PRODUCTOS";
 export const PRODUCT_DISPATCH_SCALE_CODE_2 = "BALANZA_DESPACHO_PRODUCTOS_2";
 export const PRODUCT_DISPATCH_SCALE_CODE_2B = "BALANZA_DESPACHO_PRODUCTOS_2B";
 
-export function productScaleLetter(code) {
-  if (code === PRODUCT_DISPATCH_SCALE_CODE_2) return "A";
-  if (code === PRODUCT_DISPATCH_SCALE_CODE_2B) return "B";
+export function productScaleNumber(code) {
+  if (code === PRODUCT_DISPATCH_SCALE_CODE_2) return "1";
+  if (code === PRODUCT_DISPATCH_SCALE_CODE_2B) return "2";
   return "";
 }
 
@@ -25,7 +25,7 @@ export function productDispatchStation(station) {
 }
 
 export function productWeightSource(source) {
-  return source === PRODUCT_DISPATCH_SCALE_CODE || productScaleLetter(source) ? source : "MANUAL";
+  return source === PRODUCT_DISPATCH_SCALE_CODE || productScaleNumber(source) ? source : "MANUAL";
 }
 
 export function productScaleReadingView(reading) {

@@ -125,6 +125,9 @@ button { font: inherit; }
 .pdcd-live-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .pdcd-live-heading span { font-size: var(--pdcd-fs-live-label, clamp(22px, 2.2vw, 40px)); font-weight: 1000; text-transform: uppercase; }
 .pdcd-live-heading small { color: #c2b9aa; font-size: var(--pdcd-fs-live-status, clamp(13px, 1.1vw, 20px)); font-weight: 800; }
+.pdcd-live-heading-meta { display: flex; align-items: center; justify-content: flex-end; gap: clamp(6px, .8vw, 12px); min-width: 0; }
+.pdcd-selected-scale { display: inline-flex; align-items: center; flex: 0 0 auto; border: 1px solid rgba(202, 255, 141, .55); border-radius: 999px; padding: 5px 11px; background: rgba(202, 255, 141, .1); color: #caff8d; font-size: clamp(12px, 1vw, 18px); font-weight: 1000; line-height: 1; white-space: nowrap; }
+.pdcd-selected-scale[hidden] { display: none; }
 
 .pdcd-live-weight { display: flex; align-items: center; justify-content: center; gap: 12px; min-width: 0; }
 .pdcd-live-weight strong {

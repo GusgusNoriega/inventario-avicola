@@ -78,9 +78,9 @@
       <article class="pdd-product-panel pdd-panel">
         @if ($secondStation)
           <div class="pdd-scale-pair" role="group" aria-label="Elige la balanza para capturar el peso">
-            @foreach (['A', 'B'] as $index => $letter)
+            @foreach ([1, 2] as $index => $scaleNumber)
               <button type="button" class="pdd-scale-choice" data-pdd-scale="{{ $index }}" aria-pressed="{{ $index === 0 ? 'true' : 'false' }}" aria-controls="pddLiveWeight pddAmountPreview pddCaptureWeight">
-                <span class="pdd-scale-choice-head">Balanza {{ $letter }}<i aria-hidden="true">✓</i></span>
+                <span class="pdd-scale-choice-head">Balanza {{ $scaleNumber }}<i aria-hidden="true">✓</i></span>
                 <span class="pdd-scale-value"><b data-scale-weight>—</b> kg</span>
                 <span class="pdd-scale-detail"><span>Bruto</span><span data-scale-status>Sin conexión</span></span>
               </button>
@@ -290,9 +290,9 @@
       </header>
       @if ($secondStation)
         <div class="pdd-scale-pair is-settings" role="group" aria-label="Elige la balanza que quieres configurar">
-          @foreach (['A', 'B'] as $index => $letter)
+          @foreach ([1, 2] as $index => $scaleNumber)
             <button type="button" class="pdd-scale-choice" data-pdd-config-scale="{{ $index }}" aria-pressed="{{ $index === 0 ? 'true' : 'false' }}">
-              <span class="pdd-scale-choice-head">Balanza {{ $letter }}<i aria-hidden="true">✓</i></span>
+              <span class="pdd-scale-choice-head">Balanza {{ $scaleNumber }}<i aria-hidden="true">✓</i></span>
               <span class="pdd-scale-detail"><span data-scale-status>Sin conexión</span><span data-scale-weight>—</span></span>
             </button>
           @endforeach

@@ -266,6 +266,7 @@ export function buildProductDispatchCustomerDisplayPayload({
   preview = {},
   currency = "PEN",
   showCurrentProductPrice,
+  selectedScaleNumber,
   currentProduct
 }) {
   const normalizedCurrentProduct = normalizeCurrentProduct(currentProduct);
@@ -287,6 +288,9 @@ export function buildProductDispatchCustomerDisplayPayload({
     preview: normalizePreview(preview),
     currency: normalizeCurrency(currency),
     ...(typeof showCurrentProductPrice === "boolean" ? { showCurrentProductPrice } : {}),
+    ...(Number.isInteger(selectedScaleNumber) && selectedScaleNumber >= 1 && selectedScaleNumber <= 2
+      ? { selectedScaleNumber }
+      : {}),
     ...(normalizedCurrentProduct ? { currentProduct: normalizedCurrentProduct } : {}),
     updatedAt: normalizeString(
       updatedAt,

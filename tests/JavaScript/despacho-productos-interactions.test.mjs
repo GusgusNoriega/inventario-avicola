@@ -932,7 +932,12 @@ test("la estación publica la lista activa y el neto calculado en una pantalla a
   assert.match(builderFlow, /name:\s*itemDisplayName\(item\)/);
   assert.match(builderFlow, /netWeightKg:\s*calculated\.net_weight_kg/);
   assert.match(builderFlow, /amount:\s*calculated\.amount/);
-  assert.doesNotMatch(builderFlow, /scale_reading|read_weight_kg:\s*calculated|tare_grams|waste_total_grams/);
+  assert.doesNotMatch(builderFlow, /scale_reading|read_weight_kg:\s*calculated|waste_total_grams/);
+  assert.match(builderFlow, /const currentProduct = stationNumber === 2 && selection/);
+  assert.match(builderFlow, /grossWeightKg:/);
+  assert.match(builderFlow, /tareGrams:/);
+  assert.match(builderFlow, /netWeightKg: hasReading/);
+  assert.match(builderFlow, /selectedScaleNumber: state\.activeScaleIndex \+ 1/);
   assert.match(openFlow, /searchParams\.set\("source"/);
   assert.match(openFlow, /searchParams\.set\("branch"/);
   assert.match(openFlow, /searchParams\.set\("user"/);

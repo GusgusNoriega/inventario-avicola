@@ -5,7 +5,7 @@ import {
   productDispatchCustomerDisplayIsPrinting,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_REQUEST_TYPE,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_RESET_TYPE
-} from "./product-dispatch-customer-display.js?v=2026120703";
+} from "./product-dispatch-customer-display.js?v=2026120704";
 import { createProductCustomerDisplayWindowPlacement } from "./product-dispatch-customer-display-window.js";
 import { initializeProductCustomerDisplayTypography } from "./product-dispatch-customer-display-typography.js";
 import { formatWeightValue } from "./despacho-productos-despacho-utils.js";
@@ -34,6 +34,7 @@ const elements = {
   liveNet: document.getElementById("productCustomerDisplayLiveNet"),
   liveAmount: document.getElementById("productCustomerDisplayLiveAmount"),
   liveStatus: document.getElementById("productCustomerDisplayLiveStatus"),
+  selectedScale: document.getElementById("productCustomerDisplaySelectedScale"),
   currentProductImage: document.getElementById("productCustomerDisplayCurrentProductImage"),
   currentProductInitial: document.getElementById("productCustomerDisplayCurrentProductInitial"),
   currentProductName: document.getElementById("productCustomerDisplayCurrentProductName"),
@@ -202,6 +203,8 @@ function clearDisplay(statusMessage = "Esperando despacho", removeStorage = fals
   elements.status.classList.add("is-waiting");
   elements.liveNet.textContent = "---";
   elements.liveAmount.textContent = "S/ 0.00";
+  elements.selectedScale.hidden = true;
+  elements.selectedScale.textContent = "";
   renderCurrentProduct(null, true, "PEN");
   elements.liveStatus.textContent = "Sin cálculo";
   elements.listHeading.textContent = "Lista 1";
@@ -337,6 +340,12 @@ function renderPayload(payload) {
   document.title = `${companyTitle} | Sistema Pollos`;
   elements.status.textContent = "En vivo";
   elements.status.classList.remove("is-waiting");
+  const selectedScaleNumber = Number(payload.selectedScaleNumber);
+  const hasSelectedScaleNumber = selectedScaleNumber === 1 || selectedScaleNumber === 2;
+  elements.selectedScale.hidden = !hasSelectedScaleNumber;
+  elements.selectedScale.textContent = hasSelectedScaleNumber
+    ? `Balanza ${selectedScaleNumber}`
+    : "";
   elements.liveNet.textContent = currentProductNet === null && previewNet === null
     ? "---"
     : formatWeightValue(currentProductNet ?? previewNet);

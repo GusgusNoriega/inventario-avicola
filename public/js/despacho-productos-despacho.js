@@ -6,7 +6,7 @@ import {
   PRODUCT_DISPATCH_MAX_UNIT_PRICE,
   PRODUCT_DISPATCH_MAX_WASTE_TOTAL_GRAMS,
   productDispatchStation,
-  productScaleLetter,
+  productScaleNumber,
   productScaleReadingView,
   productWeightSource,
   buildDraftCollection,
@@ -33,7 +33,7 @@ import {
   searchClients,
   tareKilogramsToGrams,
   validateUnitPrice
-} from "./despacho-productos-despacho-utils.js?v=20261207-2";
+} from "./despacho-productos-despacho-utils.js?v=20261207-3";
 import { printProductDispatchTicket } from "./despacho-productos-ticket-printer.js?v=20261101";
 import {
   buildProductDispatchCustomerDisplayChannelName,
@@ -43,7 +43,7 @@ import {
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_PRINT_TTL_MS,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_REQUEST_TYPE,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_RESET_TYPE
-} from "./product-dispatch-customer-display.js?v=2026120703";
+} from "./product-dispatch-customer-display.js?v=2026120704";
 import {
   buildTypographyPresetValues,
   defaultTypographyValues,
@@ -610,6 +610,7 @@ function buildCurrentProductCustomerDisplayState() {
     },
     preview,
     ...(stationNumber === 2 ? { showCurrentProductPrice } : {}),
+    ...(stationNumber === 2 ? { selectedScaleNumber: state.activeScaleIndex + 1 } : {}),
     ...(currentProduct ? { currentProduct } : {}),
     currency: state.catalog.currency
   });
@@ -1419,11 +1420,11 @@ function renderScale(scaleState = state.scale?.getState?.() || state.liveScale) 
   }
   scaleState = effectiveCaptureReading(scaleState);
   state.liveScale = scaleState || {};
-  const letter = productScaleLetter(state.scaleCode);
-  elements.captureSource.textContent = hasTwoScales ? (state.pendingManualReading ? " manual" : ` ${letter}`) : "";
+  const scaleNumber = productScaleNumber(state.scaleCode);
+  elements.captureSource.textContent = hasTwoScales ? (state.pendingManualReading ? " manual" : ` ${scaleNumber}`) : "";
   elements.weightSource.textContent = scaleState.readingSource === "manual"
     ? "Peso neto · Manual"
-    : hasTwoScales ? `Neto · Balanza ${letter}`
+    : hasTwoScales ? `Neto · Balanza ${scaleNumber}`
     : scaleState.connectionMode === "ble"
       ? "Peso neto · Balanza Bluetooth"
       : scaleState.connectionMode === "serial"
@@ -1530,11 +1531,11 @@ function renderLists() {
         const quantity = String(item.quantity);
         const netWeight = formatWeight(item.net_weight_kg);
         const amount = formatMoney(item.amount, state.catalog.currency);
-        const letter = productScaleLetter(item.weight_source);
-        const editLabel = `Editar ${productName}${letter ? ", balanza " + letter : ""}, cantidad ${quantity}, peso neto ${netWeight}, importe ${amount}`;
+        const scaleNumber = productScaleNumber(item.weight_source);
+        const editLabel = `Editar ${productName}${scaleNumber ? ", balanza " + scaleNumber : ""}, cantidad ${quantity}, peso neto ${netWeight}, importe ${amount}`;
 
         return `<tr class="pdd-weighing-row">
-          <td class="pdd-weighing-product"><button class="pdd-weighing-edit" type="button"${state.saving ? " disabled" : ""} data-pdd-edit-item="${escapeHtml(item.local_id)}" data-pdd-list-index="${index}" aria-label="${escapeHtml(editLabel)}"><span>${letter ? `<b class="pdd-scale-tag">${letter}</b>` : ""}${escapeHtml(productName)}</span></button></td>
+          <td class="pdd-weighing-product"><button class="pdd-weighing-edit" type="button"${state.saving ? " disabled" : ""} data-pdd-edit-item="${escapeHtml(item.local_id)}" data-pdd-list-index="${index}" aria-label="${escapeHtml(editLabel)}"><span>${scaleNumber ? `<b class="pdd-scale-tag">${scaleNumber}</b>` : ""}${escapeHtml(productName)}</span></button></td>
           <td class="pdd-weighing-quantity">${escapeHtml(quantity)}</td>
           <td class="pdd-weighing-net">${escapeHtml(netWeight)}</td>
           <td class="pdd-weighing-amount">${escapeHtml(amount)}</td>
@@ -1825,9 +1826,9 @@ function openEditDialog(localId, listIndex) {
   state.numericKeypad?.refreshLabel(elements.editTare);
   elements.editPrice.value = Number(item.unit_price).toFixed(2);
   state.numericKeypad?.refreshLabel(elements.editPrice);
-  const letter = productScaleLetter(item.weight_source);
+  const scaleNumber = productScaleNumber(item.weight_source);
   elements.editSource.textContent = productWeightSource(item.weight_source) !== "MANUAL"
-    ? `Origen: balanza ${letter ? letter + " · " : ""}${item.scale_reading?.device_name || "conectada"}`
+    ? `Origen: balanza ${scaleNumber ? scaleNumber + " · " : ""}${item.scale_reading?.device_name || "conectada"}`
     : "Origen: peso manual";
   renderEditCalculation();
   openDialog(elements.editDialog, elements.editQuantity);
@@ -2075,10 +2076,10 @@ function selectSettingsScale(index) {
   elements.scaleMessage.classList.remove("is-error");
   if (hasTwoScales) {
     renderScaleChoices();
-    const letter = productScaleLetter(stationScope.scaleCodes[index]);
-    elements.configScaleHint.textContent = `Configurando balanza ${letter}. Elige un dispositivo distinto para cada balanza.`;
+    const scaleNumber = productScaleNumber(stationScope.scaleCodes[index]);
+    elements.configScaleHint.textContent = `Configurando balanza ${scaleNumber}. Elige un dispositivo distinto para cada balanza.`;
     elements.scaleMessage.textContent = "Si los puertos son idénticos, vuelve a elegirlos manualmente al reconectar.";
-    elements.disconnectScale.textContent = `Desconectar y olvidar ${letter}`;
+    elements.disconnectScale.textContent = `Desconectar y olvidar ${scaleNumber}`;
   } else {
     elements.scaleMessage.textContent = "Elige tu dispositivo. Intentaremos restaurar la conexión automáticamente.";
   }
@@ -2561,10 +2562,10 @@ elements.scaleChoices.forEach((button, index) => {
     state.pendingManualReading = null;
     state.activeScaleIndex = index;
     renderScale();
-    const letter = productScaleLetter(state.scaleCode);
+    const scaleNumber = productScaleNumber(state.scaleCode);
     setMessage(state.scale.getState().isConnected
-      ? `Balanza ${letter} seleccionada para capturar.`
-      : `Balanza ${letter} seleccionada. Abre Balanzas para conectarla.`);
+      ? `Balanza ${scaleNumber} seleccionada para capturar.`
+      : `Balanza ${scaleNumber} seleccionada. Abre Balanzas para conectarla.`);
   });
 });
 elements.scaleSettings.forEach((button, index) => {

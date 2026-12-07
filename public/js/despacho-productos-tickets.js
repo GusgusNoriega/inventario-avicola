@@ -11,8 +11,8 @@ import {
   normalizeCatalog,
   normalizePriceMode,
   priceModeLabel,
-  productScaleLetter,
-} from "./despacho-productos-despacho-utils.js?v=20261207-2";
+  productScaleNumber,
+} from "./despacho-productos-despacho-utils.js?v=20261207-3";
 import { printProductDispatchTicket } from "./despacho-productos-ticket-printer.js";
 
 const ALLOWED_PAGE_SIZES = [10, 20, 50];
@@ -550,8 +550,8 @@ function mountProductDispatchTickets() {
 
     function weightSourceLabel(line) {
       const source = String(line?.weight_source || line?.origen_peso || "MANUAL").toUpperCase();
-      const letter = productScaleLetter(source);
-      if (letter) return `Balanza ${letter}`;
+      const scaleNumber = productScaleNumber(source);
+      if (scaleNumber) return `Balanza ${scaleNumber}`;
       return source.includes("BALANZA") ? "Balanza" : "Manual";
     }
 
