@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\TipoJava;
 use App\Models\TipoPollo;
 use App\Services\OperationContextService;
 use App\Services\TicketMessageService;
@@ -76,7 +77,12 @@ class OperationCatalogController extends Controller
                     ->values(),
                 'chicken_types' => TipoPollo::query()
                     ->where('estado', TipoPollo::STATUS_ACTIVE)
-                    ->where('permite_despacho', true)
+                    ->where(function ($query) use ($isWholesaleTwoCatalog): void {
+                        $query->where('permite_despacho', true);
+                        if (! $isWholesaleTwoCatalog) {
+                            $query->orWhere('codigo', TipoPollo::TURKEY);
+                        }
+                    })
                     ->where('codigo', '!=', TipoPollo::CHICKEN_DEAD)
                     ->when(
                         ! $isWholesaleTwoCatalog,
@@ -94,7 +100,12 @@ class OperationCatalogController extends Controller
                     ])
                     ->values(),
                 'cage_types' => DB::table('tipos_java')
-                    ->where('estado', 'ACTIVO')
+                    ->where(function ($query) use ($isWholesaleTwoCatalog): void {
+                        $query->where('estado', 'ACTIVO');
+                        if (! $isWholesaleTwoCatalog) {
+                            $query->orWhere('codigo', TipoJava::TURKEY_CAGE_CODE);
+                        }
+                    })
                     ->orderByDesc('peso_kg')
                     ->orderBy('id')
                     ->get(['id', 'codigo', 'nombre', 'peso_kg'])

@@ -13,6 +13,7 @@ use App\Models\Tercero;
 use App\Models\TerceroRole;
 use App\Models\TicketDespacho;
 use App\Models\TicketPrecio;
+use App\Models\TipoJava;
 use App\Models\TipoPollo;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -40,6 +41,7 @@ class DispatchTicketService
     ): array {
         return DB::transaction(function () use ($companyId, $branch, $actor, $data): array {
             DB::table('empresas')->where('id', $companyId)->lockForUpdate()->first(['id']);
+            $isMainWholesale = $this->sourceModule() === null;
             $operationType = $this->operationType($data['operation_type'] ?? null);
             $existing = TicketDespacho::query()
                 ->where('referencia_externa', $data['draft_id'])
@@ -89,6 +91,7 @@ class DispatchTicketService
             }
 
             $weighings = collect($data['weighings']);
+            $this->assertTurkeyCageSelections($weighings, $operationType, $isMainWholesale);
             $this->prepareWeighingsForRegistration(
                 $companyId,
                 $operationType,
@@ -114,12 +117,22 @@ class DispatchTicketService
             $types = TipoPollo::query()
                 ->whereIn('codigo', $requiredTypeCodes)
                 ->where('estado', TipoPollo::STATUS_ACTIVE)
-                ->where('permite_despacho', true)
+                ->where(function ($query) use ($isMainWholesale): void {
+                    $query->where('permite_despacho', true);
+                    if ($isMainWholesale) {
+                        $query->orWhere('codigo', TipoPollo::TURKEY);
+                    }
+                })
                 ->get()
                 ->keyBy('codigo');
             $cageTypes = DB::table('tipos_java')
                 ->whereIn('codigo', $weighings->pluck('cage_type_code')->unique())
-                ->where('estado', 'ACTIVO')
+                ->where(function ($query) use ($isMainWholesale): void {
+                    $query->where('estado', 'ACTIVO');
+                    if ($isMainWholesale) {
+                        $query->orWhere('codigo', TipoJava::TURKEY_CAGE_CODE);
+                    }
+                })
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('codigo');
@@ -625,6 +638,38 @@ class DispatchTicketService
             throw ValidationException::withMessages([
                 'weighings' => 'Uno o más tipos de java no están disponibles.',
             ]);
+        }
+    }
+
+    /** @param Collection<int, array<string, mixed>> $weighings */
+    private function assertTurkeyCageSelections(
+        Collection $weighings,
+        string $operationType,
+        bool $isMainWholesale,
+    ): void {
+        if (! $isMainWholesale) {
+            return;
+        }
+
+        foreach ($weighings->values() as $index => $weighing) {
+            $typeCode = (string) ($weighing['chicken_type_code'] ?? '');
+            $cageTypeCode = (string) ($weighing['cage_type_code'] ?? '');
+
+            if ($typeCode === TipoPollo::TURKEY && $operationType !== TicketDespacho::OPERATION_DISPATCH) {
+                throw ValidationException::withMessages([
+                    "weighings.{$index}.chicken_type_code" => 'El pavo solo puede registrarse como despacho.',
+                ]);
+            }
+
+            $isTurkey = $typeCode === TipoPollo::TURKEY;
+            $isTurkeyCage = $cageTypeCode === TipoJava::TURKEY_CAGE_CODE;
+            if ($isTurkey !== $isTurkeyCage) {
+                throw ValidationException::withMessages([
+                    "weighings.{$index}.cage_type_code" => $isTurkey
+                        ? 'El pavo debe pesarse con la java de 9.00 kg.'
+                        : 'La java de pavo de 9.00 kg solo puede usarse para pesar pavo.',
+                ]);
+            }
         }
     }
 

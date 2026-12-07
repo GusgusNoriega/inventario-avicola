@@ -90,6 +90,7 @@ const CUSTOM_FONT_SIZE_ITEMS = CUSTOM_FONT_SIZE_GROUPS.flatMap((group) => group.
 const CHICKEN_TYPES = [
   { id: "pollo_vivo", apiCode: "POLLO_VIVO", label: "Pollo vivo", shortLabel: "Vivo", tagClass: "tag-pollo-vivo" },
   { id: "pollo_pelado", apiCode: "POLLO_PELADO", label: "Pollo pelado", shortLabel: "Pelado", tagClass: "tag-pollo-pelado" },
+  { id: "pavo", apiCode: "PAVO", label: "Pavo", shortLabel: "Pavo", tagClass: "tag-pavo" },
   { id: "pollo_beneficiado", apiCode: "POLLO_BENEFICIADO", label: "Pollo beneficiado", shortLabel: "Benef.", tagClass: "tag-pollo-beneficiado" }
 ];
 const DISPATCH_CHICKEN_TYPES = CHICKEN_TYPES.filter((type) => type.id !== "pollo_beneficiado");
@@ -163,8 +164,11 @@ const VALID_WEIGHT_SOURCES = new Set(["1", "2", "manual"]);
 const CRATE_TYPES = [
   { id: "java_700", apiCode: "JAVA_700", label: "Java 7.00 kg", weightKg: 7.0 },
   { id: "java_690", apiCode: "JAVA_690", label: "Java 6.90 kg", weightKg: 6.9 },
-  { id: "java_680", apiCode: "JAVA_680", label: "Java 6.80 kg", weightKg: 6.8 }
+  { id: "java_680", apiCode: "JAVA_680", label: "Java 6.80 kg", weightKg: 6.8 },
+  { id: "java_pavo_900", apiCode: "JAVA_PAVO_900", label: "Java pavo 9.00 kg", weightKg: 9.0 }
 ];
+const TURKEY_TYPE_ID = "pavo";
+const TURKEY_CRATE_TYPE_ID = "java_pavo_900";
 const DEFAULT_CRATE_TYPE_ID = CRATE_TYPES[0].id;
 const VALID_CRATE_TYPE_IDS = new Set(CRATE_TYPES.map((crate) => crate.id));
 const MOBILE_PANEL_IDS = new Set(["registro", "camiones"]);
@@ -2689,6 +2693,7 @@ function activateBranchStorage(catalog) {
     releaseScaleConnectionsForNavigation();
     activeStorageKey = nextStorageKey;
     state = nextState;
+    lastNonTurkeyCrateTypeId = null;
     pendingWeighingCapture = null;
     scaleReadingSequences = { 1: 0, 2: 0 };
     lastRegisteredScaleReadingIds = { 1: null, 2: null };
@@ -2703,6 +2708,8 @@ function activateBranchStorage(catalog) {
 }
 
 let state = loadState();
+let lastNonTurkeyCrateTypeId = null;
+let lastNonTurkeyEditCrateTypeId = null;
 reconcileTruckClientAssignments(true);
 ensureDefaultOriginSelection(true);
 let pendingWeighingCapture = null;
@@ -6031,13 +6038,89 @@ function renderTypeButtons() {
   elements.form?.classList.toggle("is-return-mode", isReturn);
 
   elements.typeButtons.forEach((button) => {
-    const option = options[Number(button.dataset.optionIndex) || Array.from(elements.typeButtons).indexOf(button)] || options[0];
+    const buttonIndex = Array.from(elements.typeButtons).indexOf(button);
+    const option = options[buttonIndex] || options[0];
+    button.hidden = isReturn && buttonIndex >= options.length;
     button.dataset.type = option.id;
-    button.dataset.optionIndex = String(options.indexOf(option));
     button.textContent = option.label;
     button.classList.toggle("is-active", option.id === activeValue);
     button.classList.toggle("is-return-option", isReturn);
   });
+}
+
+function applyCrateDefaultForTypeChange(previousType, nextType) {
+  const normalizedPreviousType = normalizeType(previousType);
+  const normalizedNextType = normalizeType(nextType);
+
+  if (normalizedNextType === TURKEY_TYPE_ID) {
+    const currentCrateTypeId = normalizeCrateTypeId(
+      elements.crateType.value,
+      state.entryDefaults?.crateTypeId || DEFAULT_CRATE_TYPE_ID
+    );
+    if (currentCrateTypeId !== TURKEY_CRATE_TYPE_ID) {
+      lastNonTurkeyCrateTypeId = currentCrateTypeId;
+    }
+    state.entryDefaults = {
+      ...(state.entryDefaults || {}),
+      crateTypeId: TURKEY_CRATE_TYPE_ID
+    };
+    elements.crateType.value = TURKEY_CRATE_TYPE_ID;
+    updateEntryDefaults(false);
+    return;
+  }
+
+  if (
+    normalizedPreviousType === TURKEY_TYPE_ID
+    && elements.crateType.value === TURKEY_CRATE_TYPE_ID
+  ) {
+    const restoredCrateTypeId = normalizeCrateTypeId(
+      lastNonTurkeyCrateTypeId,
+      DEFAULT_CRATE_TYPE_ID
+    );
+    state.entryDefaults = {
+      ...(state.entryDefaults || {}),
+      crateTypeId: restoredCrateTypeId
+    };
+    elements.crateType.value = restoredCrateTypeId;
+    updateEntryDefaults(false);
+  }
+}
+
+function updateCrateTypeAvailability(type, selectElement) {
+  if (!selectElement) {
+    return;
+  }
+
+  const isTurkey = normalizeType(type) === TURKEY_TYPE_ID;
+  Array.from(selectElement.options).forEach((option) => {
+    option.disabled = isTurkey
+      ? option.value !== TURKEY_CRATE_TYPE_ID
+      : option.value === TURKEY_CRATE_TYPE_ID;
+  });
+}
+
+function resetTurkeyDefaultsForReturn() {
+  if (state.selectedType === TURKEY_TYPE_ID) {
+    state.selectedType = DISPATCH_CHICKEN_TYPES[0].id;
+  }
+
+  if (
+    elements.crateType.value === TURKEY_CRATE_TYPE_ID
+    || state.entryDefaults?.crateTypeId === TURKEY_CRATE_TYPE_ID
+  ) {
+    const restoredCrateTypeId = normalizeCrateTypeId(
+      lastNonTurkeyCrateTypeId,
+      DEFAULT_CRATE_TYPE_ID
+    );
+    state.entryDefaults = {
+      ...(state.entryDefaults || {}),
+      crateTypeId: restoredCrateTypeId
+    };
+    elements.crateType.value = restoredCrateTypeId;
+    updateEntryDefaults(false);
+  }
+
+  lastNonTurkeyCrateTypeId = null;
 }
 
 function renderChickenSexButtons(buttons, selectedSex) {
@@ -6096,6 +6179,8 @@ function renderCrateTypeOptions() {
 
   elements.crateType.innerHTML = options;
   elements.editCrateType.innerHTML = options;
+  updateCrateTypeAvailability(state.selectedType, elements.crateType);
+  updateCrateTypeAvailability(elements.editType.value, elements.editCrateType);
 }
 
 function renderEntryDefaults() {
@@ -6106,7 +6191,14 @@ function renderEntryDefaults() {
     defaults.chickenSex,
     getSuggestedChickenSex(birdCountPerJava)
   );
-  const crateTypeId = normalizeCrateTypeId(defaults.crateTypeId, DEFAULT_CRATE_TYPE_ID);
+  const savedCrateTypeId = normalizeCrateTypeId(defaults.crateTypeId, DEFAULT_CRATE_TYPE_ID);
+  const isTurkey = normalizeType(state.selectedType) === TURKEY_TYPE_ID;
+  if (isTurkey && !lastNonTurkeyCrateTypeId && savedCrateTypeId !== TURKEY_CRATE_TYPE_ID) {
+    lastNonTurkeyCrateTypeId = savedCrateTypeId;
+  }
+  const crateTypeId = isTurkey
+    ? TURKEY_CRATE_TYPE_ID
+    : (savedCrateTypeId === TURKEY_CRATE_TYPE_ID ? DEFAULT_CRATE_TYPE_ID : savedCrateTypeId);
   const originId = normalizeOriginId(defaults.originId || defaults.providerId);
   const truckPlate = normalizeTruckPlate(defaults.truckPlate || defaults.plate || "");
 
@@ -6122,6 +6214,7 @@ function renderEntryDefaults() {
   elements.birdCount.value = String(birdCountPerJava);
   elements.javaCount.value = String(javaCount);
   elements.crateType.value = crateTypeId;
+  updateCrateTypeAvailability(state.selectedType, elements.crateType);
   renderChickenSexButtons(elements.sexButtons, chickenSex);
   renderEntryProviderSelection();
 }
@@ -7540,6 +7633,7 @@ function updateEntryDefaults(showMessage = false) {
   elements.birdCount.value = String(birdCountPerJava);
   elements.javaCount.value = String(javaCount);
   elements.crateType.value = crateMeta.id;
+  updateCrateTypeAvailability(state.selectedType, elements.crateType);
   renderChickenSexButtons(elements.sexButtons, chickenSex);
 
   saveState();
@@ -7908,6 +8002,9 @@ function toggleTicketOperation() {
   truck.operationType = convertingToDispatch
     ? TICKET_OPERATIONS.DISPATCH
     : TICKET_OPERATIONS.RETURN;
+  if (!convertingToDispatch) {
+    resetTurkeyDefaultsForReturn();
+  }
   truck.clientId = null;
   truck.destination = null;
 
@@ -7953,6 +8050,9 @@ function openClientModal(truckId, mode = "destination") {
   clientModalMode = mode === "return" ? "return" : "destination";
   if (clientModalMode === "return") {
     truck.operationType = TICKET_OPERATIONS.RETURN;
+    if (getSelectedTruck()?.id === truck.id) {
+      resetTurkeyDefaultsForReturn();
+    }
   }
 
   clientModalTruckId = truck.id;
@@ -8013,6 +8113,9 @@ function assignClientToTruck(clientId) {
       return;
     }
     truck.operationType = TICKET_OPERATIONS.RETURN;
+    if (getSelectedTruck()?.id === truck.id) {
+      resetTurkeyDefaultsForReturn();
+    }
   }
 
   truck.clientId = normalizedClientId;
@@ -8128,6 +8231,7 @@ function openCageModal(truckId, cageId) {
   }
 
   editingContext = { truckId: truck.id, cageId: cage.id };
+  lastNonTurkeyEditCrateTypeId = null;
 
   elements.itemCageNumber.textContent = `#${cage.id}`;
   elements.itemTruckName.textContent = truck.name;
@@ -8151,6 +8255,7 @@ function openCageModal(truckId, cageId) {
   );
   renderChickenSexButtons(elements.editSexButtons, editingChickenSex);
   elements.editCrateType.value = normalizeCrateTypeId(cage.crateTypeId || getCrateTypeIdByWeight(cage.pesoJavaKg) || DEFAULT_CRATE_TYPE_ID);
+  updateCrateTypeAvailability(elements.editType.value, elements.editCrateType);
   elements.editWeight.value = Number(cage.pesoBrutoKg ?? cage.pesoKg).toFixed(2);
   elements.editWeightSource.value = cage.origenPeso === "manual"
     ? "manual"
@@ -8612,10 +8717,13 @@ function bindEvents() {
       if (isReturnTicket(activeTruck)) {
         state.selectedReturnCondition = normalizeReturnCondition(button.dataset.type);
       } else {
+        const previousType = state.selectedType;
         state.selectedType = normalizeType(button.dataset.type);
+        applyCrateDefaultForTypeChange(previousType, state.selectedType);
       }
       saveState();
       renderTypeButtons();
+      renderWeightPreview();
     });
   });
   elements.sexButtons.forEach((button) => {
@@ -8683,6 +8791,24 @@ function bindEvents() {
   elements.birdCount.addEventListener("input", handleEntryBirdCountInput);
   elements.birdCount.addEventListener("change", () => updateEntryDefaults(true));
   elements.editBirdCount.addEventListener("input", handleEditBirdCountInput);
+  elements.editType.addEventListener("change", () => {
+    const currentCrateTypeId = elements.editCrateType.value;
+    if (normalizeType(elements.editType.value) === TURKEY_TYPE_ID) {
+      if (currentCrateTypeId !== TURKEY_CRATE_TYPE_ID) {
+        lastNonTurkeyEditCrateTypeId = currentCrateTypeId;
+      }
+      elements.editCrateType.value = TURKEY_CRATE_TYPE_ID;
+    } else {
+      if (currentCrateTypeId === TURKEY_CRATE_TYPE_ID) {
+        elements.editCrateType.value = normalizeCrateTypeId(
+          lastNonTurkeyEditCrateTypeId,
+          DEFAULT_CRATE_TYPE_ID
+        );
+      }
+      lastNonTurkeyEditCrateTypeId = null;
+    }
+    updateCrateTypeAvailability(elements.editType.value, elements.editCrateType);
+  });
   elements.javaCount.addEventListener("input", renderWeightPreview);
   elements.javaCount.addEventListener("change", () => updateEntryDefaults(true));
   elements.crateType.addEventListener("change", () => updateEntryDefaults(true));

@@ -122,9 +122,10 @@
         </div>
 
         <form id="cageForm" novalidate>
-          <div class="type-switch" role="group" aria-label="Tipo de pollo">
+          <div class="type-switch" role="group" aria-label="Tipo de producto">
             <button class="type-btn is-active" data-type="pollo_vivo" type="button">Pollo vivo</button>
             <button class="type-btn" data-type="pollo_pelado" type="button">Pollo pelado</button>
+            <button class="type-btn" data-type="pavo" type="button">Pavo</button>
           </div>
 
           <div class="form-grid">

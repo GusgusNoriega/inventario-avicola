@@ -68,6 +68,7 @@ class StoreDispatchTicketRequest extends FormRequest
                     TipoPollo::CHICKEN_LIVE,
                     TipoPollo::CHICKEN_DEAD,
                     TipoPollo::CHICKEN_DRESSED,
+                    TipoPollo::TURKEY,
                 ]),
             ],
             'weighings.*.chicken_condition' => [

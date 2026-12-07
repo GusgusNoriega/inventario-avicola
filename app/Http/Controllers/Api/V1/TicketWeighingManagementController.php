@@ -430,6 +430,23 @@ class TicketWeighingManagementController extends Controller
             throw ValidationException::withMessages(['cage_type_code' => 'El tipo de java seleccionado no está disponible.']);
         }
 
+        $isMainWholesaleTicket = $selected->canal === TicketDespacho::CHANNEL_WHOLESALE
+            && $selected->modulo_origen === null;
+        $isTurkey = $typeCode === TipoPollo::TURKEY;
+        $isTurkeyCage = $cageType->codigo === TipoJava::TURKEY_CAGE_CODE;
+        if ($isTurkey && (! $isMainWholesaleTicket || $selected->tipo_operacion !== TicketDespacho::OPERATION_DISPATCH)) {
+            throw ValidationException::withMessages([
+                'chicken_type_code' => 'El pavo solo puede editarse como despacho del mayorista principal.',
+            ]);
+        }
+        if ($isTurkey !== $isTurkeyCage || ($isTurkeyCage && ! $isMainWholesaleTicket)) {
+            throw ValidationException::withMessages([
+                'cage_type_code' => $isTurkey
+                    ? 'El pavo debe pesarse con la java de 9.00 kg.'
+                    : 'La java de pavo de 9.00 kg solo puede usarse para pesar pavo.',
+            ]);
+        }
+
         $cages = (int) $validated['cages'];
         $birdsPerCage = (int) $validated['birds_per_cage'];
         $readWeight = round((float) ($usesWholesaleTwoVariants
@@ -1383,6 +1400,11 @@ class TicketWeighingManagementController extends Controller
     /** @return array<string, mixed> */
     private function catalogsFor(TicketDespacho $ticket, int $companyId): array
     {
+        $hasMainWholesaleTurkey = $ticket->canal === TicketDespacho::CHANNEL_WHOLESALE
+            && $ticket->modulo_origen === null
+            && $ticket->pesadas()
+                ->whereHas('tipoPollo', fn (Builder $query) => $query->where('codigo', TipoPollo::TURKEY))
+                ->exists();
         $typeCodes = match (true) {
             $ticket->tipo_operacion === TicketDespacho::OPERATION_RETURN => [
                 TipoPollo::CHICKEN_LIVE,
@@ -1400,6 +1422,9 @@ class TicketWeighingManagementController extends Controller
                 TipoPollo::CHICKEN_PROCESSED,
             ],
         };
+        if ($hasMainWholesaleTurkey) {
+            $typeCodes[] = TipoPollo::TURKEY;
+        }
 
         return [
             'delivery_trucks' => DB::table('vehiculos')
@@ -1430,14 +1455,26 @@ class TicketWeighingManagementController extends Controller
                 ->values(),
             'chicken_types' => TipoPollo::query()
                 ->whereIn('codigo', $typeCodes)
-                ->where('estado', TipoPollo::STATUS_ACTIVE)
-                ->where('permite_despacho', true)
+                ->where(function ($query) use ($hasMainWholesaleTurkey): void {
+                    $query->where(function ($active): void {
+                        $active->where('estado', TipoPollo::STATUS_ACTIVE)
+                            ->where('permite_despacho', true);
+                    });
+                    if ($hasMainWholesaleTurkey) {
+                        $query->orWhere('codigo', TipoPollo::TURKEY);
+                    }
+                })
                 ->orderBy('id')
                 ->get(['codigo', 'nombre'])
                 ->map(fn (TipoPollo $type) => ['code' => $type->codigo, 'name' => $type->nombre])
                 ->values(),
             'cage_types' => TipoJava::query()
-                ->where('estado', 'ACTIVO')
+                ->where(function ($query) use ($hasMainWholesaleTurkey): void {
+                    $query->where('estado', 'ACTIVO');
+                    if ($hasMainWholesaleTurkey) {
+                        $query->orWhere('codigo', TipoJava::TURKEY_CAGE_CODE);
+                    }
+                })
                 ->orderByDesc('peso_kg')
                 ->orderBy('id')
                 ->get(['codigo', 'nombre', 'peso_kg'])
