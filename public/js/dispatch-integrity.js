@@ -76,13 +76,24 @@ function sameWeight(a, b) {
   return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < 0.0005;
 }
 
-function matchesTicket(ticket, draftId, operation, count) {
-  return Boolean(ticket?.id && ticket.code && ticket.registered_at
-    && ticket.draft_id === draftId && ticket.status === "CERRADO"
-    && ticket.operation_type === operation && count > 0
-    && Array.isArray(ticket.weighings) && ticket.weighings.length === count
-    && ticket.weighings.every((row, i) => row?.number === i + 1
-      && row.net_weight_kg > 0 && sameWeight(row.gross_weight_kg - row.tare_weight_kg, row.net_weight_kg)));
+function ticketMismatch(ticket, draftId, operation, count) {
+  if (!ticket?.id || !ticket.code || !ticket.registered_at) return "La respuesta del servidor está incompleta.";
+  if (ticket.draft_id !== draftId) return "El identificador del borrador no coincide.";
+  if (ticket.status !== "CERRADO") return "El ticket no está cerrado.";
+  if (ticket.operation_type !== operation) return "El tipo de operación no coincide.";
+  if (!count || !Array.isArray(ticket.weighings) || ticket.weighings.length !== count) {
+    return "La cantidad de pesadas no coincide.";
+  }
+  for (const [i, row] of ticket.weighings.entries()) {
+    // Algunos controladores de base de datos devuelven el BIGINT como texto.
+    if (row?.number !== i + 1 && row?.number !== String(i + 1)) {
+      return `El número de la pesada ${i + 1} no coincide.`;
+    }
+    if (!(row.net_weight_kg > 0) || !sameWeight(row.gross_weight_kg - row.tare_weight_kg, row.net_weight_kg)) {
+      return `Revisa el bruto, la tara y el neto de la pesada ${i + 1} en el servidor.`;
+    }
+  }
+  return null;
 }
 
 function retailNumber(value) {
@@ -108,7 +119,7 @@ export function matchesRetailTicket(ticket, list, response) {
     tare_weight_kg: retailNumber(row?.tare_weight_kg),
     net_weight_kg: retailNumber(row?.net_weight_kg)
   }));
-  return matchesTicket({ ...ticket, weighings: rows }, ticket.draft_id, list.operationType, list.items.length)
+  return !ticketMismatch({ ...ticket, weighings: rows }, ticket.draft_id, list.operationType, list.items.length)
     && ticket.channel === "MINORISTA"
     && Number(ticket.client?.id || 0) === Number(list.clientId || 0)
     && rows.every((row, i) => {
@@ -125,20 +136,32 @@ export function matchesRetailTicket(ticket, list, response) {
 }
 
 export function matchesWholesaleTicket(ticket, payload, cages) {
-  return matchesTicket(ticket, payload.draft_id, payload.operation_type, cages.length)
-    && ticket.destination?.type === payload.destination.type
-    && Number(ticket.destination.id) === payload.destination.id
-    && Boolean(ticket.destination.name)
-    && ticket.weighings.every((row, i) => {
-      const sent = payload.weighings[i];
-      return row.chicken_type_code === sent.chicken_type_code
-        && row.chicken_condition === sent.chicken_condition
-        && row.birds_per_cage === sent.birds_per_cage && row.cage_count === sent.cage_count
-        && sameWeight(row.read_weight_kg, sent.read_weight_kg)
-        && sameWeight(row.gross_weight_kg, sent.gross_weight_kg)
-        && sameWeight(row.tare_weight_kg, cages[i].taraTotalKg)
-        && sameWeight(row.net_weight_kg, cages[i].pesoNetoKg);
-    });
+  return wholesaleTicketMismatch(ticket, payload, cages) === null;
+}
+
+export function wholesaleTicketMismatch(ticket, payload, cages) {
+  const mismatch = ticketMismatch(ticket, payload.draft_id, payload.operation_type, cages.length);
+  if (mismatch) return mismatch;
+  if (ticket.destination?.type !== payload.destination.type
+    || Number(ticket.destination.id) !== payload.destination.id || !ticket.destination.name) {
+    return "El destino del ticket no coincide o está incompleto.";
+  }
+  for (const [i, row] of ticket.weighings.entries()) {
+    const sent = payload.weighings[i];
+    if (row.chicken_type_code !== sent.chicken_type_code || row.chicken_condition !== sent.chicken_condition) {
+      return `El tipo o la condición del pollo no coincide en la pesada ${i + 1}.`;
+    }
+    if (row.birds_per_cage !== sent.birds_per_cage || row.cage_count !== sent.cage_count) {
+      return `La cantidad de aves por java o de javas no coincide en la pesada ${i + 1}.`;
+    }
+    if (!sameWeight(row.read_weight_kg, sent.read_weight_kg)
+      || !sameWeight(row.gross_weight_kg, sent.gross_weight_kg)
+      || !sameWeight(row.tare_weight_kg, cages[i].taraTotalKg)
+      || !sameWeight(row.net_weight_kg, cages[i].pesoNetoKg)) {
+      return `Los pesos de la pesada ${i + 1} no coinciden con la columna.`;
+    }
+  }
+  return null;
 }
 
 export function wholesalePrintData(ticket) {

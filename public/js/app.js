@@ -4,7 +4,7 @@ import { apiRequest } from "./api-client.js";
 import { printWeightControlTicket } from "./ticket-printer.js";
 import { newestRecordsFirst } from "./record-order.js";
 
-import { claimDispatchStation, confirmNewDraft, matchesWholesaleTicket, wholesalePrintData } from "./dispatch-integrity.js";
+import { claimDispatchStation, confirmNewDraft, matchesWholesaleTicket, wholesalePrintData, wholesaleTicketMismatch } from "./dispatch-integrity.js?v=mayorista-1-verificacion-1";
 
 const ownsDispatchStation = await claimDispatchStation("mayorista");
 const LEGACY_STORAGE_KEY = STORAGE_KEY;
@@ -7077,9 +7077,17 @@ async function registerDispatchTicket(truckId, deliverySelection = null) {
       body: JSON.stringify(payload)
     });
     if (!ownsDispatchStation() || !state.trucks.includes(truck)) return;
-    if (truck.draftId !== payload.draft_id
-      || !matchesWholesaleTicket(response.data, buildDispatchTicketPayload(truck, deliverySelection), truck.cages)) {
-      setFormMessage("La respuesta no coincide con la columna. Se conservaron las pesadas. Verifica el ticket en Gestión de pesadas antes de continuar.", true, { title: "Registro sin verificar" });
+    const mismatch = truck.draftId !== payload.draft_id
+      ? "La columna cambió durante el registro."
+      : wholesaleTicketMismatch(response?.data, buildDispatchTicketPayload(truck, deliverySelection), truck.cages);
+    if (mismatch) {
+      setFormMessage("Se conservaron las pesadas. Verifica el ticket en Gestión de pesadas antes de volver a registrar.", true, {
+        title: "Registro sin verificar",
+        details: [
+          { label: "Ticket devuelto por el servidor", value: response?.data?.code || "Sin código" },
+          { label: "Motivo", value: mismatch }
+        ]
+      });
       return;
     }
     truck.registration = normalizeTicketRegistration(response.data);

@@ -110,7 +110,7 @@ class DispatchTicketController extends Controller
             'weighings' => $ticket->pesadas->sortBy('numero')
                 ->map(fn ($weighing) => [
                     'id' => $weighing->id,
-                    'number' => $weighing->numero,
+                    'number' => (int) $weighing->numero,
                     'chicken_type_code' => $weighing->tipoPollo->codigo,
                     'birds_per_cage' => (int) $weighing->aves_por_java,
                     'cage_count' => (int) $weighing->cantidad_javas,

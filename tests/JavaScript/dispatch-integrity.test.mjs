@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { matchesRetailTicket, matchesWholesaleTicket, wholesalePrintData } from "../../public/js/dispatch-integrity.js";
+import { matchesRetailTicket, matchesWholesaleTicket, wholesalePrintData, wholesaleTicketMismatch } from "../../public/js/dispatch-integrity.js";
 import { buildWeightControlTicketHtml } from "../../public/js/ticket-printer.js";
 
 const source = readFileSync(new URL("../../public/js/app.js", import.meta.url), "utf8");
 const print = source.slice(source.indexOf("async function printDispatchTicket"), source.indexOf("function getDeliveryTrucks"));
+const register = source.slice(source.indexOf("async function registerDispatchTicket"), source.indexOf("function buildSelectedTruckDetails"));
 const ticket = {
   id: 19063, code: "D-20261206-034", operation_type: "DEVOLUCION", status: "CERRADO",
   draft_id: "draft-a", registered_at: "2026-12-06T17:07:42Z",
@@ -41,6 +42,69 @@ function wholesaleHarness() {
   vm.runInNewContext(print, context);
   return { truck, payload, result, context, run: () => context.printDispatchTicket("1") };
 }
+
+function dispatchExample() {
+  const weighings = [127.1, 129].map((gross, i) => ({
+    ...ticket.weighings[0], number: i + 1, birds_per_cage: 6, cage_count: 5,
+    read_weight_kg: gross, gross_weight_kg: gross, tare_weight_kg: 35, net_weight_kg: i ? 94 : 92.1
+  }));
+  const payload = { ...ticket, operation_type: "DESPACHO", weighings };
+  const saved = structuredClone(payload);
+  saved.weighings.forEach((row) => { row.number = String(row.number); });
+  const cages = weighings.map((row) => ({ taraTotalKg: row.tare_weight_kg, pesoNetoKg: row.net_weight_kg }));
+  return { payload, saved, cages };
+}
+
+function registrationHarness() {
+  const { payload, saved, cages } = dispatchExample();
+  const { truck, context, result, run } = wholesaleHarness();
+  Object.assign(truck, { cages, registration: null });
+  Object.assign(context, {
+    isJourneyConfigured: () => true, isTruckRegistered: () => false, requiresDelivery: () => false,
+    buildDispatchTicketPayload: () => payload, wholesaleTicketMismatch, saveState() {}, renderAll() {},
+    apiRequest: async () => ({ data: saved }),
+    setFormMessage: (message, error, options) => { if (error) result.errors.push(options); }
+  });
+  vm.runInNewContext(register, context);
+  return { truck, context, result, run, saved };
+}
+
+test("Mayorista 1 registra e imprime dos pesadas con números de orden en texto", async () => {
+  const { truck, context, result, run, saved } = registrationHarness();
+  await context.registerDispatchTicket(truck.id);
+  assert.equal(truck.registration?.code, saved.code);
+  await run();
+  assert.deepEqual(result.cleared, [truck.id]);
+  assert.deepEqual(result.printed[0].records.map((row) => row.netWeight), [92.1, 94]);
+});
+
+test("Mayorista 1 conserva la columna y muestra el código y la pesada que difiere", async () => {
+  const { truck, context, result, saved } = registrationHarness();
+  saved.weighings[1].gross_weight_kg = 130;
+  saved.weighings[1].net_weight_kg = 95;
+  await context.registerDispatchTicket(truck.id);
+  assert.equal(truck.registration, null);
+  assert.equal(truck.cages.length, 2);
+  assert.equal(context.pendingTicketRegistrations.size, 0);
+  assert.equal(result.errors[0].details[0].value, saved.code);
+  assert.match(result.errors[0].details[1].value, /pesada 2/);
+});
+
+test("Mayorista 1 rechaza números de orden inválidos, pesadas incompletas y cambios de contenido", () => {
+  const { payload, saved, cages } = dispatchExample();
+  for (const change of [
+    ...[0, "2", true, null, "1 kg", "1e0", ""].map((number) => ({ number })),
+    { net_weight_kg: null }, { read_weight_kg: 127.2 }, { cage_count: 4 }, { birds_per_cage: 7 },
+    { chicken_type_code: "POLLO_PELADO" }, { chicken_condition: "MUERTO" },
+    { tare_weight_kg: 36, net_weight_kg: 91.1 }
+  ]) {
+    const altered = structuredClone(saved);
+    Object.assign(altered.weighings[0], change);
+    assert.equal(matchesWholesaleTicket(altered, payload, cages), false, JSON.stringify(change));
+  }
+  assert.equal(matchesWholesaleTicket({ ...saved, weighings: [null, null] }, payload, cages), false);
+  assert.equal(matchesWholesaleTicket({ ...saved, weighings: saved.weighings.toReversed() }, payload, cages), false);
+});
 
 test("Mayorista rechaza el cliente y las tres pesadas locales de otra devolución", async () => {
   const { truck, payload, run, result } = wholesaleHarness();

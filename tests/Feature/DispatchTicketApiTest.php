@@ -473,6 +473,26 @@ class DispatchTicketApiTest extends TestCase
         $this->assertDatabaseMissing('auditoria_eventos', ['accion' => 'REGISTRAR_DESPACHO']);
     }
 
+    public function test_wholesale_weighing_numbers_are_integers_even_when_the_driver_returns_strings(): void
+    {
+        $pdo = DB::connection()->getPdo();
+        $previous = $pdo->getAttribute(\PDO::ATTR_STRINGIFY_FETCHES);
+        $pdo->setAttribute(\PDO::ATTR_STRINGIFY_FETCHES, true);
+
+        try {
+            $url = '/api/v1/operacion/tickets';
+            $payload = $this->ticketPayload();
+            $saved = $this->postJson($url, $payload)->assertCreated()->json('data');
+            $this->assertSame([1, 2], array_column($saved['weighings'], 'number'));
+            $this->postJson($url.'/'.$saved['id'].'/impresion', ['draft_id' => $payload['draft_id']])
+                ->assertOk()
+                ->assertJsonPath('data.weighings.0.number', 1)
+                ->assertJsonPath('data.weighings.1.number', 2);
+        } finally {
+            $pdo->setAttribute(\PDO::ATTR_STRINGIFY_FETCHES, $previous);
+        }
+    }
+
     public function test_wholesale_print_uses_saved_weights_and_blocks_subsequent_changes(): void
     {
         $url = '/api/v1/operacion/tickets';
