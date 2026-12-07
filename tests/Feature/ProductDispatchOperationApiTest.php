@@ -1033,6 +1033,129 @@ class ProductDispatchOperationApiTest extends TestCase
             ->value('lectura_balanza_id'));
     }
 
+    public function test_product_stations_share_the_catalog_but_only_accept_their_own_scale(): void
+    {
+        $first = '/api/v1/despacho-productos';
+        $second = $first.'/despacho-2';
+        Balanza::query()->create([
+            'sucursal_id' => $this->branchId,
+            'codigo' => Balanza::CODE_PRODUCT_DISPATCH_2,
+            'nombre' => 'Balanza USB 2',
+            'configuracion' => ['baudRate' => 19200],
+        ]);
+        $catalog = $this->getJson($first.'/catalogo?product_station=2')->assertOk()
+            ->assertJsonPath('data.scale.code', Balanza::CODE_PRODUCT_DISPATCH)
+            ->assertJsonPath('data.scale.configuration.baudRate', 9600);
+        $this->getJson($second.'/catalogo')->assertOk()
+            ->assertJsonPath('data.products', $catalog->json('data.products'))
+            ->assertJsonPath('data.scale.code', Balanza::CODE_PRODUCT_DISPATCH_2)
+            ->assertJsonPath('data.scale.configuration.baudRate', 19200);
+
+        $tickets = [];
+        foreach ([1 => $first, 2 => $second] as $station => $base) {
+            $source = Balanza::productDispatchCodes($station)[0];
+            $line = $this->weighing($this->turkey, readWeight: $station.'.500');
+            $line['weight_source'] = $source;
+            $line['scale_reading'] = [
+                'captured_at' => $line['weighed_at'],
+                'device_name' => 'COM'.$station,
+                'connection_mode' => 'serial',
+            ];
+            $payload = $this->payload(null, [$line], 1);
+            $other = $station === 1 ? $second : $first;
+            $this->postJson($other.'/tickets', $payload)->assertUnprocessable()
+                ->assertJsonValidationErrors('weighings.0.weight_source');
+            $this->postJson($base.'/tickets', $this->payload(null, [[...$line, 'scale_reading' => null]]))
+                ->assertUnprocessable()->assertJsonValidationErrors('weighings.0.scale_reading');
+            $tickets[$station] = $this->postJson($base.'/tickets', $payload)->assertCreated()
+                ->assertJsonPath('data.station', $station)
+                ->assertJsonPath('data.weighings.0.weight_source', $source)
+                ->json('data');
+            $this->postJson($base.'/tickets', $payload)->assertOk()->assertJsonPath('already_registered', true);
+            $this->assertDatabaseHas('lecturas_balanza', [
+                'balanza_id' => Balanza::where('codigo', $source)->value('id'),
+                'dispositivo' => 'COM'.$station,
+                'peso_kg' => $station + 0.5,
+            ]);
+        }
+        $this->assertNotSame($tickets[1]['code'], $tickets[2]['code']);
+        $this->assertDatabaseCount('lecturas_balanza', 2);
+        $this->assertDatabaseCount('tickets_despacho_productos', 2);
+
+        $this->artisan('modulos', ['accion' => 'desactivar', 'modulo' => 'MODULO_DESPACHO_PRODUCTOS_2'])->assertSuccessful();
+        $ticket = $tickets[2];
+        $this->putJson($first.'/tickets/'.$ticket['id'], $this->updatePayload($ticket, [
+            'registered_at' => $ticket['registered_at_local'],
+            'list_number' => 2,
+        ]))->assertOk()->assertJsonPath('data.station', 2)
+            ->assertJsonPath('data.weighings.0.weight_source', Balanza::CODE_PRODUCT_DISPATCH_2);
+    }
+
+    public function test_second_station_keeps_both_scale_readings_on_the_same_ticket(): void
+    {
+        $first = '/api/v1/despacho-productos';
+        $second = $first.'/despacho-2';
+        $codes = [Balanza::CODE_PRODUCT_DISPATCH_2, Balanza::CODE_PRODUCT_DISPATCH_2B];
+        Balanza::query()->create([
+            'sucursal_id' => $this->branchId,
+            'codigo' => $codes[1],
+            'nombre' => 'Balanza B',
+            'configuracion' => ['baudRate' => 38400],
+        ]);
+        $this->getJson($first.'/catalogo')->assertOk()->assertJsonCount(1, 'data.scales');
+        $this->getJson($second.'/catalogo')->assertOk()
+            ->assertJsonCount(2, 'data.scales')
+            ->assertJsonPath('data.scales.0.code', $codes[0])
+            ->assertJsonPath('data.scales.0.configuration.baudRate', 9600)
+            ->assertJsonPath('data.scales.1.code', $codes[1])
+            ->assertJsonPath('data.scales.1.configuration.baudRate', 38400);
+
+        $lines = [];
+        foreach ($codes as $index => $code) {
+            $line = $this->weighing($this->turkey, readWeight: $index ? '8.375' : '3.125');
+            $line['weight_source'] = $code;
+            $line['scale_reading'] = [
+                'captured_at' => $line['weighed_at'],
+                'raw_frame' => 'ST,GS,+'.$line['read_weight_kg'].'kg',
+                'connection_mode' => $index ? 'ble' : 'serial',
+                'device_name' => $index ? 'BLE B' : 'COM7',
+            ];
+            $lines[] = $line;
+        }
+        $this->postJson($first.'/tickets', $this->payload(null, [$lines[1]]))
+            ->assertUnprocessable()->assertJsonValidationErrors('weighings.0.weight_source');
+        $this->postJson($second.'/tickets', $this->payload(null, [[...$lines[1], 'scale_reading' => null]]))
+            ->assertUnprocessable()->assertJsonValidationErrors('weighings.0.scale_reading');
+        $ticket = $this->postJson($second.'/tickets', $this->payload(null, $lines))
+            ->assertCreated()->assertJsonPath('data.totals.read_weight_kg', 11.5)
+            ->assertJsonPath('data.weighings.0.weight_source', $codes[0])
+            ->assertJsonPath('data.weighings.1.weight_source', $codes[1])->json('data');
+        foreach ($ticket['weighings'] as $index => $weighing) {
+            $this->assertDatabaseHas('lecturas_balanza', [
+                'id' => PesadaDespachoProducto::findOrFail($weighing['id'])->lectura_balanza_id,
+                'balanza_id' => Balanza::where('codigo', $codes[$index])->value('id'),
+                'trama_cruda' => $lines[$index]['scale_reading']['raw_frame'],
+            ]);
+        }
+        $correction = $this->updatePayload($ticket, ['registered_at' => $ticket['registered_at_local']]);
+        $correction['weighings'][0]['read_weight_kg'] = '3.500';
+        $this->putJson($first.'/tickets/'.$ticket['id'], $correction)->assertOk()
+            ->assertJsonPath('data.weighings.0.weight_source', 'MANUAL')
+            ->assertJsonPath('data.weighings.1.weight_source', $codes[1]);
+    }
+
+    public function test_manual_ticket_belongs_to_the_route_station_and_draft_retries_cannot_cross_stations(): void
+    {
+        $payload = $this->payload(null, [$this->weighing($this->eggs)]);
+        $payload['product_station'] = 1;
+        $this->postJson('/api/v1/despacho-productos/despacho-2/tickets', $payload)
+            ->assertCreated()->assertJsonPath('data.station', 2);
+        $this->postJson('/api/v1/despacho-productos/tickets', $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('draft_id');
+        $this->assertDatabaseCount('tickets_despacho_productos', 1);
+        $this->assertDatabaseCount('lecturas_balanza', 0);
+    }
+
     public function test_repeating_the_same_draft_is_idempotent_across_ticket_weight_and_finance(): void
     {
         $payload = $this->payload($this->clientId, [

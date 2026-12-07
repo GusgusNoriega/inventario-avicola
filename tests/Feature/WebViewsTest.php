@@ -115,6 +115,7 @@ class WebViewsTest extends TestCase
             ->assertSee('Consultar cuenta')
             ->assertSee('href="'.route('despacho-productos.productos').'"', false)
             ->assertSee('href="'.route('despacho-productos.despacho').'"', false)
+            ->assertSee('href="'.route('despacho-productos.despacho-2').'"', false)
             ->assertSee('href="'.route('despacho-productos.clientes').'"', false)
             ->assertSee('href="'.route('despacho-productos.configuracion-ticket').'"', false)
             ->assertSee('href="'.route('despacho-productos.tickets').'"', false)
@@ -124,7 +125,7 @@ class WebViewsTest extends TestCase
             ->assertSee(route('menu'), false);
 
         $this->assertSame(
-            8,
+            9,
             substr_count($menu->getContent(), 'class="product-dispatch-menu-card card'),
         );
 

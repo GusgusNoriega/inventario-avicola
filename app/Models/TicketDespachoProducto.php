@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'empresa_id',
     'sucursal_id',
     'referencia_externa',
+    'puesto',
     'numero_lista',
     'codigo',
     'titulo_ticket_snapshot',
@@ -83,6 +84,7 @@ class TicketDespachoProducto extends Model
         return [
             'fecha_operativa' => 'date',
             'numero_lista' => 'integer',
+            'puesto' => 'integer',
             'cantidad_total' => 'integer',
             'peso_leido_total_kg' => 'decimal:3',
             'merma_total_gramos' => 'integer',

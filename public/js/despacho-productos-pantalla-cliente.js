@@ -14,6 +14,7 @@ const query = new URLSearchParams(globalThis.location.search);
 const BRANCH_ID = String(query.get("branch") || "").trim();
 const USER_ID = String(query.get("user") || "").trim();
 const PRODUCER_ID = String(query.get("source") || "").trim();
+const secondStation = document.body.dataset.station === "2";
 const AUTHENTICATED_USER_ID = String(document.body.dataset.authenticatedUserId || "").trim();
 const DISPLAY_TTL_MS = 8000;
 const CHANNEL_NAME = buildProductDispatchCustomerDisplayChannelName(
@@ -393,6 +394,7 @@ const scopeIsValid = Boolean(
   BRANCH_ID
   && USER_ID
   && PRODUCER_ID
+  && secondStation === PRODUCER_ID.includes("-station-2-")
   && AUTHENTICATED_USER_ID
   && USER_ID === AUTHENTICATED_USER_ID
 );
@@ -401,7 +403,7 @@ typographySettings = initializeProductCustomerDisplayTypography({
   document,
   window: globalThis,
   branchId: BRANCH_ID,
-  userId: USER_ID,
+  userId: secondStation ? `${USER_ID}-station-2` : USER_ID,
   enabled: scopeIsValid,
   beforeOpen() {
     if (elements.screenDialog.open) elements.screenDialog.close();

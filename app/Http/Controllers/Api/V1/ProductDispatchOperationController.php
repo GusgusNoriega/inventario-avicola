@@ -57,18 +57,29 @@ class ProductDispatchOperationController extends Controller
                 ->orderBy('nombre')])
             ->orderBy('nombre')
             ->get();
-        $scale = Balanza::query()
+        $scaleCodes = Balanza::productDispatchCodes((int) $request->route('product_station', 1));
+        $branchScales = Balanza::query()
             ->where('sucursal_id', $branch->id)
-            ->where('codigo', Balanza::CODE_PRODUCT_DISPATCH)
-            ->first();
-        $serialConfiguration = [
-            'baudRate' => 9600,
-            'dataBits' => 8,
-            'stopBits' => 1,
-            'parity' => 'none',
-            'flowControl' => 'none',
-            ...(is_array($scale?->configuracion) ? $scale->configuracion : []),
-        ];
+            ->whereIn('codigo', $scaleCodes)
+            ->get()->keyBy('codigo');
+        $scales = array_map(static function (string $code) use ($branchScales): array {
+            $scale = $branchScales->get($code);
+
+            return [
+                'code' => $code,
+                'name' => $scale?->nombre ?? Balanza::logicalName($code),
+                'connection_mode' => $scale?->modo_conexion ?? 'SERIAL',
+                'device' => $scale?->dispositivo,
+                'configuration' => [
+                    'baudRate' => 9600,
+                    'dataBits' => 8,
+                    'stopBits' => 1,
+                    'parity' => 'none',
+                    'flowControl' => 'none',
+                    ...(is_array($scale?->configuracion) ? $scale->configuracion : []),
+                ],
+            ];
+        }, $scaleCodes);
         $dispatchConfiguration = $this->configuration->configuration(
             $companyId,
             (int) $branch->id,
@@ -126,13 +137,8 @@ class ProductDispatchOperationController extends Controller
                     'phone' => $client->telefono,
                 ])->values(),
                 'products' => $formattedProducts,
-                'scale' => [
-                    'code' => Balanza::CODE_PRODUCT_DISPATCH,
-                    'name' => $scale?->nombre ?? Balanza::logicalName(Balanza::CODE_PRODUCT_DISPATCH),
-                    'connection_mode' => $scale?->modo_conexion ?? 'SERIAL',
-                    'device' => $scale?->dispositivo,
-                    'configuration' => $serialConfiguration,
-                ],
+                'scale' => $scales[0],
+                'scales' => $scales,
             ],
         ]);
     }
@@ -168,6 +174,7 @@ class ProductDispatchOperationController extends Controller
             $this->context->actor($request, (int) $branch->id),
             $request->validated(),
             $dispatchConfiguration['product_ticket_title'],
+            $request->station(),
         );
 
         return response()->json([
@@ -303,6 +310,7 @@ class ProductDispatchOperationController extends Controller
         return [
             'id' => (int) $ticket->id,
             'draft_id' => $ticket->referencia_externa,
+            'station' => $ticket->puesto,
             'code' => $ticket->codigo,
             'list_number' => $ticket->numero_lista !== null
                 ? (int) $ticket->numero_lista

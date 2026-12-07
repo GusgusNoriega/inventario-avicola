@@ -1,10 +1,15 @@
 <!doctype html>
+@php
+  $productStation = $productStation ?? 1;
+  $secondStation = $productStation === 2;
+  $twoStations = app(\App\Services\ModuleAvailabilityService::class)->isEnabled('MODULO_DESPACHO_PRODUCTOS_2');
+@endphp
 <html lang="es" class="product-dispatch-operation-root">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   @include('partials.pwa')
-  <title>Despacho de productos | Sistema Pollos</title>
+  <title>Despacho de productos{{ $twoStations ? " · Puesto $productStation" : '' }} | Sistema Pollos</title>
   <link rel="stylesheet" href="{{ asset('css/style.css') }}">
   <link rel="stylesheet" href="{{ asset('css/despacho-productos-despacho.css') }}?v={{ filemtime(public_path('css/despacho-productos-despacho.css')) }}">
   @include('partials.product-dispatch-keyboards-styles')
@@ -14,14 +19,20 @@
     id="productDispatchStation"
     class="pdd-station"
     data-user-id="{{ auth()->id() ?? 'anonymous' }}"
-    data-api-base="/despacho-productos"
+    data-station="{{ $productStation }}"
+    data-dual="{{ $twoStations ? 1 : 0 }}"
+    data-api-base="{{ $secondStation ? '/despacho-productos/despacho-2' : '/despacho-productos' }}"
   >
     <div id="pddZoomSurface" class="pdd-zoom-surface">
     <header class="pdd-topbar">
       <div class="pdd-brand">
-        <span class="pdd-brand-mark" aria-hidden="true">DP</span>
+        <span class="pdd-brand-mark" aria-hidden="true">DP{{ $twoStations ? $productStation : '' }}</span>
         <div>
-          <p>Estación de venta avícola</p>
+          @if ($twoStations)
+            <p>Puesto {{ $productStation }} · <a class="pdd-other-station" href="{{ $secondStation ? route('despacho-productos.despacho') : route('despacho-productos.despacho-2') }}" target="_blank" rel="noopener">Abrir puesto {{ $secondStation ? 1 : 2 }} ↗</a></p>
+          @else
+            <p>Estación de venta avícola</p>
+          @endif
           <h1>Despacho de productos</h1>
         </div>
       </div>
@@ -35,14 +46,14 @@
         <span id="pddScaleStatus" class="pdd-status-chip is-offline">
           <i aria-hidden="true"></i><span>Balanza sin conectar</span>
         </span>
-        <button id="pddOpenScaleSettings" class="pdd-icon-action" type="button" aria-haspopup="dialog" aria-controls="pddScaleDialog">
-          <span aria-hidden="true">⚙</span><span> Balanza</span>
+        <button id="pddOpenScaleSettings" class="pdd-icon-action" type="button" aria-haspopup="dialog" aria-controls="pddScaleDialog" disabled>
+          <span aria-hidden="true">⚙</span><span>{{ $secondStation ? 'Balanzas' : 'Balanza' }}</span>
         </button>
         <a
           id="pddOpenCustomerDisplay"
           class="pdd-icon-action pdd-customer-display-action"
-          href="{{ route('despacho-productos.pantalla-cliente') }}"
-          target="pantalla-cliente-productos"
+          href="{{ $secondStation ? route('despacho-productos.despacho-2.pantalla-cliente') : route('despacho-productos.pantalla-cliente') }}"
+          target="pantalla-cliente-productos{{ $secondStation ? '-2' : '' }}"
           aria-label="Abrir pantalla del cliente"
         >
           <span aria-hidden="true">▣</span><span>Pantalla</span>
@@ -60,6 +71,17 @@
 
     <section class="pdd-capture-deck" aria-label="Captura de producto y peso">
       <article class="pdd-product-panel pdd-panel">
+        @if ($secondStation)
+          <div class="pdd-scale-pair" role="group" aria-label="Elige la balanza para capturar el peso">
+            @foreach (['A', 'B'] as $index => $letter)
+              <button type="button" class="pdd-scale-choice" data-pdd-scale="{{ $index }}" aria-pressed="{{ $index === 0 ? 'true' : 'false' }}" aria-controls="pddLiveWeight pddAmountPreview pddCaptureWeight">
+                <span class="pdd-scale-choice-head">Balanza {{ $letter }}<i aria-hidden="true">✓</i></span>
+                <span class="pdd-scale-value"><b data-scale-weight>—</b> kg</span>
+                <span class="pdd-scale-detail"><span>Bruto</span><span data-scale-status>Sin conexión</span></span>
+              </button>
+            @endforeach
+          </div>
+        @endif
         <div class="pdd-product-scale-row">
           <button id="pddProductMedia" class="pdd-product-media" type="button" aria-label="Elegir producto" aria-haspopup="dialog" aria-controls="pddProductDialog">
             <span class="pdd-media-placeholder"><b>?</b><small>Elige un producto</small></span>
@@ -75,7 +97,7 @@
             </div>
             <output id="pddLiveWeight" class="pdd-live-weight" aria-label="Peso neto actual">---<small>kg</small></output>
             <div class="pdd-amount-preview">
-              <span>Importe de la pesada</span>
+                <span>{{ $secondStation ? 'Importe' : 'Importe de la pesada' }}</span>
               <output id="pddAmountPreview" aria-label="Importe de la pesada actual">S/ --</output>
             </div>
             <div class="pdd-scale-actions">
@@ -83,7 +105,7 @@
                 <span aria-hidden="true">✎</span> Manual
               </button>
               <button id="pddCaptureWeight" class="pdd-capture-touch" type="button" disabled>
-                <span aria-hidden="true">◎</span> Capturar
+                <span aria-hidden="true">◎</span> Capturar<span id="pddCaptureSource"></span>
               </button>
             </div>
           </div>
@@ -258,9 +280,20 @@
   <dialog id="pddScaleDialog" class="pdd-dialog pdd-scale-dialog" aria-labelledby="pddScaleDialogTitle">
     <form id="pddScaleForm">
       <header class="pdd-dialog-head">
-        <div><p>Conexión rápida</p><h2 id="pddScaleDialogTitle">Balanza del despacho</h2></div>
+        <div><p>Conexión rápida</p><h2 id="pddScaleDialogTitle">{{ $secondStation ? 'Balanzas del puesto 2' : ($twoStations ? 'Balanza del puesto 1' : 'Balanza del despacho') }}</h2></div>
         <button type="button" data-pdd-close="pddScaleDialog" aria-label="Cerrar">×</button>
       </header>
+      @if ($secondStation)
+        <div class="pdd-scale-pair is-settings" role="group" aria-label="Elige la balanza que quieres configurar">
+          @foreach (['A', 'B'] as $index => $letter)
+            <button type="button" class="pdd-scale-choice" data-pdd-config-scale="{{ $index }}" aria-pressed="{{ $index === 0 ? 'true' : 'false' }}">
+              <span class="pdd-scale-choice-head">Balanza {{ $letter }}<i aria-hidden="true">✓</i></span>
+              <span class="pdd-scale-detail"><span data-scale-status>Sin conexión</span><span data-scale-weight>—</span></span>
+            </button>
+          @endforeach
+        </div>
+        <p id="pddConfigScaleHint" class="pdd-scale-hint"></p>
+      @endif
       <div class="pdd-scale-dialog-status">
         <span id="pddScaleDialogDot"></span><div><strong id="pddScaleDialogStatus">Sin conexión</strong><small id="pddScaleDevice">No hay dispositivo seleccionado</small></div>
       </div>

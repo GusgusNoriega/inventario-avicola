@@ -30,9 +30,22 @@ class Balanza extends Model
 
     public const CODE_PRODUCT_DISPATCH = 'BALANZA_DESPACHO_PRODUCTOS';
 
+    public const CODE_PRODUCT_DISPATCH_2 = 'BALANZA_DESPACHO_PRODUCTOS_2';
+
+    public const CODE_PRODUCT_DISPATCH_2B = 'BALANZA_DESPACHO_PRODUCTOS_2B';
+
     public const STATUS_ACTIVE = 'ACTIVO';
 
     protected $table = 'balanzas';
+
+    /** @return list<string> */
+    public static function productDispatchCodes(int $station): array
+    {
+        return match ($station) {
+            1 => [self::CODE_PRODUCT_DISPATCH],
+            2 => [self::CODE_PRODUCT_DISPATCH_2, self::CODE_PRODUCT_DISPATCH_2B],
+        };
+    }
 
     public static function logicalName(string $code): ?string
     {
@@ -43,6 +56,8 @@ class Balanza extends Model
             self::CODE_RETAIL_2 => 'Balanza despacho minorista 2',
             self::CODE_LIVE_CHICKEN_RECEPTION => 'Balanza recepción de pollo vivo',
             self::CODE_PRODUCT_DISPATCH => 'Balanza despacho de productos',
+            self::CODE_PRODUCT_DISPATCH_2 => 'Balanza A · Despacho de productos 2',
+            self::CODE_PRODUCT_DISPATCH_2B => 'Balanza B · Despacho de productos 2',
             default => null,
         };
     }

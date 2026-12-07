@@ -1,4 +1,4 @@
-// Only the three dispatch stations import this module.
+// El bloqueo se limita al puesto solicitado en este navegador.
 export async function claimDispatchStation(station) {
   const key = "avicola:despacho:" + station;
   let active = true;

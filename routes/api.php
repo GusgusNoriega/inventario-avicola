@@ -396,6 +396,16 @@ Route::prefix('v1')->group(function (): void {
         ->middleware($productDispatchMiddleware)
         ->group(function (): void {
             Route::get('/catalogo', [ProductDispatchOperationController::class, 'catalog']);
+            Route::prefix('despacho-2')->middleware([
+                'module.enabled:MODULO_DESPACHO_PRODUCTOS_2',
+                'permission:PRODUCTOS_DESPACHO_DESPACHAR',
+            ])->group(function (): void {
+                Route::get('/catalogo', [ProductDispatchOperationController::class, 'catalog'])
+                    ->defaults('product_station', 2);
+                Route::put('/configuracion', [ProductDispatchOperationController::class, 'updateConfiguration']);
+                Route::post('/tickets', [ProductDispatchOperationController::class, 'store'])
+                    ->defaults('product_station', 2);
+            });
             Route::prefix('pagos')->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR')->group(function (): void {
                 Route::get('/catalogo', [ProductDispatchCustomerPaymentController::class, 'catalog']);
                 Route::get('/cuenta', [ProductDispatchCustomerPaymentController::class, 'account']);

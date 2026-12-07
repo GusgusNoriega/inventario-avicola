@@ -107,6 +107,25 @@ function createMockBleDevice(options = {}) {
   return { device, metrics };
 }
 
+test("los puestos emparejados impiden conectar la misma balanza BLE dos veces", async (t) => {
+  const storage = memoryStorage();
+  const [a, b] = ["a", "b"].map(key => {
+    const controller = new RetailScaleController({ navigator: { bluetooth: {} }, storage, secureContext: true });
+    controller.setStorageKey(key, { pairedStorageKey: key === "a" ? "b" : "a", persistCurrent: false });
+    return controller;
+  });
+  t.after(() => Promise.all([a.destroy(), b.destroy()]));
+  const { device, metrics } = createMockBleDevice();
+  assert.equal(await a.connectBle({ device }), true);
+  assert.equal(await b.connectBle({ device }), false);
+  assert.match(b.getState().statusMessage, /otro puesto/);
+  assert.equal(metrics.connectCalls, 1);
+  assert.equal(metrics.disconnectCalls, 0);
+  assert.equal(await b.connectBle({ device: createMockBleDevice({ id: "otra" }).device }), true);
+  await b.disconnect({ forget: true });
+  assert.equal(a.getState().status, "connected");
+});
+
 function attachSerialConnection(controller) {
   const connection = {
     mode: "serial",

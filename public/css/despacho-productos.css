@@ -89,6 +89,12 @@ body.product-catalog-page {
   gap: 16px;
 }
 
+@media (min-width: 1120px) {
+  .product-dispatch-menu-grid[data-dual="1"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .product-dispatch-menu-card {
   min-width: 0;
   min-height: 260px;

@@ -24,7 +24,7 @@ class SystemModuleAvailabilityTest extends TestCase
             ->filter(fn (array $module): bool => (bool) ($module['assignable'] ?? true))
             ->keys();
 
-        $this->assertCount(18, $moduleCodes);
+        $this->assertCount(19, $moduleCodes);
         $this->assertCount(16, $assignableCodes);
         $this->assertSame(count($moduleCodes), DB::table('modulos_sistema')->count());
         $this->assertSame(0, DB::table('modulos_sistema')->where('activo', false)->count());
@@ -32,6 +32,7 @@ class SystemModuleAvailabilityTest extends TestCase
         $this->artisan('modulos')
             ->expectsOutputToContain('Estado de los módulos del sistema')
             ->expectsOutputToContain('MODULO_PRECIOS_JORNADA')
+            ->expectsOutputToContain('MODULO_DESPACHO_PRODUCTOS_2')
             ->expectsOutputToContain('MODULO_INSTALAR_APLICACION')
             ->expectsOutputToContain('Instrucciones')
             ->expectsOutputToContain('Activar un módulo:')
@@ -191,6 +192,42 @@ class SystemModuleAvailabilityTest extends TestCase
                 'modulo' => $code,
             ])->assertSuccessful();
         }
+    }
+
+    public function test_second_product_station_is_internal_and_inherits_parent_access(): void
+    {
+        $user = User::factory()->create();
+        $this->grantModules($user, ['MODULO_DESPACHO_PRODUCTOS']);
+        $this->actingAs($user);
+        $path = '/despacho-productos/despacho-2';
+        $toggle = ['modulo' => 'MODULO_DESPACHO_PRODUCTOS_2'];
+
+        $this->get('/')->assertOk()->assertDontSee(url($path), false);
+        $this->get('/despacho-productos')->assertOk()->assertSee(url($path), false);
+        $this->get('/despacho-productos/despacho')->assertOk()
+            ->assertSee('data-station="1"', false)->assertSee('Abrir puesto 2')
+            ->assertDontSee('data-pdd-scale=', false);
+        $this->get($path)->assertOk()->assertViewIs('despacho-productos-despacho')
+            ->assertSee('data-station="2"', false)->assertSee('data-api-base="'.$path.'"', false)
+            ->assertSee('data-pdd-scale="0"', false)->assertSee('data-pdd-scale="1"', false)
+            ->assertSee('data-pdd-config-scale="0"', false)->assertSee('data-pdd-config-scale="1"', false)
+            ->assertSee(url($path.'/pantalla-cliente'), false);
+        $this->get($path.'/pantalla-cliente')->assertOk()->assertSee('data-station="2"', false);
+
+        $this->artisan('modulos', ['accion' => 'desactivar', ...$toggle])->assertSuccessful();
+        $this->get('/despacho-productos')->assertOk()->assertDontSee(url($path), false);
+        $this->get('/despacho-productos/despacho')->assertOk()->assertDontSee('Abrir puesto 2');
+        $this->get($path)->assertForbidden();
+        $this->get($path.'/pantalla-cliente')->assertForbidden();
+        $this->getJson('/api/v1'.$path.'/catalogo')->assertForbidden()->assertJsonPath('code', 'MODULE_DISABLED');
+        $this->putJson('/api/v1'.$path.'/configuracion')->assertForbidden();
+        $this->postJson('/api/v1'.$path.'/tickets')->assertForbidden();
+
+        $this->artisan('modulos', ['accion' => 'activar', ...$toggle])->assertSuccessful();
+        $this->get($path)->assertOk();
+        $this->artisan('modulos', ['accion' => 'desactivar', 'modulo' => 'MODULO_DESPACHO_PRODUCTOS'])->assertSuccessful();
+        $this->get($path)->assertForbidden();
+        $this->getJson('/api/v1'.$path.'/catalogo')->assertForbidden()->assertJsonPath('required_module', 'MODULO_DESPACHO_PRODUCTOS');
     }
 
     public function test_global_availability_middleware_also_blocks_routes_without_authentication(): void

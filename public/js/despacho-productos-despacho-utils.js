@@ -1,5 +1,46 @@
 export const PRODUCT_DISPATCH_DRAFT_COUNT = 8;
 export const PRODUCT_DISPATCH_SCALE_CODE = "BALANZA_DESPACHO_PRODUCTOS";
+export const PRODUCT_DISPATCH_SCALE_CODE_2 = "BALANZA_DESPACHO_PRODUCTOS_2";
+export const PRODUCT_DISPATCH_SCALE_CODE_2B = "BALANZA_DESPACHO_PRODUCTOS_2B";
+
+export function productScaleLetter(code) {
+  if (code === PRODUCT_DISPATCH_SCALE_CODE_2) return "A";
+  if (code === PRODUCT_DISPATCH_SCALE_CODE_2B) return "B";
+  return "";
+}
+
+// El primer puesto conserva las claves de las instalaciones anteriores.
+export function productDispatchStation(station) {
+  const second = Number(station) === 2;
+  const suffix = second ? "-station-2" : "";
+  const scaleCodes = second
+    ? [PRODUCT_DISPATCH_SCALE_CODE_2, PRODUCT_DISPATCH_SCALE_CODE_2B]
+    : [PRODUCT_DISPATCH_SCALE_CODE];
+  return {
+    suffix,
+    scaleCodes,
+    scaleKey: (branch, index = 0) => `sistema-pollos-product-dispatch-scale-v1-branch-${branch}${suffix}${index === 1 ? "-b" : ""}`,
+    draftsKey: (user, branch) => `sistema-pollos-product-dispatch-drafts-v1-user-${user}-branch-${branch}${suffix}`
+  };
+}
+
+export function productWeightSource(source) {
+  return source === PRODUCT_DISPATCH_SCALE_CODE || productScaleLetter(source) ? source : "MANUAL";
+}
+
+export function productScaleReadingView(reading) {
+  const fresh = reading.isConnected && reading.isFresh && Number.isFinite(reading.currentWeightKg);
+  let status = "Sin conexión";
+  if (reading.isConnecting) status = "Conectando…";
+  else if (reading.status === "error") status = "Error de conexión";
+  else if (fresh) status = "Estable";
+  else if (reading.isConnected && reading.inputStatus === "unstable") status = "Estabilizando…";
+  else if (reading.isConnected && reading.inputStatus === "invalid") status = "Lectura inválida";
+  else if (reading.isConnected && reading.inputStatus === "stale") status = "Sin señal";
+  else if (reading.isConnected) status = "Esperando peso";
+  return { status, weight: fresh ? reading.currentWeightKg.toFixed(3) : "—" };
+}
+
 export const PRODUCT_PRICE_MODE_KG = "POR_KG";
 export const PRODUCT_PRICE_MODE_UNIT = "POR_UNIDAD";
 export const PRODUCT_DISPATCH_DEFAULT_WASTE_PRESETS = [0, 50, 100, 150];
@@ -153,6 +194,7 @@ export function normalizeCatalog(payload = {}) {
     ticket_title: productTicketTitle,
     ticket_message: String(source.ticket_message || source.mensaje_ticket || "Gracias por su compra"),
     scale: source.scale || source.balanza || null,
+    scales: Array.isArray(source.scales) ? source.scales : [source.scale || source.balanza].filter(Boolean),
     waste_presets: normalizeWastePresets(source.waste_presets),
     quick_product_ids: normalizeQuickProductIds(source.quick_product_ids, products),
     customer_display_title: String(
@@ -298,9 +340,7 @@ export function normalizeDraft(raw, number = 1) {
       && Number(item?.read_weight_kg) > 0
       && Number(item?.unit_price) > 0;
   }).slice(0, 100).map((item) => {
-    const weightSource = item.weight_source === PRODUCT_DISPATCH_SCALE_CODE
-      ? PRODUCT_DISPATCH_SCALE_CODE
-      : "MANUAL";
+    const weightSource = productWeightSource(item.weight_source);
     const calculationInput = calculationInputForWeightSource({
       ...item,
       weight_source: weightSource
@@ -314,7 +354,7 @@ export function normalizeDraft(raw, number = 1) {
       ...calculateLine(calculationInput),
       weighed_at: item.weighed_at || new Date().toISOString(),
       weight_source: weightSource,
-      scale_reading: weightSource === PRODUCT_DISPATCH_SCALE_CODE
+      scale_reading: weightSource !== "MANUAL"
         ? (item.scale_reading || null)
         : null
     };
@@ -359,9 +399,7 @@ export function buildTicketPayload(draft) {
     list_number: Math.min(8, Math.max(1, Math.round(Number(draft.number) || 1))),
     client_id: draft.client_id || null,
     weighings: draft.items.map((item) => {
-      const weightSource = item.weight_source === PRODUCT_DISPATCH_SCALE_CODE
-        ? PRODUCT_DISPATCH_SCALE_CODE
-        : "MANUAL";
+      const weightSource = productWeightSource(item.weight_source);
       const calculated = calculateLine(calculationInputForWeightSource({
         ...item,
         weight_source: weightSource
@@ -379,7 +417,7 @@ export function buildTicketPayload(draft) {
         weight_source: weightSource,
         read_weight_kg: calculated.read_weight_kg.toFixed(3),
         weighed_at: item.weighed_at || new Date().toISOString(),
-        scale_reading: weightSource === PRODUCT_DISPATCH_SCALE_CODE
+        scale_reading: weightSource !== "MANUAL"
           ? (item.scale_reading || null)
           : null
       };

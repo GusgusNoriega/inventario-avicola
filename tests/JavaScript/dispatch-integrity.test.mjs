@@ -100,7 +100,7 @@ test("la lista minorista debe coincidir en destino, pesadas, tara, ajuste y oper
   }
 });
 
-test("la misma estación bloquea otra pestaña y las otras dos siguen disponibles", async () => {
+test("la misma estación bloquea otra pestaña y las demás siguen disponibles", async () => {
   const raw = readFileSync(new URL("../../public/js/dispatch-integrity.js", import.meta.url), "utf8");
   const locks = new Set();
   const open = async (name) => {
@@ -123,6 +123,9 @@ test("la misma estación bloquea otra pestaña y las otras dos siguen disponible
   await assert.rejects(open("mayorista"), /bloqueada/);
   assert.equal((await open("minorista-1")).owns(), true);
   assert.equal((await open("minorista-2")).owns(), true);
+  assert.equal((await open("productos-1")).owns(), true);
+  assert.equal((await open("productos-2")).owns(), true);
+  await assert.rejects(open("productos-2"), /bloqueada/);
   first.close();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(first.owns(), false);

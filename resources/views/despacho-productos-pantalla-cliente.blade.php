@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Pantalla del cliente | Sistema Pollos</title>
+  <title>Pantalla del cliente{{ ($productStation ?? 1) === 2 ? ' · Puesto 2' : '' }} | Sistema Pollos</title>
   <link rel="stylesheet" href="{{ asset('css/despacho-productos-pantalla-cliente.css') }}?v={{ filemtime(public_path('css/despacho-productos-pantalla-cliente.css')) }}">
   @include('partials.product-dispatch-keyboards-styles')
 </head>
-<body class="pdcd-page" data-authenticated-user-id="{{ auth()->id() ?? '' }}">
+<body class="pdcd-page" data-station="{{ $productStation ?? 1 }}" data-authenticated-user-id="{{ auth()->id() ?? '' }}">
   <main class="pdcd-shell">
     <header class="pdcd-header">
       <span class="pdcd-mark" aria-hidden="true">DP</span>

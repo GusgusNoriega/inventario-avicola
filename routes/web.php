@@ -97,6 +97,15 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             Route::view('/despacho-productos/despacho', 'despacho-productos-despacho')
                 ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR')
                 ->name('despacho-productos.despacho');
+            Route::middleware([
+                'module.enabled:MODULO_DESPACHO_PRODUCTOS_2',
+                'permission:PRODUCTOS_DESPACHO_DESPACHAR',
+            ])->group(function (): void {
+                Route::view('/despacho-productos/despacho-2', 'despacho-productos-despacho', ['productStation' => 2])
+                    ->name('despacho-productos.despacho-2');
+                Route::view('/despacho-productos/despacho-2/pantalla-cliente', 'despacho-productos-pantalla-cliente', ['productStation' => 2])
+                    ->name('despacho-productos.despacho-2.pantalla-cliente');
+            });
             Route::view('/despacho-productos/clientes', 'despacho-productos-clientes')
                 ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR')
                 ->name('despacho-productos.clientes');

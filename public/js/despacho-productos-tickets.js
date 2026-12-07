@@ -11,7 +11,8 @@ import {
   normalizeCatalog,
   normalizePriceMode,
   priceModeLabel,
-} from "./despacho-productos-despacho-utils.js";
+  productScaleLetter,
+} from "./despacho-productos-despacho-utils.js?v=20261207-2";
 import { printProductDispatchTicket } from "./despacho-productos-ticket-printer.js";
 
 const ALLOWED_PAGE_SIZES = [10, 20, 50];
@@ -549,6 +550,8 @@ function mountProductDispatchTickets() {
 
     function weightSourceLabel(line) {
       const source = String(line?.weight_source || line?.origen_peso || "MANUAL").toUpperCase();
+      const letter = productScaleLetter(source);
+      if (letter) return `Balanza ${letter}`;
       return source.includes("BALANZA") ? "Balanza" : "Manual";
     }
 
@@ -601,6 +604,7 @@ function mountProductDispatchTickets() {
             <div class="pdt-ticket-code-row">
               <h3>${escapeHtml(code)}</h3>
               <span class="pdt-status${isVoided ? " is-voided" : ""}">${escapeHtml(status)}</span>
+              ${ticket.station === 2 ? '<span class="pdt-list-badge">Puesto 2</span>' : ""}
               ${listNumber ? `<span class="pdt-list-badge">Lista ${listNumber}</span>` : ""}
             </div>
             <span>${escapeHtml(ticketCustomerDisplay(ticket))}</span>

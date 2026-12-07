@@ -17,6 +17,11 @@ class StoreProductDispatchTicketRequest extends FormRequest
         return true;
     }
 
+    public function station(): int
+    {
+        return (int) $this->route('product_station', 1);
+    }
+
     /** @return array<string, mixed> */
     public function rules(): array
     {
@@ -60,7 +65,7 @@ class StoreProductDispatchTicketRequest extends FormRequest
             ],
             'weighings.*.weight_source' => ['required', Rule::in([
                 'MANUAL',
-                Balanza::CODE_PRODUCT_DISPATCH,
+                ...Balanza::productDispatchCodes($this->station()),
             ])],
             'weighings.*.read_weight_kg' => [
                 'required',
@@ -136,7 +141,7 @@ class StoreProductDispatchTicketRequest extends FormRequest
                 $source = (string) ($weighing['weight_source'] ?? '');
                 $metadata = $weighing['scale_reading'] ?? null;
 
-                if ($source === Balanza::CODE_PRODUCT_DISPATCH) {
+                if (in_array($source, Balanza::productDispatchCodes($this->station()), true)) {
                     if (! is_array($metadata)) {
                         $validator->errors()->add(
                             $field,

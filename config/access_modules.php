@@ -6,7 +6,7 @@ return [
     | Modulos de acceso
     |--------------------------------------------------------------------------
     |
-    | Cada modulo representa una entrada del menu principal. Los modulos que
+    | Cada modulo representa una entrada del menu o una vista opcional. Los que
     | participan en roles se exponen en la administracion; las utilidades
     | globales usan assignable=false y solo se controlan desde el servidor.
     | Los permisos tecnicos se mantienen como detalle de compatibilidad.
@@ -74,6 +74,14 @@ return [
                 'PRODUCTOS_DESPACHO_DESPACHAR',
                 'PRODUCTOS_DESPACHO_TICKETS_GESTIONAR',
             ],
+            'legacy_permissions' => [],
+        ],
+        'MODULO_DESPACHO_PRODUCTOS_2' => [
+            'name' => 'Despacho de productos · Puesto 2',
+            'description' => 'Segundo puesto con dos balanzas dentro de Despacho de productos.',
+            'path' => '/despacho-productos/despacho-2',
+            'assignable' => false,
+            'technical_permissions' => [],
             'legacy_permissions' => [],
         ],
         'MODULO_PRECIOS_JORNADA' => [

@@ -636,6 +636,7 @@ export class RetailScaleController {
     this._navigator = options.navigator ?? globalThis.navigator ?? null;
     this._storage = options.storage ?? globalThis.localStorage ?? null;
     this._storageKey = String(options.storageKey || RETAIL_SCALE_STORAGE_KEY);
+    this._pairedStorageKeys = [];
     this._secureContext = typeof options.secureContext === "boolean"
       ? options.secureContext
       : globalThis.isSecureContext !== false;
@@ -774,6 +775,7 @@ export class RetailScaleController {
       this._lastPersistedAt = 0;
     }
     this._storageKey = nextKey;
+    this._pairedStorageKeys = options.pairedStorageKeys || [options.pairedStorageKey].filter(Boolean);
 
     if (options.reload !== false) {
       const persisted = this._loadPersistedState();
@@ -1072,9 +1074,9 @@ export class RetailScaleController {
     }, READING_WATCHDOG_INTERVAL_MS);
   }
 
-  _loadPersistedState() {
+  _loadPersistedState(key = this._storageKey) {
     try {
-      const stored = this._storage?.getItem?.(this._storageKey);
+      const stored = this._storage?.getItem?.(key);
       return normalizePersistedState(stored ? JSON.parse(stored) : null);
     } catch {
       return normalizePersistedState(null);
@@ -1336,6 +1338,27 @@ export class RetailScaleController {
     });
   }
 
+  // Web Bluetooth puede entregar el mismo dispositivo a dos pestañas.
+  // En puestos emparejados, mantener el bloqueo mientras dure la conexión.
+  async _reserveBleDevice(device) {
+    if (!this._pairedStorageKeys.length || !device.id) return null;
+    const busy = "Esta balanza Bluetooth ya está asignada a otra conexión de este u otro puesto. Elige otra balanza.";
+    if (this._pairedStorageKeys.some(key => {
+      const peer = this._loadPersistedState(key);
+      return peer.autoConnectMode === "ble" && peer.bleDeviceId === device.id;
+    })) {
+      throw new Error(busy);
+    }
+    const locks = this._navigator?.locks;
+    if (!locks?.request) return null;
+    return new Promise((resolve, reject) => {
+      locks.request(`balanza-ble-${device.id}`, { ifAvailable: true }, (lock) => {
+        if (!lock) throw new Error(busy);
+        return new Promise((release) => resolve(release));
+      }).catch(reject);
+    });
+  }
+
   async _connectBle(options = {}) {
     this._assertActive();
     if (!this._secureContext) {
@@ -1377,8 +1400,14 @@ export class RetailScaleController {
         throw new Error("El dispositivo seleccionado no expone una conexión GATT.");
       }
 
+      const releaseDevice = await this._reserveBleDevice(device);
+      if (this._destroyed) {
+        releaseDevice?.();
+        return false;
+      }
       connection = {
         mode: "ble",
+        releaseDevice,
         generation: ++this._connectionGeneration,
         device,
         deviceName,
@@ -1824,6 +1853,14 @@ export class RetailScaleController {
       }
 
       const port = this._findRememberedSerialPort(ports);
+      if (port && this._pairedStorageKeys.length && this._ambiguousPairedPort(ports)) {
+        this._autoReconnectEnabled = false;
+        this._setStatus("offline", "Hay puertos similares. Selecciona manualmente el puerto de esta balanza.", {
+          connectionMode: null,
+          lastError: null
+        });
+        return false;
+      }
       if (!port) {
         if (this._serialRestoreRequiresManualSelection(ports)) {
           this._autoReconnectEnabled = false;
@@ -1875,6 +1912,19 @@ export class RetailScaleController {
     }
 
     return this._connectBle({ device, restoring: true });
+  }
+
+  _ambiguousPairedPort(ports) {
+    // El orden de los adaptadores idénticos puede cambiar tras desconectarlos.
+    // Consultar también el otro puesto por si solo queda uno conectado.
+    const saved = this._state.serialPortInfo;
+    const matches = ports.filter((port) => serialPortIdentifiersMatch(getSerialPortInfo(port), saved));
+    if (matches.length > 1) return true;
+    return this._pairedStorageKeys.some(key => {
+      const peer = this._loadPersistedState(key);
+      return peer.autoConnectMode === "serial"
+        && (matches.length === 0 || serialPortIdentifiersMatch(peer.serialPortInfo, saved));
+    });
   }
 
   _findRememberedSerialPort(ports) {
@@ -2005,6 +2055,8 @@ export class RetailScaleController {
       }
     }
     connection.notifyActive = false;
+    connection.releaseDevice?.();
+    connection.releaseDevice = null;
 
     if (connection.reader && !connection.readerCancelPromise) {
       try {

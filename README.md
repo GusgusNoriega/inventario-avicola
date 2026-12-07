@@ -102,6 +102,35 @@ despacho mayorista también conserva borradores y preferencias en el navegador.
 La API de recepción offline permite descargar catálogos y sincronizar registros;
 la aplicación externa que trabaja sin conexión se implementa por separado.
 
+## Segundo puesto de Despacho de productos
+
+Después de ejecutar `php artisan migrate`, el segundo puesto queda activo por
+defecto. Se administra por instalación y requiere los mismos permisos que el
+primer puesto. Solo aparece dentro de Despacho de productos.
+
+```bash
+php artisan modulos desactivar MODULO_DESPACHO_PRODUCTOS_2
+php artisan modulos activar MODULO_DESPACHO_PRODUCTOS_2
+```
+
+En **Despachar productos 2** puedes ver dos pesos simultáneos en una sola
+ventana. Abre **Balanzas**, conecta la **Balanza A**, selecciona la **Balanza B**
+y conecta el segundo dispositivo. Usa localhost o HTTPS en un navegador
+compatible con Web Serial o Web Bluetooth. Si los adaptadores son idénticos,
+selecciona los puertos manualmente y comprueba cada lectura antes de vender.
+
+Toca A o B en la pantalla de venta y revisa el peso neto y el importe antes
+de pulsar **Capturar A** o **Capturar B**. Cambiar la balanza en el diálogo de
+configuración no cambia la selección de venta. Si se pierde la señal, elige
+la otra balanza o espera una nueva lectura estable. Puedes mezclar ambas
+balanzas en un ticket. La conexión previa del puesto 2 se conserva como A.
+
+El puesto 1 sigue trabajando con su propia balanza. Para usarlo en paralelo,
+pulsa **Abrir puesto 1**. Cada puesto conserva ocho listas y su pantalla de cliente. Ambos
+comparten el catálogo, los clientes, las mermas predefinidas, los productos
+rápidos, los títulos y el historial de tickets. Al desactivar el puesto 2 se
+conservan los tickets y los borradores locales.
+
 ## Verificación
 
 ```bash

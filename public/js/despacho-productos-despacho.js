@@ -1,10 +1,14 @@
 import { apiRequest } from "./api-client.js";
-import { RetailScaleController } from "./despacho-minorista-balanza.js";
+import { claimDispatchStation } from "./dispatch-integrity.js";
+import { RetailScaleController } from "./despacho-minorista-balanza.js?v=20261207-2";
 import { bindProductDispatchNumericKeypad } from "./despacho-productos-keyboards.js";
 import {
   PRODUCT_DISPATCH_MAX_UNIT_PRICE,
   PRODUCT_DISPATCH_MAX_WASTE_TOTAL_GRAMS,
-  PRODUCT_DISPATCH_SCALE_CODE,
+  productDispatchStation,
+  productScaleLetter,
+  productScaleReadingView,
+  productWeightSource,
   buildDraftCollection,
   buildTicketPayload,
   calculationInputForWeightSource,
@@ -29,7 +33,7 @@ import {
   searchClients,
   tareKilogramsToGrams,
   validateUnitPrice
-} from "./despacho-productos-despacho-utils.js";
+} from "./despacho-productos-despacho-utils.js?v=20261207-2";
 import { printProductDispatchTicket } from "./despacho-productos-ticket-printer.js?v=20261101";
 import {
   buildProductDispatchCustomerDisplayChannelName,
@@ -53,15 +57,19 @@ import {
 } from "./despacho-productos-typography.js";
 
 const station = document.querySelector("#productDispatchStation");
+const stationNumber = Number(station.dataset.station);
+const ownsDispatchStation = await claimDispatchStation(`productos-${stationNumber}`);
+const stationScope = productDispatchStation(stationNumber);
+const hasTwoScales = stationScope.scaleCodes.length === 2;
 const apiBase = station?.dataset.apiBase || "/despacho-productos";
 const currentUserId = station?.dataset.userId || "anonymous";
 const PRODUCT_CUSTOMER_DISPLAY_PRODUCER_SESSION_KEY =
-  `sistema-pollos-pantalla-cliente-productos-productor-v1-user-${currentUserId}`;
+  `sistema-pollos-pantalla-cliente-productos-productor-v1-user-${currentUserId}${stationScope.suffix}`;
 const PRODUCT_CUSTOMER_DISPLAY_INSTANCE_SESSION_KEY =
-  `sistema-pollos-pantalla-cliente-productos-instancia-v1-user-${currentUserId}`;
+  `sistema-pollos-pantalla-cliente-productos-instancia-v1-user-${currentUserId}${stationScope.suffix}`;
 const APP_SCALE_LEVELS = [67, 75, 80, 90, 100, 110, 125, 150];
-const viewStorageKey = `sistema-pollos-product-dispatch-view-v1-user-${currentUserId}`;
-const typographyStorageKey = `sistema-pollos-product-dispatch-typography-v1-user-${currentUserId}`;
+const viewStorageKey = `sistema-pollos-product-dispatch-view-v1-user-${currentUserId}${stationScope.suffix}`;
+const typographyStorageKey = `sistema-pollos-product-dispatch-typography-v1-user-${currentUserId}${stationScope.suffix}`;
 const TYPOGRAPHY_GROUPS = [
   {
     id: "header",
@@ -219,7 +227,7 @@ function getProductCustomerDisplayProducerInstance() {
   }
 }
 
-const PRODUCT_CUSTOMER_DISPLAY_PRODUCER_BASE_ID = getProductCustomerDisplayProducerId();
+const PRODUCT_CUSTOMER_DISPLAY_PRODUCER_BASE_ID = getProductCustomerDisplayProducerId() + stationScope.suffix;
 const PRODUCT_CUSTOMER_DISPLAY_PRODUCER_INSTANCE = getProductCustomerDisplayProducerInstance();
 const PRODUCT_CUSTOMER_DISPLAY_PRODUCER_ID =
   `${PRODUCT_CUSTOMER_DISPLAY_PRODUCER_BASE_ID}-${PRODUCT_CUSTOMER_DISPLAY_PRODUCER_INSTANCE}`;
@@ -229,6 +237,10 @@ const elements = {
   branchName: document.querySelector("#pddBranchName"),
   clock: document.querySelector("#pddClock"),
   scaleStatus: document.querySelector("#pddScaleStatus"),
+  scaleChoices: [...document.querySelectorAll("[data-pdd-scale]")],
+  scaleSettings: [...document.querySelectorAll("[data-pdd-config-scale]")],
+  configScaleHint: document.querySelector("#pddConfigScaleHint"),
+  captureSource: document.querySelector("#pddCaptureSource"),
   openScaleSettings: document.querySelector("#pddOpenScaleSettings"),
   openCustomerDisplay: document.querySelector("#pddOpenCustomerDisplay"),
   openViewSettings: document.querySelector("#pddOpenViewSettings"),
@@ -359,7 +371,6 @@ const state = {
   liveScale: {},
   pendingManualReading: null,
   captureBlockedUntil: 0,
-  lastRaw: "",
   pendingPrintTicket: null,
   dialogFocus: new WeakMap(),
   appScale: 100,
@@ -369,7 +380,12 @@ const state = {
   typographyHideTimer: null,
   typographyHighlightTimer: null,
   typographyHighlighted: [],
-  scale: null,
+  scales: [],
+  activeScaleIndex: 0,
+  settingsScaleIndex: 0,
+  get scale() { return this.scales[this.activeScaleIndex]; },
+  get scaleCode() { return stationScope.scaleCodes[this.activeScaleIndex]; },
+  get settingsScale() { return this.scales[this.settingsScaleIndex]; },
   numericKeypad: null
 };
 
@@ -408,7 +424,7 @@ function isManualReading(scaleState = state.liveScale) {
 function calculationValuesForReading(scaleState = state.liveScale, values = captureValues()) {
   return calculationInputForWeightSource({
     ...values,
-    weight_source: isManualReading(scaleState) ? "MANUAL" : PRODUCT_DISPATCH_SCALE_CODE
+    weight_source: isManualReading(scaleState) ? "MANUAL" : state.scaleCode
   });
 }
 
@@ -1082,7 +1098,7 @@ function storageRead() {
 }
 
 function persistDrafts() {
-  if (!state.storageKey) return;
+  if (!state.storageKey || !ownsDispatchStation()) return;
   try {
     activeDraft().updated_at = new Date().toISOString();
     localStorage.setItem(state.storageKey, JSON.stringify({ version: 1, drafts: state.drafts }));
@@ -1094,7 +1110,7 @@ function persistDrafts() {
 function initializeDraftStorage() {
   const branchId = state.catalog.branch?.id || "default";
   const userId = state.catalog.user?.id || currentUserId;
-  state.storageKey = `sistema-pollos-product-dispatch-drafts-v1-user-${userId}-branch-${branchId}`;
+  state.storageKey = stationScope.draftsKey(userId, branchId);
   state.drafts = buildDraftCollection(storageRead());
 }
 
@@ -1282,7 +1298,7 @@ function captureValidation(
 function renderCapturePreview() {
   const selection = currentSelection();
   const scaleWeight = Number(state.liveScale.currentWeightKg);
-  const hasDisplayedWeight = Number.isFinite(scaleWeight) && scaleWeight >= 0;
+  const hasDisplayedWeight = state.liveScale.currentWeightKg != null && Number.isFinite(scaleWeight) && scaleWeight >= 0;
   const hasWeight = Number.isFinite(scaleWeight) && scaleWeight > 0;
   renderWastePresets();
   const values = calculationValuesForReading(state.liveScale);
@@ -1324,11 +1340,17 @@ function renderCapturePreview() {
 }
 
 function renderScale(scaleState = state.scale?.getState?.() || state.liveScale) {
+  if (hasTwoScales) {
+    renderScaleChoices();
+    if (!scaleState.isFresh) scaleState = { ...scaleState, currentWeightKg: null };
+  }
   scaleState = effectiveCaptureReading(scaleState);
   state.liveScale = scaleState || {};
-  const weight = Number(scaleState.currentWeightKg);
+  const letter = productScaleLetter(state.scaleCode);
+  elements.captureSource.textContent = hasTwoScales ? (state.pendingManualReading ? " manual" : ` ${letter}`) : "";
   elements.weightSource.textContent = scaleState.readingSource === "manual"
     ? "Peso neto · Manual"
+    : hasTwoScales ? `Neto · Balanza ${letter}`
     : scaleState.connectionMode === "ble"
       ? "Peso neto · Balanza Bluetooth"
       : scaleState.connectionMode === "serial"
@@ -1336,6 +1358,8 @@ function renderScale(scaleState = state.scale?.getState?.() || state.liveScale) 
         : "Peso neto · Sin lectura";
   if (state.pendingManualReading) {
     elements.readingState.textContent = "Listo para agregar";
+  } else if (hasTwoScales) {
+    elements.readingState.textContent = productScaleReadingView(scaleState).status;
   } else if (scaleState.isCaptureReady) {
     elements.readingState.textContent = "Peso estable";
   } else {
@@ -1345,24 +1369,56 @@ function renderScale(scaleState = state.scale?.getState?.() || state.liveScale) 
   }
   elements.clearManualWeight.hidden = !state.pendingManualReading;
 
-  const status = scaleState.status || "offline";
-  elements.scaleStatus.className = `pdd-status-chip is-${status}`;
-  elements.scaleStatus.querySelector("span").textContent = status === "connected"
-    ? `${scaleState.deviceName || "Balanza"} conectada`
-    : status === "connecting"
-      ? "Conectando balanza…"
-      : status === "error"
-        ? "Error de balanza"
-        : "Balanza sin conectar";
+  if (!hasTwoScales) {
+    const status = scaleState.status || "offline";
+    elements.scaleStatus.className = `pdd-status-chip is-${status}`;
+    elements.scaleStatus.title = scaleState.deviceName || "";
+    elements.scaleStatus.querySelector("span").textContent = status === "connected"
+      ? `${scaleState.connectionMode === "ble" ? "BLE" : "Serial"} conectada`
+      : status === "connecting"
+        ? "Conectando balanza…"
+        : status === "error" ? "Error de balanza" : "Balanza sin conectar";
+  }
+  if (elements.scaleDialog.open) renderScaleSettings();
+  renderCapturePreview();
+}
+
+function renderScaleChoices() {
+  let connected = 0;
+  state.scales.forEach((scale, index) => {
+    const reading = scale.getState();
+    const { weight, status } = productScaleReadingView(reading);
+    if (reading.isConnected) connected++;
+    const choice = elements.scaleChoices[index];
+    const settings = elements.scaleSettings[index];
+    choice.setAttribute("aria-pressed", String(!state.pendingManualReading && index === state.activeScaleIndex));
+    settings.setAttribute("aria-pressed", String(index === state.settingsScaleIndex));
+    for (const button of [choice, settings]) {
+      button.classList.toggle("is-ready", reading.isFresh);
+      button.classList.toggle("is-error", reading.status === "error" || reading.inputStatus === "stale");
+      button.querySelector("[data-scale-status]").textContent = status;
+      // La venta muestra dos decimales. La configuración conserva la precisión del indicador.
+      button.querySelector("[data-scale-weight]").textContent = button === settings
+        ? `${weight} kg`
+        : reading.isFresh ? formatWeightValue(reading.currentWeightKg) : "—";
+    }
+  });
+  elements.scaleStatus.className = `pdd-status-chip is-${connected ? "connected" : "offline"}`;
+  elements.scaleStatus.querySelector("span").textContent = `${connected}/2 en línea`;
+}
+
+function renderScaleSettings() {
+  const scaleState = state.settingsScale.getState();
+  const status = scaleState.status;
+  elements.rawReading.textContent = `Trama: ${scaleState.lastRaw || "--"}`;
   elements.scaleDialogStatus.textContent = scaleState.statusMessage || "Balanza sin conexión.";
   elements.scaleDevice.textContent = scaleState.deviceName || "No hay dispositivo seleccionado";
   elements.scaleDialogDot.classList.toggle("is-connected", status === "connected");
 
-  const capabilities = scaleState.capabilities || state.scale?.getCapabilities?.() || {};
+  const capabilities = scaleState.capabilities;
   elements.connectBle.disabled = status === "connecting" || !capabilities.bluetooth;
   elements.connectSerial.disabled = status === "connecting" || !capabilities.serial;
   elements.disconnectScale.disabled = status === "connecting" || (!scaleState.autoConnectMode && status === "offline");
-  renderCapturePreview();
 }
 
 function renderProductGrid(query = "") {
@@ -1401,10 +1457,11 @@ function renderLists() {
         const quantity = String(item.quantity);
         const netWeight = formatWeight(item.net_weight_kg);
         const amount = formatMoney(item.amount, state.catalog.currency);
-        const editLabel = `Editar ${productName}, cantidad ${quantity}, peso neto ${netWeight}, importe ${amount}`;
+        const letter = productScaleLetter(item.weight_source);
+        const editLabel = `Editar ${productName}${letter ? ", balanza " + letter : ""}, cantidad ${quantity}, peso neto ${netWeight}, importe ${amount}`;
 
         return `<tr class="pdd-weighing-row">
-          <td class="pdd-weighing-product"><button class="pdd-weighing-edit" type="button"${state.saving ? " disabled" : ""} data-pdd-edit-item="${escapeHtml(item.local_id)}" data-pdd-list-index="${index}" aria-label="${escapeHtml(editLabel)}"><span>${escapeHtml(productName)}</span></button></td>
+          <td class="pdd-weighing-product"><button class="pdd-weighing-edit" type="button"${state.saving ? " disabled" : ""} data-pdd-edit-item="${escapeHtml(item.local_id)}" data-pdd-list-index="${index}" aria-label="${escapeHtml(editLabel)}"><span>${letter ? `<b class="pdd-scale-tag">${letter}</b>` : ""}${escapeHtml(productName)}</span></button></td>
           <td class="pdd-weighing-quantity">${escapeHtml(quantity)}</td>
           <td class="pdd-weighing-net">${escapeHtml(netWeight)}</td>
           <td class="pdd-weighing-amount">${escapeHtml(amount)}</td>
@@ -1491,6 +1548,7 @@ function selectVariation(variationId) {
 
 function capturedReadingIds() {
   return new Set(state.drafts.flatMap((draft) => draft.items)
+    .filter((item) => item.weight_source === state.scaleCode)
     .map((item) => item.physical_reading_id)
     .filter(Boolean));
 }
@@ -1558,10 +1616,10 @@ function addCurrentReading(scaleState = effectiveCaptureReading()) {
     catalog_price: selection.price,
     catalog_waste_grams_per_unit: selection.waste_grams_per_unit,
     ...calculated,
-    weight_source: isPhysical ? PRODUCT_DISPATCH_SCALE_CODE : "MANUAL",
+    weight_source: isPhysical ? state.scaleCode : "MANUAL",
     weighed_at: isPhysical ? (scaleState.readingAt || new Date().toISOString()) : new Date().toISOString(),
     scale_reading: isPhysical ? {
-      raw_frame: String(scaleState.readingRaw || state.lastRaw || "").slice(0, 500) || null,
+      raw_frame: String(scaleState.readingRaw || scaleState.lastRaw || "").slice(0, 500) || null,
       connection_mode: scaleState.connectionMode,
       device_name: scaleState.deviceName || null,
       captured_at: scaleState.readingAt || new Date().toISOString()
@@ -1656,9 +1714,8 @@ function editingWeightValue(item = editingItem()) {
 function editingWeightSource(item = editingItem()) {
   if (!item) return "MANUAL";
   const editedWeight = roundTo(editingWeightValue(item), 3);
-  return item.weight_source === PRODUCT_DISPATCH_SCALE_CODE
-    && roundTo(item.read_weight_kg, 3) === editedWeight
-    ? PRODUCT_DISPATCH_SCALE_CODE
+  return roundTo(item.read_weight_kg, 3) === editedWeight
+    ? productWeightSource(item.weight_source)
     : "MANUAL";
 }
 
@@ -1695,8 +1752,9 @@ function openEditDialog(localId, listIndex) {
   state.numericKeypad?.refreshLabel(elements.editTare);
   elements.editPrice.value = Number(item.unit_price).toFixed(2);
   state.numericKeypad?.refreshLabel(elements.editPrice);
-  elements.editSource.textContent = item.weight_source === PRODUCT_DISPATCH_SCALE_CODE
-    ? `Origen: balanza ${item.scale_reading?.device_name || "conectada"}`
+  const letter = productScaleLetter(item.weight_source);
+  elements.editSource.textContent = productWeightSource(item.weight_source) !== "MANUAL"
+    ? `Origen: balanza ${letter ? letter + " · " : ""}${item.scale_reading?.device_name || "conectada"}`
     : "Origen: peso manual";
   renderEditCalculation();
   openDialog(elements.editDialog, elements.editQuantity);
@@ -1776,7 +1834,7 @@ function saveEditingItem(event) {
     return;
   }
 
-  const weightChanged = nextWeightSource === "MANUAL" && item.weight_source === PRODUCT_DISPATCH_SCALE_CODE;
+  const weightChanged = nextWeightSource === "MANUAL" && item.weight_source !== "MANUAL";
   Object.assign(item, {
     product_id: selection.product_id,
     variation_id: selection.variation_id,
@@ -1839,13 +1897,14 @@ function productCustomerDisplayPrintOptions() {
 
 async function saveActiveDraft(shouldPrint = false) {
   const draft = activeDraft();
-  if (!draft.items.length || state.saving) return;
+  if (!draft.items.length || state.saving || !ownsDispatchStation()) return;
   const finishedIndex = state.activeIndex;
   const finishedDraftId = draft.id;
   const payload = buildTicketPayload(draft);
 
   state.saving = true;
   renderActiveSummary();
+  renderScale();
   setMessage("Guardando el ticket y sus pesadas…");
   try {
     const response = await apiRequest(`${apiBase}/tickets`, {
@@ -1853,6 +1912,10 @@ async function saveActiveDraft(shouldPrint = false) {
       body: JSON.stringify(payload)
     });
     const ticket = response?.data?.ticket || response?.data || response?.ticket || response;
+    if (!ownsDispatchStation()) return;
+    if (ticket?.draft_id !== finishedDraftId || ticket?.station !== stationNumber) {
+      throw new Error("La respuesta no corresponde a esta lista y puesto. Revisa los tickets antes de reintentar.");
+    }
     if (state.drafts[finishedIndex]?.id === finishedDraftId) {
       state.drafts[finishedIndex] = createEmptyDraft(finishedIndex + 1);
     }
@@ -1888,6 +1951,7 @@ async function saveActiveDraft(shouldPrint = false) {
     state.saving = false;
     renderLists();
     renderActiveSummary();
+    renderScale();
   }
 }
 
@@ -1924,54 +1988,58 @@ function serialOptions() {
 }
 
 function fillSerialOptions() {
-  const options = state.scale.getState().serialOptions || {};
+  const options = state.settingsScale.getState().serialOptions || {};
   elements.baudRate.value = String(options.baudRate || 9600);
   elements.dataBits.value = String(options.dataBits || 8);
   elements.stopBits.value = String(options.stopBits || 1);
   elements.parity.value = options.parity || "none";
 }
 
-async function connectBle() {
+function selectSettingsScale(index) {
+  state.settingsScaleIndex = index;
+  fillSerialOptions();
+  renderScaleSettings();
   elements.scaleMessage.classList.remove("is-error");
-  elements.scaleMessage.textContent = "Selecciona la balanza Bluetooth en la ventana del navegador…";
-  try {
-    const connected = await state.scale.connectBle();
-    elements.scaleMessage.textContent = connected ? "Balanza Bluetooth conectada." : state.scale.getState().statusMessage;
-  } catch (error) {
-    elements.scaleMessage.classList.add("is-error");
-    elements.scaleMessage.textContent = errorMessage(error);
+  if (hasTwoScales) {
+    renderScaleChoices();
+    const letter = productScaleLetter(stationScope.scaleCodes[index]);
+    elements.configScaleHint.textContent = `Configurando balanza ${letter}. Elige un dispositivo distinto para cada balanza.`;
+    elements.scaleMessage.textContent = "Si los puertos son idénticos, vuelve a elegirlos manualmente al reconectar.";
+    elements.disconnectScale.textContent = `Desconectar y olvidar ${letter}`;
+  } else {
+    elements.scaleMessage.textContent = "Elige tu dispositivo. Intentaremos restaurar la conexión automáticamente.";
   }
 }
 
-async function connectSerial() {
+async function changeScaleConnection(mode) {
+  const scale = state.settingsScale;
   elements.scaleMessage.classList.remove("is-error");
-  elements.scaleMessage.textContent = "Selecciona el puerto de la balanza…";
+  elements.scaleMessage.textContent = mode === "disconnect" ? "Desconectando…" : "Elige el dispositivo en el navegador…";
   try {
-    state.scale.configureSerial(serialOptions());
-    const connected = await state.scale.connectSerial({ serialOptions: serialOptions() });
-    elements.scaleMessage.textContent = connected ? "Balanza serial conectada." : state.scale.getState().statusMessage;
+    if (mode === "disconnect") {
+      await scale.disconnect({ forget: true });
+    } else if (mode === "ble") {
+      await scale.connectBle();
+    } else {
+      const options = serialOptions();
+      scale.configureSerial(options);
+      await scale.connectSerial({ serialOptions: options });
+    }
+    if (scale !== state.settingsScale) return;
+    elements.scaleMessage.textContent = mode === "disconnect"
+      ? "Se olvidó la conexión de esta balanza."
+      : scale.getState().isConnected ? "Balanza conectada." : "";
   } catch (error) {
-    elements.scaleMessage.classList.add("is-error");
-    elements.scaleMessage.textContent = errorMessage(error);
-  }
-}
-
-async function disconnectScale() {
-  try {
-    await state.scale.disconnect({ forget: true });
-    elements.scaleMessage.textContent = "La balanza se desconectó y se olvidó en este puesto.";
-  } catch (error) {
+    if (scale !== state.settingsScale) return;
     elements.scaleMessage.classList.add("is-error");
     elements.scaleMessage.textContent = errorMessage(error);
   }
 }
 
 async function restoreScale() {
-  try {
-    await state.scale.restoreAuthorizedConnection();
-  } catch {
-    // La interfaz conserva el modo manual aunque el dispositivo recordado ya no esté disponible.
-  }
+  await Promise.allSettled(state.scales
+    .filter(scale => scale.getState().autoConnectMode)
+    .map(scale => scale.restoreAuthorizedConnection()));
 }
 
 function quickProductSettingVisual(product) {
@@ -2166,11 +2234,16 @@ async function loadCatalog() {
   setMessage("Cargando productos, clientes y configuración de la sucursal…");
   try {
     const response = await apiRequest(`${apiBase}/catalogo`);
-    state.catalog = normalizeCatalog(response);
+    const catalog = normalizeCatalog(response);
+    if (stationScope.scaleCodes.some((code, index) => catalog.scales[index]?.code !== code)) {
+      throw new Error("La balanza del catálogo no corresponde a este puesto. Vuelve a abrir el despacho.");
+    }
+    state.catalog = catalog;
     renderWastePresetSettings();
     initializeDraftStorage();
     elements.branchName.textContent = state.catalog.branch?.name || state.catalog.branch?.nombre || "Sucursal actual";
     configureProductScaleForCurrentBranch();
+    elements.openScaleSettings.disabled = false;
     state.loading = false;
     initializeProductCustomerDisplaySync();
     renderAll();
@@ -2183,36 +2256,61 @@ async function loadCatalog() {
   }
 }
 
-function createProductScaleController() {
+function createProductScaleController(index) {
+  let lastReading;
+  function renderReading() {
+    if (index === state.activeScaleIndex) {
+      renderScale();
+    } else {
+      renderScaleChoices();
+      if (elements.scaleDialog.open && index === state.settingsScaleIndex) renderScaleSettings();
+    }
+  }
   return new RetailScaleController({
-    storageKey: "sistema-pollos-product-dispatch-scale-v1-pending",
-    onReading(payload) {
-      renderScale(payload?.state || payload || state.scale.getState());
+    storageKey: stationScope.scaleKey("pending", index),
+    onReading({ state: reading }) {
+      // Una balanza puede enviar decenas de tramas iguales por segundo.
+      // La captura siempre consulta el controlador, incluso si no cambia la vista.
+      const previous = lastReading;
+      lastReading = reading;
+      if (previous && previous.readingId === reading.readingId
+        && previous.currentWeightKg === reading.currentWeightKg
+        && previous.inputStatus === reading.inputStatus && previous.isFresh === reading.isFresh) return;
+      renderReading();
     },
-    onStatus(payload) {
-      renderScale(payload?.state || payload || state.scale.getState());
-    },
+    onStatus: renderReading,
     onRaw(payload) {
-      state.lastRaw = String(payload?.raw || "");
-      elements.rawReading.textContent = `Trama: ${state.lastRaw || "--"}`;
+      if (elements.scaleDialog.open && index === state.settingsScaleIndex) {
+        elements.rawReading.textContent = `Trama: ${payload?.raw || "--"}`;
+      }
     }
   });
 }
 
 function configureProductScaleForCurrentBranch() {
   const branchId = state.catalog.branch?.id || "default";
-  state.scale.setStorageKey(`sistema-pollos-product-dispatch-scale-v1-branch-${branchId}`, {
-    reload: true,
-    persistCurrent: false
+  const keys = (station.dataset.dual === "1" ? [1, 2] : [1]).flatMap(number => {
+    const scope = productDispatchStation(number);
+    return scope.scaleCodes.map((_, index) => scope.scaleKey(branchId, index));
   });
-  const scaleState = state.scale.getState();
-  if (!scaleState.autoConnectMode && state.catalog.scale?.configuration) {
-    state.scale.configureSerial(state.catalog.scale.configuration);
-  }
+  state.scales.forEach((scale, index) => {
+    const key = stationScope.scaleKey(branchId, index);
+    scale.setStorageKey(key, {
+      pairedStorageKeys: keys.filter(other => other !== key),
+      reload: true,
+      persistCurrent: false
+    });
+    const config = state.catalog.scales[index]?.configuration;
+    if (!scale.getState().autoConnectMode && config) scale.configureSerial(config);
+  });
   fillSerialOptions();
 }
 
-state.scale = createProductScaleController();
+function initializeScales() {
+  state.scales = stationScope.scaleCodes.map((_, index) => createProductScaleController(index));
+}
+
+initializeScales();
 
 state.numericKeypad = bindProductDispatchNumericKeypad({
   inputs: [
@@ -2384,10 +2482,23 @@ elements.save.addEventListener("click", () => void saveActiveDraft(false));
 elements.savePrint.addEventListener("click", () => void saveActiveDraft(true));
 elements.retryPrint.addEventListener("click", retryPrint);
 elements.dismissTicket.addEventListener("click", () => { elements.lastTicket.hidden = true; });
+elements.scaleChoices.forEach((button, index) => {
+  button.addEventListener("click", () => {
+    if (state.saving) return;
+    state.pendingManualReading = null;
+    state.activeScaleIndex = index;
+    renderScale();
+    const letter = productScaleLetter(state.scaleCode);
+    setMessage(state.scale.getState().isConnected
+      ? `Balanza ${letter} seleccionada para capturar.`
+      : `Balanza ${letter} seleccionada. Abre Balanzas para conectarla.`);
+  });
+});
+elements.scaleSettings.forEach((button, index) => {
+  button.addEventListener("click", () => selectSettingsScale(index));
+});
 elements.openScaleSettings.addEventListener("click", () => {
-  fillSerialOptions();
-  elements.scaleMessage.textContent = "La primera conexión necesita que elijas el dispositivo; luego intentaremos restaurarla automáticamente.";
-  elements.scaleMessage.classList.remove("is-error");
+  selectSettingsScale(state.activeScaleIndex);
   openDialog(elements.scaleDialog);
 });
 elements.openCustomerDisplay?.addEventListener("click", openProductCustomerDisplay);
@@ -2486,9 +2597,9 @@ elements.typographyControls.addEventListener("focusin", (event) => {
   const control = typographyControl(row?.dataset.pddTypographyRow);
   if (control) updateTypographyPreview(control, state.typography[control.variable]);
 });
-elements.connectBle.addEventListener("click", () => void connectBle());
-elements.connectSerial.addEventListener("click", () => void connectSerial());
-elements.disconnectScale.addEventListener("click", () => void disconnectScale());
+elements.connectBle.addEventListener("click", () => void changeScaleConnection("ble"));
+elements.connectSerial.addEventListener("click", () => void changeScaleConnection("serial"));
+elements.disconnectScale.addEventListener("click", () => void changeScaleConnection("disconnect"));
 
 document.querySelectorAll(".pdd-dialog").forEach((dialog) => {
   dialog.addEventListener("click", (event) => {
@@ -2521,15 +2632,16 @@ window.addEventListener("storage", (event) => {
 });
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
+  if (!ownsDispatchStation()) return;
   const restored = storedTypographyPreferences();
   applyTypographyValues(restored.values);
   syncTypographyInputs();
   updateTypographyOverview();
-  state.scale = createProductScaleController();
+  initializeScales();
   if (!state.loading && state.catalog.branch) {
     configureProductScaleForCurrentBranch();
     renderScale(state.scale.getState());
-    if (state.scale.getState().autoConnectMode) void restoreScale();
+    void restoreScale();
   }
   initializeProductCustomerDisplaySync();
 });
@@ -2546,10 +2658,10 @@ window.addEventListener("pagehide", (event) => {
   }
   productCustomerDisplayChannel?.close();
   productCustomerDisplayChannel = null;
-  void state.scale.destroy();
+  state.scales.forEach(scale => void scale.destroy());
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !state.loading && state.scale.getState().autoConnectMode) void restoreScale();
+  if (!document.hidden && !state.loading && ownsDispatchStation()) void restoreScale();
 });
 
 function updateClock() {

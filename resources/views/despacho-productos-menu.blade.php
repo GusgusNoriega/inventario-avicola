@@ -38,7 +38,8 @@
         <p>Primero configura los productos, sus variaciones, precios, mermas e imágenes. Luego estarán disponibles para vender.</p>
       </div>
 
-      <nav class="product-dispatch-menu-grid" aria-label="Vistas de Despacho de productos">
+      @php($twoStations = app(\App\Services\ModuleAvailabilityService::class)->isEnabled('MODULO_DESPACHO_PRODUCTOS_2'))
+      <nav class="product-dispatch-menu-grid" data-dual="{{ $twoStations ? 1 : 0 }}" aria-label="Vistas de Despacho de productos">
         <a class="product-dispatch-menu-card card is-catalog" href="{{ route('despacho-productos.productos') }}">
           <span class="product-dispatch-menu-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" focusable="false">
@@ -55,7 +56,8 @@
           <span class="product-dispatch-menu-action">Administrar <span aria-hidden="true">→</span></span>
         </a>
 
-        <a class="product-dispatch-menu-card card is-dispatch" href="{{ route('despacho-productos.despacho') }}">
+        @foreach ($twoStations ? [1, 2] : [1] as $station)
+        <a class="product-dispatch-menu-card card is-dispatch" href="{{ $station === 2 ? route('despacho-productos.despacho-2') : route('despacho-productos.despacho') }}">
           <span class="product-dispatch-menu-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" focusable="false">
               <path d="M4 6h16v12H4z"></path>
@@ -64,12 +66,13 @@
             </svg>
           </span>
           <span class="product-dispatch-menu-copy">
-            <small>Venta por cantidad y peso</small>
-            <strong>Despachar productos</strong>
-            <span>Selecciona productos, registra cantidades, captura el peso y genera la venta.</span>
+            <small>{{ $twoStations ? ($station === 2 ? 'Puesto 2 · Dos balanzas' : 'Puesto 1 · Una balanza') : 'Venta por cantidad y peso' }}</small>
+            <strong>Despachar productos{{ $twoStations ? " $station" : '' }}</strong>
+            <span>{{ $station === 2 ? 'Consulta ambos pesos en vivo y elige la balanza A o B para cada pesada.' : 'Selecciona productos, registra cantidades, captura el peso y genera la venta.' }}</span>
           </span>
           <span class="product-dispatch-menu-action">Abrir despacho <span aria-hidden="true">→</span></span>
         </a>
+        @endforeach
 
         <a class="product-dispatch-menu-card card is-clients" href="{{ route('despacho-productos.clientes') }}">
           <span class="product-dispatch-menu-icon" aria-hidden="true">

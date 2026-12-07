@@ -167,6 +167,7 @@ class ProductDispatchOperationService
         User $actor,
         array $data,
         string $ticketTitle,
+        int $station,
     ): array {
         return DB::transaction(function () use (
             $companyId,
@@ -174,6 +175,7 @@ class ProductDispatchOperationService
             $actor,
             $data,
             $ticketTitle,
+            $station,
         ): array {
             $company = DB::table('empresas')
                 ->where('id', $companyId)
@@ -212,6 +214,12 @@ class ProductDispatchOperationService
                     ]);
                 }
 
+                if ($existing->puesto !== $station) {
+                    throw ValidationException::withMessages([
+                        'draft_id' => 'Este identificador ya pertenece a otro puesto de despacho.',
+                    ]);
+                }
+
                 if ($existing->estado === TicketDespachoProducto::STATUS_DELETED) {
                     abort(409, 'Este despacho ya fue eliminado y no puede volver a registrarse con el mismo identificador.');
                 }
@@ -237,6 +245,7 @@ class ProductDispatchOperationService
                 $weighedAt,
                 $products,
                 $variations,
+                $station,
             );
             $totals = $this->totals($prepared);
             $now = now();
@@ -244,6 +253,7 @@ class ProductDispatchOperationService
                 'empresa_id' => $companyId,
                 'sucursal_id' => $branch->id,
                 'referencia_externa' => $data['draft_id'],
+                'puesto' => $station,
                 'numero_lista' => (int) ($data['list_number'] ?? 1),
                 'codigo' => $this->nextTicketCode($companyId, $operatingDate),
                 'titulo_ticket_snapshot' => $ticketTitle,
@@ -499,6 +509,7 @@ class ProductDispatchOperationService
                 $weighedAt,
                 $products,
                 $variations,
+                $ticket->puesto,
             );
             $totals = $this->totals($prepared);
             $nextUpdatedAt = now()->startOfSecond();
@@ -978,11 +989,15 @@ class ProductDispatchOperationService
         Collection $weighedAt,
         Collection $products,
         Collection $variations,
+        int $station,
     ): Collection {
+        $allowedSources = ['MANUAL', ...Balanza::productDispatchCodes($station)];
+
         return $weighings->map(function (array $input, int $index) use (
             $weighedAt,
             $products,
             $variations,
+            $allowedSources,
         ): array {
             /** @var ProductoDespacho $product */
             $product = $products->get((int) $input['product_id']);
@@ -1017,7 +1032,7 @@ class ProductDispatchOperationService
 
             $weightSource = (string) $input['weight_source'];
 
-            if (! in_array($weightSource, ['MANUAL', Balanza::CODE_PRODUCT_DISPATCH], true)) {
+            if (! in_array($weightSource, $allowedSources, true)) {
                 throw ValidationException::withMessages([
                     "weighings.{$index}.weight_source" => 'La procedencia del peso no corresponde a este despacho.',
                 ]);
@@ -1210,6 +1225,7 @@ class ProductDispatchOperationService
             'datos_despues' => json_encode([
                 'codigo' => $ticket->codigo,
                 'referencia_externa' => $ticket->referencia_externa,
+                'puesto' => $ticket->puesto,
                 'numero_lista' => $ticket->numero_lista,
                 'titulo_ticket_snapshot' => $ticket->titulo_ticket_snapshot,
                 'cliente_id' => $ticket->cliente_id,

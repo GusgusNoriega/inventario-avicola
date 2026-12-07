@@ -951,7 +951,7 @@ test("la balanza se reconstruye al volver desde la caché de navegación", () =>
   const factoryFlow = sourceBetween(
     dispatchSource,
     "function createProductScaleController",
-    "state.scale = createProductScaleController()"
+    "initializeScales();"
   );
   const pageShowFlow = sourceBetween(
     dispatchSource,
@@ -966,8 +966,9 @@ test("la balanza se reconstruye al volver desde la caché de navegación", () =>
 
   assert.match(factoryFlow, /new RetailScaleController\(/);
   assert.match(pageShowFlow, /if\s*\(!event\.persisted\)\s*return/);
-  assert.match(pageShowFlow, /state\.scale\s*=\s*createProductScaleController\(\)/);
+  assert.match(factoryFlow, /state\.scales = stationScope\.scaleCodes\.map/);
+  assert.match(pageShowFlow, /initializeScales\(\)/);
   assert.match(pageShowFlow, /configureProductScaleForCurrentBranch\(\)/);
-  assert.match(pageShowFlow, /state\.scale\.getState\(\)\.autoConnectMode[\s\S]*restoreScale\(\)/);
-  assert.match(pageHideFlow, /state\.scale\.destroy\(\)/);
+  assert.match(pageShowFlow, /restoreScale\(\)/);
+  assert.match(pageHideFlow, /state\.scales\.forEach\(scale => void scale\.destroy\(\)\)/);
 });
