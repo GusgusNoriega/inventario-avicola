@@ -103,7 +103,7 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             ])->group(function (): void {
                 Route::view('/despacho-productos/despacho-2', 'despacho-productos-despacho', ['productStation' => 2])
                     ->name('despacho-productos.despacho-2');
-                Route::view('/despacho-productos/despacho-2/pantalla-cliente', 'despacho-productos-pantalla-cliente', ['productStation' => 2])
+                Route::view('/despacho-productos/despacho-2/pantalla-cliente', 'despacho-productos-pantalla-cliente-2', ['productStation' => 2])
                     ->name('despacho-productos.despacho-2.pantalla-cliente');
             });
             Route::view('/despacho-productos/clientes', 'despacho-productos-clientes')

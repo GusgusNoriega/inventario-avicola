@@ -37,7 +37,7 @@
           <strong id="productCustomerDisplayLiveNet">---</strong>
           <span>kg</span>
         </output>
-        <div id="productCustomerDisplayLiveAmountPanel" class="pdcd-live-amount">
+        <div class="pdcd-live-amount">
           <span>Importe</span>
           <strong id="productCustomerDisplayLiveAmount">S/ 0.00</strong>
         </div>
@@ -53,14 +53,14 @@
         </header>
 
         <div class="pdcd-table-wrap">
-          <table id="productCustomerDisplayTable" data-show-prices="true">
+          <table>
             <caption class="pdcd-sr-only">Productos de la lista activa</caption>
             <thead>
               <tr>
                 <th scope="col">Producto</th>
                 <th scope="col">Cant.</th>
                 <th scope="col">P. neto</th>
-                <th id="productCustomerDisplayAmountHeading" scope="col">Importe</th>
+                <th scope="col">Importe</th>
               </tr>
             </thead>
             <tbody id="productCustomerDisplayRows">
@@ -69,7 +69,7 @@
           </table>
         </div>
 
-        <footer id="productCustomerDisplayListTotal" class="pdcd-list-total">
+        <footer class="pdcd-list-total">
           <div><span>Total</span><strong id="productCustomerDisplayListAmount">S/ 0.00</strong></div>
         </footer>
       </section>

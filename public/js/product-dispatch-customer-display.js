@@ -138,6 +138,21 @@ function normalizePreview(preview = {}) {
   };
 }
 
+function normalizeCurrentProduct(product) {
+  if (!product || typeof product !== "object") return null;
+
+  return {
+    name: normalizeString(product.name, MAX_PRODUCT_NAME_LENGTH, "Producto"),
+    imageUrl: normalizeString(product.imageUrl, 1000),
+    price: normalizeAmount(product.price),
+    priceMode: normalizeString(product.priceMode, MAX_STATUS_LENGTH),
+    grossWeightKg: normalizeWeight(product.grossWeightKg),
+    tareGrams: normalizeInteger(product.tareGrams),
+    netWeightKg: normalizeWeight(product.netWeightKg),
+    manual: product.manual === true
+  };
+}
+
 export function buildProductDispatchCustomerDisplayChannelName(
   branchId,
   userId,
@@ -250,8 +265,11 @@ export function buildProductDispatchCustomerDisplayPayload({
   activeList = {},
   preview = {},
   currency = "PEN",
-  showPrices
+  showPrices,
+  currentProduct
 }) {
+  const normalizedCurrentProduct = normalizeCurrentProduct(currentProduct);
+
   return {
     type: PRODUCT_DISPATCH_CUSTOMER_DISPLAY_PAYLOAD_TYPE,
     branchId: normalizeScopeValue(branchId),
@@ -269,6 +287,7 @@ export function buildProductDispatchCustomerDisplayPayload({
     preview: normalizePreview(preview),
     currency: normalizeCurrency(currency),
     ...(typeof showPrices === "boolean" ? { showPrices } : {}),
+    ...(normalizedCurrentProduct ? { currentProduct: normalizedCurrentProduct } : {}),
     updatedAt: normalizeString(
       updatedAt,
       40,

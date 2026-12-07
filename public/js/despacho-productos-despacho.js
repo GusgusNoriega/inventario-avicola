@@ -43,7 +43,7 @@ import {
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_PRINT_TTL_MS,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_REQUEST_TYPE,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_RESET_TYPE
-} from "./product-dispatch-customer-display.js?v=2026120701";
+} from "./product-dispatch-customer-display.js?v=2026120702";
 import {
   buildTypographyPresetValues,
   defaultTypographyValues,
@@ -552,6 +552,34 @@ function buildCurrentProductCustomerDisplayState() {
       : (state.liveScale.isCaptureReady ? "stable" : "live")
   });
   const client = clientById(draft.client_id);
+  const currentPrice = Number(values.unit_price);
+  const lastCapturedItem = draft.items[draft.items.length - 1] || null;
+  const lastCapturedMatchesSelection = Boolean(
+    selection
+    && lastCapturedItem
+    && Number(lastCapturedItem.product_id) === selection.product_id
+    && Number(lastCapturedItem.variation_id || 0) === Number(selection.variation_id || 0)
+  );
+  const capturedLine = !hasReading && lastCapturedMatchesSelection ? lastCapturedItem : null;
+  const displayedManualWeight = hasReading
+    ? isManual
+    : capturedLine?.weight_source === "MANUAL";
+  const currentProduct = stationNumber === 2 && selection
+    ? {
+        name: selection.display_name,
+        imageUrl: selection.image_url || selectedProduct()?.image_url || "",
+        price: showPrices && Number.isFinite(currentPrice) && currentPrice > 0
+          ? currentPrice
+          : null,
+        priceMode: priceModeLabel(selection.price_mode),
+        grossWeightKg: hasReading && !isManual
+          ? line.read_weight_kg
+          : (capturedLine && !displayedManualWeight ? capturedLine.read_weight_kg : null),
+        tareGrams: hasReading ? values.tare_grams : (capturedLine?.tare_grams ?? values.tare_grams),
+        netWeightKg: hasReading ? line.net_weight_kg : (capturedLine?.net_weight_kg ?? null),
+        manual: Boolean(displayedManualWeight)
+      }
+    : null;
 
   return buildProductDispatchCustomerDisplayPayload({
     branchId: productCustomerDisplayBranchId,
@@ -582,6 +610,7 @@ function buildCurrentProductCustomerDisplayState() {
     },
     preview: showPrices ? preview : { ...preview, amount: null },
     ...(stationNumber === 2 ? { showPrices } : {}),
+    ...(currentProduct ? { currentProduct } : {}),
     currency: state.catalog.currency
   });
 }
