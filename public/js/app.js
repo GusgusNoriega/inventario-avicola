@@ -7212,19 +7212,6 @@ function buildSelectedTruckDetails(truck, totals) {
   const isRegistering = pendingTicketRegistrations.has(truck.id);
   const hasDestination = Boolean(getTruckDestination(truck));
   const isReturn = isReturnTicket(truck);
-  const typeItems = totals.byType
-    .map((item) => {
-      const toneClass = `type-total-${item.id.replace(/_/g, "-")}`;
-
-      return `
-        <div class="selected-truck-type ${toneClass}">
-          <span>${item.label}</span>
-          <strong>${item.records} registros | ${item.javas} javas | ${item.birds} aves</strong>
-          <small>Neto ${item.weight.toFixed(2)} kg</small>
-        </div>
-      `;
-    })
-    .join("");
 
   return `
     <div class="selected-truck-bar-head">
@@ -7265,10 +7252,6 @@ function buildSelectedTruckDetails(truck, totals) {
         <span>Neto kg</span>
         <strong>${totals.netWeight.toFixed(2)}</strong>
       </div>
-    </div>
-
-    <div class="selected-truck-types">
-      ${typeItems}
     </div>
 
     <div class="selected-truck-actions">
