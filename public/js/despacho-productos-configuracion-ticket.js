@@ -1,4 +1,5 @@
 import { apiRequest } from "./api-client.js";
+import { prepareTicketLogo, ticketLogoHtml } from "./ticket-logo.js";
 
 const root = document.querySelector("#productTicketConfiguration");
 
@@ -7,6 +8,12 @@ if (root) {
   const form = document.querySelector("#productTicketTitleForm");
   const input = document.querySelector("#productTicketTitle");
   const preview = document.querySelector("#productTicketTitlePreview");
+  preview.insertAdjacentHTML("beforebegin", ticketLogoHtml());
+  const previewLogo = preview.previousElementSibling;
+  prepareTicketLogo(previewLogo).catch(() => {
+    previewLogo.alt = "No se pudo cargar el logo";
+    previewLogo.removeAttribute("src");
+  });
   const counter = document.querySelector("#productTicketTitleCount");
   const status = document.querySelector("#productTicketTitleStatus");
   const save = document.querySelector("#productTicketTitleSave");

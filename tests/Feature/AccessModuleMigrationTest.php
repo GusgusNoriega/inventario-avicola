@@ -18,7 +18,8 @@ class AccessModuleMigrationTest extends TestCase
     {
         $moduleCodes = $this->assignableModuleCodes();
 
-        $this->assertCount(16, $moduleCodes);
+        $this->assertCount(17, $moduleCodes);
+        $this->assertContains('MODULO_LOGO_TICKETS', $moduleCodes);
         $this->assertEqualsCanonicalizing(
             $moduleCodes,
             Permission::query()

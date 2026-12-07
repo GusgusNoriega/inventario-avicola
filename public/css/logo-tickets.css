@@ -1,0 +1,71 @@
+.logo-page .journey-shell { max-width: 1040px; }
+.logo-page .journey-hero p:last-child { line-height: 1.5; }
+.logo-page form { min-width: 0; padding: clamp(16px, 3vw, 30px); }
+.logo-page fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(310px, 1fr);
+  gap: clamp(20px, 4vw, 48px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.logo-editor { display: grid; align-content: center; gap: 24px; min-width: 0; }
+.logo-page h2 { margin: 0; color: white; font-size: 1.2rem; }
+.logo-editor p, .logo-preview small, .logo-size small, #logoName { color: #a9bdd8; line-height: 1.55; }
+.logo-editor p { margin: 8px 0 0; }
+.logo-upload {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  position: relative;
+  border: 1px dashed #5984a8;
+  border-radius: 10px;
+  background: #101e30;
+  padding: 18px;
+}
+.logo-upload:focus-within, .logo-upload:hover { border-color: #6addff; background: #102840; }
+.logo-upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.logo-upload label { display: flex; gap: 8px; align-items: center; color: #6addff; font-weight: 800; }
+#logoName { font-size: .88rem; overflow-wrap: anywhere; text-align: center; }
+.logo-size { display: grid; grid-template-columns: 1fr auto; gap: 5px; align-items: center; color: white; font-weight: 700; }
+.logo-size output { color: #6addff; }
+.logo-size input { grid-column: 1/-1; margin: 0; padding: 0; width: 100%; height: 28px; accent-color: #3cc5ef; cursor: pointer; }
+.logo-size small:last-child { text-align: right; }
+.restore-logo { justify-self: start; background: none; color: #c2dcf5; padding: 6px 0; border: none; font: inherit; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.logo-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  gap: 18px;
+  padding: 24px 12px;
+  background: #0a1422;
+  border: 1px solid #263b55;
+  border-radius: 12px;
+}
+.logo-preview h2 { font-size: 1rem; color: #c7d8ed; }
+.logo-paper {
+  box-sizing: border-box;
+  width: min(80mm, 100%);
+  padding: 6mm 5mm;
+  background: white;
+  color: #080808;
+  font: 18px/1.1 Arial, sans-serif;
+  text-align: center;
+  overflow-wrap: anywhere;
+  box-shadow: 0 6px 15px #0004;
+}
+#previewLogo { display: block; margin: 0 auto .5mm; width: 20mm; max-width: 100%; max-height: 55mm; height: auto; object-fit: contain; }
+.logo-paper strong { white-space: pre-line; font-size: 22px; }
+.logo-paper div { margin-top: 2mm; padding: 3mm 0; border-block: 1px dashed; font-weight: 700; }
+.logo-page .journey-price-actions { margin-top: 24px; padding-top: 18px; border-top: 1px solid #263b55; flex-wrap: wrap; }
+.logo-page .journey-message { flex-basis: 230px; }
+.logo-page button:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 760px) {
+  .logo-page fieldset { grid-template-columns: minmax(0, 1fr); }
+  .logo-page .journey-price-actions { flex-direction: column; align-items: stretch; gap: 10px; }
+  .logo-page .journey-message { flex-basis: auto; }
+  .logo-editor { gap: 16px; }
+}

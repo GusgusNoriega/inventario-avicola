@@ -110,6 +110,7 @@ class DevelopmentDataCleanupSeeder extends Seeder
         'configuraciones_despacho_minorista',
         'configuraciones_despacho_productos',
         'configuraciones_recepcion_pollo_vivo',
+        'logos_ticket',
         'metodos_pago',
         'entidades_financieras',
         'cuentas_financieras',

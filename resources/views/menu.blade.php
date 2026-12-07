@@ -361,6 +361,23 @@
         </a>
         @endif
 
+        @if ($user->hasModule('MODULO_LOGO_TICKETS'))
+        <a class="menu-tile menu-tile-primary" href="{{ route('logo-tickets') }}">
+          <span class="menu-tile-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false">
+              <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+              <circle cx="9" cy="9" r="2"></circle>
+              <path d="m3 17 5-4 4 3 4-5 5 6"></path>
+            </svg>
+          </span>
+          <span class="menu-tile-text">
+            <strong>Logo de tickets</strong>
+            <small>Imagen y tamaño para todos los módulos</small>
+          </span>
+          <span class="menu-status">Administrar</span>
+        </a>
+        @endif
+
         @if ($user->hasModule('MODULO_USUARIOS_ROLES'))
         <a class="menu-tile menu-tile-primary menu-tile-access" href="{{ route('admin.access-control') }}">
           <span class="menu-tile-icon" aria-hidden="true">

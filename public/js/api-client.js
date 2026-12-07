@@ -1,4 +1,4 @@
-const API_BASE_URL = window.SISTEMA_POLLOS_API_URL
+const API_BASE_URL = globalThis.window?.SISTEMA_POLLOS_API_URL
   || "/api/v1";
 const AUTH_TOKEN_KEY = "sistema-pollos-auth-token";
 const AUTH_EXPIRES_KEY = "sistema-pollos-auth-expires-at";

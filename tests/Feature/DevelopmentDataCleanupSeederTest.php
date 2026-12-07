@@ -22,6 +22,12 @@ class DevelopmentDataCleanupSeederTest extends TestCase
     public function test_it_cleans_development_data_and_preserves_requested_master_records(): void
     {
         $records = $this->createDevelopmentScenario();
+        DB::table('logos_ticket')->insert(['empresa_id' => $records['company_id'], 'ancho_mm' => 35]);
+        DB::table('capturas_minoristas')->insert([
+            'captura_id' => (string) Str::uuid(),
+            'ticket_id' => DB::table('tickets_despacho')->value('id'),
+            'numero' => 1,
+        ]);
         DB::table('modulos_sistema')
             ->where('codigo', 'MODULO_FINANZAS')
             ->update(['activo' => false]);
@@ -42,6 +48,8 @@ class DevelopmentDataCleanupSeederTest extends TestCase
 
         $this->assertDatabaseHas('usuarios', ['id' => $records['user_id']]);
         $this->assertDatabaseHas('empresas', ['id' => $records['company_id']]);
+        $this->assertDatabaseHas('logos_ticket', ['empresa_id' => $records['company_id'], 'ancho_mm' => 35]);
+        $this->assertDatabaseCount('capturas_minoristas', 0);
         $this->assertDatabaseHas('entidades_financieras', ['id' => $records['financial_entity_id']]);
         $this->assertDatabaseHas('cuentas_financieras', [
             'id' => $records['financial_account_id'],
@@ -88,6 +96,7 @@ class DevelopmentDataCleanupSeederTest extends TestCase
             ->all();
         $classifiedTables = collect([
             ...DevelopmentDataCleanupSeeder::TABLES_TO_CLEAN,
+            'capturas_minoristas', // Se eliminan en cascada al limpiar tickets_despacho.
             ...DevelopmentDataCleanupSeeder::PRESERVED_TABLES,
         ])->sort()->values()->all();
 

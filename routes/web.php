@@ -222,6 +222,10 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             ->middleware('module:MODULO_CONFIGURACION_GENERAL')
             ->name('configuracion-general');
 
+        Route::view('/configuracion/logo-tickets', 'logo-tickets')
+            ->middleware('module:MODULO_LOGO_TICKETS')
+            ->name('logo-tickets');
+
         Route::view('/administracion/accesos', 'admin.access-control')
             ->middleware('module:MODULO_USUARIOS_ROLES')
             ->name('admin.access-control');

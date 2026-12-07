@@ -1411,7 +1411,7 @@ class WebViewsTest extends TestCase
             $javascript
         );
         $this->assertMatchesRegularExpression(
-            '/response = await apiRequest\([\s\S]+?catch \(error\) \{[\s\S]+?showRetailError\(presentation\);[\s\S]+?return;[\s\S]+?const ticket = response\.data;[\s\S]+?await printTicketAndReport\(ticket\);/',
+            '/response = await apiRequest\([\s\S]+?catch \(error\) \{[\s\S]+?showRetailError\(presentation\);[\s\S]+?return;[\s\S]+?const ticket = response\?\.data;[\s\S]+?matchesRetailTicket\(ticket, list, response\)[\s\S]+?await printTicketAndReport\(ticket\);/',
             $javascript
         );
         $this->assertStringNotContainsString('state.pendingPayments', $javascript);
@@ -1690,8 +1690,8 @@ class WebViewsTest extends TestCase
 
         $this->assertStringContainsString('const ticketTitle = getTicketTitle(ticket);', $template);
         $this->assertStringContainsString('<h1 class="business-name">${escapeTicketHtml(ticketTitle)}</h1>', $template);
-        $this->assertStringContainsString('class="ticket-logo"', $template);
-        $this->assertStringContainsString('src="${escapeTicketHtml(TICKET_LOGO_URL)}"', $template);
+        $this->assertStringContainsString('${ticketLogoHtml()}', $template);
+        $this->assertStringContainsString('printTicketHtml(', $javascript);
         $this->assertStringContainsString('CONTROL DE PESO', $template);
         $this->assertStringContainsString('formatTicketDate(ticket?.operatingDate, safePrintDate)', $template);
         $this->assertStringContainsString('<th>C/A</th>', $template);
@@ -1721,21 +1721,21 @@ class WebViewsTest extends TestCase
         $this->assertIsString($javascript);
         $normalizationStart = strpos($javascript, 'function normalizeTicketRegistration');
         $normalizationEnd = strpos($javascript, 'function createDefaultTruck', $normalizationStart);
-        $printDataStart = strpos($javascript, 'function buildDispatchTicketData');
-        $printDataEnd = strpos($javascript, 'function printDispatchTicket', $printDataStart);
+        $integrity = file_get_contents(public_path('js/dispatch-integrity.js'));
+        $printDataStart = strpos($integrity, 'function wholesalePrintData');
         $this->assertNotFalse($normalizationStart);
         $this->assertNotFalse($normalizationEnd);
         $this->assertNotFalse($printDataStart);
-        $this->assertNotFalse($printDataEnd);
+        $this->assertStringContainsString('printWeightControlTicket(wholesalePrintData(data)', $javascript);
 
         $normalization = substr($javascript, $normalizationStart, $normalizationEnd - $normalizationStart);
-        $printData = substr($javascript, $printDataStart, $printDataEnd - $printDataStart);
+        $printData = substr($integrity, $printDataStart);
 
         $this->assertStringContainsString('delivery: registration?.delivery', $normalization);
         $this->assertStringContainsString('plate: String(registration.delivery.vehicle.plate', $normalization);
         $this->assertStringContainsString('name: String(registration.delivery.driver.name', $normalization);
-        $this->assertStringContainsString('delivery: registration?.delivery || null', $printData);
-        $this->assertStringContainsString('emittedAt: registration?.registeredAt || null', $printData);
+        $this->assertStringContainsString('delivery: ticket.delivery', $printData);
+        $this->assertStringContainsString('emittedAt: ticket.registered_at', $printData);
     }
 
     public function test_printing_a_registered_ticket_clears_its_dispatch_column(): void
@@ -1749,8 +1749,10 @@ class WebViewsTest extends TestCase
         $this->assertNotFalse($printEnd);
 
         $printFlow = substr($javascript, $printStart, $printEnd - $printStart);
-        $this->assertStringContainsString('onSuccess: () => clearRegisteredTruckColumn(', $printFlow);
-        $this->assertStringContainsString('onError:', $printFlow);
+        $this->assertMatchesRegularExpression(
+            '/await new Promise\([\s\S]+?printWeightControlTicket\([\s\S]+?onSuccess: resolve,[\s\S]+?onError: \(\) => reject[\s\S]+?truck\.registration\?\.id === registration\.id[\s\S]+?clearRegisteredTruckColumn\(truck\.id,/',
+            $printFlow
+        );
     }
 
     public function test_directory_view_is_available_without_database_queries(): void

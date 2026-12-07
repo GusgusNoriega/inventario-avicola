@@ -1,3 +1,5 @@
+import { ticketLogoHtml } from "./ticket-logo.js";
+import { printTicketHtml } from "./ticket-print-frame.js";
 import { currencyLabel, escapeHtml, normalizePriceMode } from "./despacho-productos-despacho-utils.js";
 
 function ticketData(response) {
@@ -229,6 +231,7 @@ function printableHtml(response, options = {}) {
     .footer{margin:7px 0 0;text-align:center;font-size:9.5px;white-space:pre-line;overflow-wrap:break-word}
     @media print{body{width:auto}}
   </style></head><body>
+    ${ticketLogoHtml()}
     <h1>${escapeHtml(title)}</h1>
     <div class="subtitle">CONTROL DE DESPACHO</div>
     <section class="control">
@@ -254,48 +257,7 @@ function printableHtml(response, options = {}) {
 
 export function printProductDispatchTicket(response, options = {}) {
   const ticket = ticketData(response);
-  const printFrame = document.createElement("iframe");
-  let cleanupTimer = null;
-  let cleanedUp = false;
-
-  printFrame.className = "ticket-print-frame";
-  printFrame.title = `Impresión de ${ticket.code || ticket.codigo || "ticket"}`;
-  printFrame.setAttribute("aria-hidden", "true");
-  printFrame.addEventListener("load", () => {
-    const printWindow = printFrame.contentWindow;
-
-    if (!printWindow) {
-      printFrame.remove();
-      options.onError?.(new Error("No se pudo preparar el ticket para imprimir."));
-      return;
-    }
-
-    const cleanup = () => {
-      if (cleanedUp) return;
-      cleanedUp = true;
-      if (cleanupTimer) window.clearTimeout(cleanupTimer);
-      printFrame.remove();
-      options.onAfterPrint?.();
-    };
-
-    printWindow.addEventListener("afterprint", cleanup, { once: true });
-    cleanupTimer = window.setTimeout(cleanup, 60000);
-    window.setTimeout(() => {
-      try {
-        options.onBeforePrint?.();
-        if (options.focus !== false) printWindow.focus();
-        printWindow.print();
-        options.onSuccess?.();
-      } catch (error) {
-        cleanup();
-        options.onError?.(error);
-      }
-    }, 150);
-  }, { once: true });
-
-  printFrame.srcdoc = printableHtml(response, options);
-  document.body.appendChild(printFrame);
-  return true;
+  return printTicketHtml(printableHtml(response, options), `Impresión de ${ticket.code || ticket.codigo || "ticket"}`, options);
 }
 
 export { groupTicketItems, printableHtml as buildProductDispatchTicketHtml };

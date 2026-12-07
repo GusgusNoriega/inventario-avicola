@@ -193,6 +193,13 @@ return [
             'technical_permissions' => [],
             'legacy_permissions' => [],
         ],
+        'MODULO_LOGO_TICKETS' => [
+            'name' => 'Logo de tickets',
+            'description' => 'Imagen y tamaño del logo para todos los tickets de la empresa.',
+            'path' => '/configuracion/logo-tickets',
+            'technical_permissions' => [],
+            'legacy_permissions' => [],
+        ],
         'MODULO_USUARIOS_ROLES' => [
             'name' => 'Usuarios y roles',
             'description' => 'Administracion de usuarios, roles y accesos.',

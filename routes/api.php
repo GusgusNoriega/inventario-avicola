@@ -43,6 +43,7 @@ use App\Http\Controllers\Api\V1\ProviderVehicleController;
 use App\Http\Controllers\Api\V1\PurchaseController;
 use App\Http\Controllers\Api\V1\RetailDispatchController;
 use App\Http\Controllers\Api\V1\TicketWeighingManagementController;
+use App\Http\Controllers\Api\V1\TicketLogoController;
 use App\Http\Controllers\Api\V1\TruckController;
 use App\Http\Controllers\Api\V1\WholesaleTwoDispatchTicketController;
 use App\Http\Controllers\Api\V1\WholesaleTwoWeightAdjustmentController;
@@ -69,6 +70,13 @@ Route::prefix('v1')->group(function (): void {
     ])->group(function (): void {
         Route::get('/configuracion-general', [GeneralConfigurationController::class, 'show']);
         Route::put('/configuracion-general', [GeneralConfigurationController::class, 'update']);
+    });
+
+    Route::middleware(['auth:sanctum', 'active', 'password.changed'])->group(function (): void {
+        // Los operadores necesitan leer el logo para imprimir, aunque no puedan cambiarlo.
+        Route::get('/logo-tickets', [TicketLogoController::class, 'show']);
+        Route::post('/logo-tickets', [TicketLogoController::class, 'update'])
+            ->middleware('module:MODULO_LOGO_TICKETS');
     });
 
     Route::prefix('finanzas')->middleware([

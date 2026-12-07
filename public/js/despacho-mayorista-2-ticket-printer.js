@@ -1,3 +1,5 @@
+import { ticketLogoHtml } from "./ticket-logo.js";
+import { printTicketHtml } from "./ticket-print-frame.js";
 const TICKET_LOCALE = "es-PE";
 const TICKET_TIME_ZONE = "America/Lima";
 const DEFAULT_TICKET_TITLE = "DISTRIBUIDORA DIEGO ALBERTO";
@@ -488,6 +490,7 @@ function buildRetailWeightControlTicketHtml(ticket, safePrintDate, records, isRe
 </head>
 <body class="retail-ticket">
   <header class="center">
+    ${ticketLogoHtml()}
     <h1 class="business-name">${escapeTicketHtml(ticketTitle)}</h1>
     <p class="business-product">GALLINA</p>
     <p class="business-mark">GD</p>
@@ -870,6 +873,7 @@ export function buildWeightControlTicketHtml(ticket, emittedAt = null) {
 </head>
 <body class="${isRetail ? "retail-ticket" : "wholesale-ticket"}">
   <header class="center">
+    ${ticketLogoHtml()}
     <h1 class="business-name">${escapeTicketHtml(ticketTitle)}</h1>
   </header>
 
@@ -943,43 +947,6 @@ export function buildWeightControlTicketHtml(ticket, emittedAt = null) {
 }
 
 export function printWeightControlTicket(ticket, options = {}) {
-  const printFrame = document.createElement("iframe");
-  let cleanupTimer = null;
-
-  printFrame.className = "ticket-print-frame";
-  printFrame.title = options.frameTitle || `Impresión de ${ticket?.code || "ticket"}`;
-  printFrame.setAttribute("aria-hidden", "true");
-  printFrame.addEventListener("load", () => {
-    const printWindow = printFrame.contentWindow;
-
-    if (!printWindow) {
-      printFrame.remove();
-      options.onError?.();
-      return;
-    }
-
-    const cleanup = () => {
-      if (cleanupTimer) {
-        window.clearTimeout(cleanupTimer);
-      }
-      printFrame.remove();
-    };
-
-    printWindow.addEventListener("afterprint", cleanup, { once: true });
-    cleanupTimer = window.setTimeout(cleanup, 60000);
-
-    window.setTimeout(() => {
-      try {
-        printWindow.focus();
-        printWindow.print();
-        options.onSuccess?.();
-      } catch {
-        cleanup();
-        options.onError?.();
-      }
-    }, 150);
-  }, { once: true });
-
-  printFrame.srcdoc = buildWeightControlTicketHtml(ticket);
-  document.body.appendChild(printFrame);
+  const ticketHtml = buildWeightControlTicketHtml(ticket);
+  return printTicketHtml(ticketHtml, options.frameTitle || `Impresión de ${ticket?.code || "ticket"}`, options);
 }
