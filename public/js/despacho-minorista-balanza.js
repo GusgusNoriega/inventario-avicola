@@ -1853,7 +1853,7 @@ export class RetailScaleController {
       }
 
       const port = this._findRememberedSerialPort(ports);
-      if (port && this._pairedStorageKeys.length && this._ambiguousPairedPort(ports)) {
+      if (port && this._pairedStorageKeys.length && this._ambiguousPairedPort(ports, port)) {
         this._autoReconnectEnabled = false;
         this._setStatus("offline", "Hay puertos similares. Selecciona manualmente el puerto de esta balanza.", {
           connectionMode: null,
@@ -1914,16 +1914,31 @@ export class RetailScaleController {
     return this._connectBle({ device, restoring: true });
   }
 
-  _ambiguousPairedPort(ports) {
-    // El orden de los adaptadores idénticos puede cambiar tras desconectarlos.
-    // Consultar también el otro puesto por si solo queda uno conectado.
+  _ambiguousPairedPort(ports, selectedPort) {
     const saved = this._state.serialPortInfo;
     const matches = ports.filter((port) => serialPortIdentifiersMatch(getSerialPortInfo(port), saved));
-    if (matches.length > 1) return true;
+    const hasStableIndexes = (info) => Number.isInteger(info?.matchIndex)
+      && info.matchIndex >= 0
+      && Number.isInteger(info?.portIndex)
+      && info.portIndex >= 0;
+    const ownIndexesConfirmSelection = hasStableIndexes(saved)
+      && matches[saved.matchIndex] === selectedPort
+      && ports[saved.portIndex] === selectedPort;
+
+    if (matches.length > 1 && !ownIndexesConfirmSelection) return true;
     return this._pairedStorageKeys.some(key => {
       const peer = this._loadPersistedState(key);
-      return peer.autoConnectMode === "serial"
-        && (matches.length === 0 || serialPortIdentifiersMatch(peer.serialPortInfo, saved));
+      if (peer.autoConnectMode !== "serial") return false;
+      if (matches.length === 0) return true;
+      if (!serialPortIdentifiersMatch(peer.serialPortInfo, saved)) return false;
+
+      const peerInfo = peer.serialPortInfo;
+      const peerMatches = ports.filter((port) => serialPortIdentifiersMatch(getSerialPortInfo(port), peerInfo));
+      if (!hasStableIndexes(peerInfo)) return true;
+
+      const peerMatch = peerMatches[peerInfo.matchIndex] || null;
+      const peerPort = ports[peerInfo.portIndex] || null;
+      return !peerMatch || peerMatch !== peerPort || peerMatch === selectedPort;
     });
   }
 

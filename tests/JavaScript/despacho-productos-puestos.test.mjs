@@ -81,7 +81,8 @@ test("dos puertos simultáneos mantienen lecturas, listas, evidencia y reconexi�
 });
 
 test("Despacho 2 restaura sus dos balanzas tras salir y volver a entrar", async (t) => {
-  const ports = [port(31), port(32)];
+  // Algunos adaptadores HC-05 anuncian los mismos IDs en Web Serial.
+  const ports = [port(31), port(31)];
   const saved = new Map();
   const storage = {
     getItem: key => saved.get(key) ?? null,
@@ -171,14 +172,16 @@ test("el puesto 2 conserva A y B en la misma lista y caducar una señal no inval
   assert.equal(scales[1].getState().isCaptureReady, true);
 });
 
-test("dos adaptadores indistinguibles requieren elegir el puerto aunque se desconecte uno", async (t) => {
+test("dos adaptadores iguales se restauran por índices y piden selección si uno desaparece", async (t) => {
   const ports = [port(1), port(1)];
   const [a, b] = pair(ports);
   t.after(() => Promise.all([a.destroy(), b.destroy()]));
   await a.connectSerial({ port: ports[0] });
   await b.connectSerial({ port: ports[1] });
   await a.disconnect();
-  assert.equal(await a.restoreAuthorizedConnection(), false);
+  assert.equal(await a.restoreAuthorizedConnection(), true);
+  assert.equal(a.getState().isConnected, true);
+  await a.disconnect();
   ports.shift();
   assert.equal(await a.restoreAuthorizedConnection(), false);
   assert.match(a.getState().statusMessage, /manualmente/);

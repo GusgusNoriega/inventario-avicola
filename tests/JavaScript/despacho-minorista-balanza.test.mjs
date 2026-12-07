@@ -11,6 +11,7 @@ import {
   RETAIL_SCALE_LEGACY_MIGRATION_MARKER_KEY,
   RETAIL_SCALE_STORAGE_KEY
 } from "../../public/js/despacho-minorista-balanza.js";
+import { productDispatchStation } from "../../public/js/despacho-productos-despacho-utils.js";
 
 const retailViewSource = readFileSync(
   new URL("../../public/js/despacho-minorista.js", import.meta.url),
@@ -703,6 +704,43 @@ test("BLE recordada se restaura por id sin abrir selector y las llamadas simultÃ
   assert.equal(getDevicesCalls, 1);
   assert.equal(metrics.connectCalls, 1);
   await controller.destroy();
+});
+
+test("Despacho 2 restaura sus dos balanzas BLE tras salir y volver a entrar", async (t) => {
+  const storage = memoryStorage();
+  const scope = productDispatchStation(2);
+  const keys = scope.scaleCodes.map((_, index) => scope.scaleKey(15, index));
+  const devices = [
+    createMockBleDevice({ id: "despacho-2-ble-1", name: "Balanza 1" }),
+    createMockBleDevice({ id: "despacho-2-ble-2", name: "Balanza 2" })
+  ];
+  const navigator = { bluetooth: { getDevices: async () => devices.map(item => item.device) } };
+  const controllers = [];
+  const createControllers = () => scope.scaleCodes.map((_, index) => {
+    const controller = new RetailScaleController({ navigator, storage, secureContext: true });
+    controller.setStorageKey(keys[index], {
+      pairedStorageKeys: keys.filter(key => key !== keys[index]),
+      reload: true,
+      persistCurrent: false
+    });
+    controllers.push(controller);
+    return controller;
+  });
+  t.after(() => Promise.all(controllers.map(controller => controller.destroy())));
+
+  const beforeNavigation = createControllers();
+  assert.deepEqual(await Promise.all(beforeNavigation.map((controller, index) => {
+    return controller.connectBle({ device: devices[index].device });
+  })), [true, true]);
+  await Promise.all(beforeNavigation.map(controller => controller.destroy()));
+
+  const afterNavigation = createControllers();
+  assert.deepEqual(
+    await Promise.all(afterNavigation.map(controller => controller.restoreAuthorizedConnection())),
+    [true, true]
+  );
+  assert.deepEqual(afterNavigation.map(controller => controller.getState().isConnected), [true, true]);
+  assert.deepEqual(devices.map(item => item.metrics.connectCalls), [2, 2]);
 });
 
 test("sin getDevices la restauraciÃ³n BLE no abre selector ni deja reintento infinito", async () => {
