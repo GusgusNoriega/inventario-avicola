@@ -50,6 +50,8 @@ test("Despacho 2 publica la balanza elegida y la pantalla cliente 2 muestra su n
   assert.match(dispatchView, /@if \(\$secondStation\)[\s\S]*?@foreach \(\[1, 2\] as \$index => \$scaleNumber\)/);
   assert.match(dispatchView, /Balanza \{\{ \$scaleNumber \}\}/);
   assert.match(dispatchSource, /selectedScaleNumber: state\.activeScaleIndex \+ 1/);
+  assert.match(dispatchSource, /async function loadCatalog\(\)[\s\S]*?configureProductScaleForCurrentBranch\(\)[\s\S]*?void restoreScale\(\)/);
+  assert.match(dispatchSource, /window\.addEventListener\("focus",\s*\(\)\s*=>\s*\{\s*if\s*\(stationNumber !== 2 \|\| state\.loading \|\| !ownsDispatchStation\(\)\) return;\s*void restoreScale\(\);/);
   assert.match(productDisplayContract, /selectedScaleNumber/);
   assert.match(customerDisplay2View, /id="productCustomerDisplayLiveHeading">Balanza/);
   assert.match(customerDisplay2Source, /Number\(payload\.selectedScaleNumber\)/);

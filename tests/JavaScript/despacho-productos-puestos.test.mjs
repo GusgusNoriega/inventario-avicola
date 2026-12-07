@@ -80,6 +80,61 @@ test("dos puertos simultáneos mantienen lecturas, listas, evidencia y reconexi�
   assert.deepEqual(ports.map(device => device.baudRate), [9600, 19200]);
 });
 
+test("Despacho 2 restaura sus dos balanzas tras salir y volver a entrar", async (t) => {
+  const ports = [port(31), port(32)];
+  const saved = new Map();
+  const storage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value)
+  };
+  const navigator = { serial: { getPorts: async () => ports } };
+  const scope = productDispatchStation(2);
+  const keys = scope.scaleCodes.map((_, index) => scope.scaleKey(15, index));
+  const controllers = [];
+  const createControllers = () => scope.scaleCodes.map((_, index) => {
+    const scale = new RetailScaleController({
+      storage,
+      navigator,
+      secureContext: true,
+      storageKey: scope.scaleKey("pending", index)
+    });
+    scale.setStorageKey(keys[index], {
+      pairedStorageKeys: keys.filter(key => key !== keys[index]),
+      reload: true,
+      persistCurrent: false
+    });
+    controllers.push(scale);
+    return scale;
+  });
+  t.after(() => Promise.all(controllers.map(scale => scale.destroy())));
+
+  const beforeNavigation = createControllers();
+  assert.deepEqual(await Promise.all(beforeNavigation.map((scale, index) => scale.connectSerial({
+    port: ports[index],
+    serialOptions: { baudRate: 9600 + index * 9600 }
+  }))), [true, true]);
+  await Promise.all(beforeNavigation.map(scale => scale.destroy()));
+  for (const key of keys) {
+    assert.equal(JSON.parse(saved.get(key))?.autoConnectMode, "serial");
+  }
+
+  const afterNavigation = createControllers();
+  assert.deepEqual(
+    afterNavigation.map(scale => scale.getState().autoConnectMode),
+    ["serial", "serial"]
+  );
+  assert.deepEqual(
+    await Promise.all(afterNavigation.map(scale => scale.restoreAuthorizedConnection())),
+    [true, true]
+  );
+  assert.deepEqual(afterNavigation.map(scale => scale.getState().isConnected), [true, true]);
+
+  ports[0].send("002.625");
+  ports[1].send("003.875");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(afterNavigation.map(scale => scale.getState().currentWeightKg), [2.625, 3.875]);
+});
+
 test("el puesto 2 conserva A y B en la misma lista y caducar una señal no invalida la otra", async t => {
   const scope = productDispatchStation(2);
   const ports = [port(11), port(22)];

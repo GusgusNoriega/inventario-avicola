@@ -2739,6 +2739,10 @@ window.addEventListener("pagehide", (event) => {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !state.loading && ownsDispatchStation()) void restoreScale();
 });
+window.addEventListener("focus", () => {
+  if (stationNumber !== 2 || state.loading || !ownsDispatchStation()) return;
+  void restoreScale();
+});
 
 function updateClock() {
   elements.clock.textContent = new Intl.DateTimeFormat("es-CO", {
