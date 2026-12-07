@@ -26,7 +26,7 @@ class AdjustDirectoryPricesRequest extends FormRequest
         ];
 
         if ($this->route('directory_role') === TerceroRole::CLIENT) {
-            $priceCodes = [...$priceCodes, ...TipoPollo::wholesaleTwoClientPriceCodes()];
+            $priceCodes = [...$priceCodes, TipoPollo::TURKEY, ...TipoPollo::wholesaleTwoClientPriceCodes()];
         }
 
         return [

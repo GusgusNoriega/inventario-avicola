@@ -42,6 +42,7 @@ class RetailConfigurationService
             ['code' => AjustePesoMinorista::MALE_OPEN, 'name' => 'Macho abierto', 'sex' => 'MACHO', 'presentation' => 'ABIERTO', 'is_default' => false],
             ['code' => AjustePesoMinorista::FEMALE_CLOSED, 'name' => 'Hembra cerrada', 'sex' => 'HEMBRA', 'presentation' => 'CERRADA', 'is_default' => false],
             ['code' => AjustePesoMinorista::FEMALE_OPEN, 'name' => 'Hembra abierta', 'sex' => 'HEMBRA', 'presentation' => 'ABIERTA', 'is_default' => false],
+            ['code' => AjustePesoMinorista::TURKEY, 'name' => 'Pavo', 'sex' => 'PAVO', 'presentation' => 'ENTERO', 'is_default' => false],
         ];
     }
 

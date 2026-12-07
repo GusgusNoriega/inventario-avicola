@@ -27,7 +27,7 @@ class StoreTerceroRequest extends FormRequest
         $pricesAreRequired = $this->route('directory_role') === TerceroRole::PROVIDER;
         $priceCodes = $pricesAreRequired
             ? $standardPriceCodes
-            : [...$standardPriceCodes, ...TipoPollo::wholesaleTwoClientPriceCodes()];
+            : [...$standardPriceCodes, TipoPollo::TURKEY, ...TipoPollo::wholesaleTwoClientPriceCodes()];
 
         return [
             'nombre_razon_social' => ['required', 'string', 'max:180'],
@@ -44,6 +44,7 @@ class StoreTerceroRequest extends FormRequest
             'precios.'.TipoPollo::CHICKEN_LIVE => $this->priceRules($pricesAreRequired),
             'precios.'.TipoPollo::CHICKEN_DRESSED => $this->priceRules($pricesAreRequired),
             'precios.'.TipoPollo::CHICKEN_PROCESSED => $this->priceRules($pricesAreRequired),
+            'precios.'.TipoPollo::TURKEY => $this->clientTurkeyPriceRules(),
             'precios.'.TipoPollo::HEN_RED => $this->clientHenPriceRules(),
             'precios.'.TipoPollo::HEN_DOUBLE => $this->clientHenPriceRules(),
         ];
@@ -93,6 +94,19 @@ class StoreTerceroRequest extends FormRequest
      * @return array<int, mixed>
      */
     private function clientHenPriceRules(): array
+    {
+        return [
+            Rule::prohibitedIf($this->route('directory_role') !== TerceroRole::CLIENT),
+            'sometimes',
+            'nullable',
+            'numeric',
+            'gt:0',
+            'max:99999999.9999',
+        ];
+    }
+
+    /** @return array<int, mixed> */
+    private function clientTurkeyPriceRules(): array
     {
         return [
             Rule::prohibitedIf($this->route('directory_role') !== TerceroRole::CLIENT),

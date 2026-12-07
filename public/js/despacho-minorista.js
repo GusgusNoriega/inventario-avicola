@@ -53,6 +53,7 @@ const OPERATION_RETURN = "DEVOLUCION";
 const PUBLIC_SALE_LABEL = "Venta público";
 const SEX_MALE = "MACHO";
 const RETAIL_DRESSED_CHICKEN_CODE = "POLLO_PELADO";
+const RETAIL_TURKEY_CODE = "PAVO";
 const MAX_RETAIL_BIRD_QUANTITY = 40;
 const STATION_2_LIST_ADJUSTMENT_CODES = [
   "MACHO_CERRADO",
@@ -61,8 +62,10 @@ const STATION_2_LIST_ADJUSTMENT_CODES = [
   "HEMBRA_ABIERTA"
 ];
 const STATION_2_PROCESSED_LIST_INDEX = 0;
-const STATION_2_LIST_LAYOUT_VERSION = "processed-first-v1";
-const LIST_COUNT = RETAIL_STATION === "1" ? 8 : 5;
+const STATION_2_TURKEY_LIST_INDEX = 5;
+const STATION_2_PREVIOUS_LIST_LAYOUT_VERSION = "processed-first-v1";
+const STATION_2_LIST_LAYOUT_VERSION = "processed-first-turkey-last-v1";
+const LIST_COUNT = RETAIL_STATION === "1" ? 8 : 6;
 const MONEY_DECIMALS = 2;
 const MONEY_FACTOR = 10 ** MONEY_DECIMALS;
 const TICKET_PRICE_OVERRIDE_VERSION = RETAIL_STATION === "2" ? 2 : 1;
@@ -77,9 +80,15 @@ const LIST_CLASSES = [
   "is-list-7",
   "is-list-8"
 ];
-const RETAIL_CHICKEN_TYPE_CODES = new Set([
+const RETAIL_PRODUCT_TYPE_CODES = new Set([
   RETAIL_DRESSED_CHICKEN_CODE,
-  RETAIL_PROCESSED_CHICKEN_CODE
+  RETAIL_PROCESSED_CHICKEN_CODE,
+  RETAIL_TURKEY_CODE
+]);
+const RETAIL_JOURNEY_PRICE_TYPE_CODES = new Set([
+  RETAIL_DRESSED_CHICKEN_CODE,
+  RETAIL_PROCESSED_CHICKEN_CODE,
+  RETAIL_TURKEY_CODE
 ]);
 const TYPOGRAPHY_STORAGE_KEY = RETAIL_STATION === "1"
   ? "sistema-pollos-retail-typography-v1"
@@ -412,9 +421,11 @@ function restoreLists(branchId) {
       if (
         RETAIL_STATION === "2"
         && storedPayload?.layoutVersion !== STATION_2_LIST_LAYOUT_VERSION
+        && storedPayload?.layoutVersion !== STATION_2_PREVIOUS_LIST_LAYOUT_VERSION
       ) {
-        const processedList = restoredLists.length >= LIST_COUNT
-          ? restoredLists[LIST_COUNT - 1]
+        const legacyListCount = LIST_COUNT - 1;
+        const processedList = restoredLists.length >= legacyListCount
+          ? restoredLists[legacyListCount - 1]
           : emptyList();
         restoredLists = [
           processedList,
@@ -502,6 +513,8 @@ function recalculateDraftItems() {
           adjustmentCode: adjustment.code,
           adjustmentName: isProcessedChickenType(item.chickenTypeCode)
             ? "Sin merma"
+            : isTurkeyType(item.chickenTypeCode)
+              ? "Pavo · merma propia"
             : adjustment.name,
           chickenSex: adjustment.sex,
           presentation: adjustment.presentation,
@@ -742,6 +755,10 @@ function isProcessedChickenType(code = state.chickenType) {
   return String(code || "").toUpperCase() === RETAIL_PROCESSED_CHICKEN_CODE;
 }
 
+function isTurkeyType(code = state.chickenType) {
+  return String(code || "").toUpperCase() === RETAIL_TURKEY_CODE;
+}
+
 function selectChickenType(code) {
   const chickenType = chickenTypeByCode(code);
   if (!chickenType) return false;
@@ -767,8 +784,16 @@ function isStation2ProcessedList(listIndex = state.activeList) {
     && Number(listIndex) === STATION_2_PROCESSED_LIST_INDEX;
 }
 
+function isStation2TurkeyList(listIndex = state.activeList) {
+  return RETAIL_STATION === "2"
+    && Number(listIndex) === STATION_2_TURKEY_LIST_INDEX;
+}
+
 function station2AdjustmentForList(listIndex) {
   if (RETAIL_STATION !== "2") return null;
+  if (isStation2TurkeyList(listIndex)) {
+    return state.catalog.adjustments.find((adjustment) => adjustment.code === RETAIL_TURKEY_CODE) || null;
+  }
   const code = STATION_2_LIST_ADJUSTMENT_CODES[Number(listIndex) - 1];
   return state.catalog.adjustments.find((adjustment) => adjustment.code === code) || null;
 }
@@ -777,6 +802,12 @@ function syncStation2ChickenTypeWithActiveList() {
   if (RETAIL_STATION !== "2") return;
   if (isStation2ProcessedList()) {
     if (!selectChickenType(RETAIL_PROCESSED_CHICKEN_CODE)) {
+      state.chickenType = null;
+    }
+    return;
+  }
+  if (isStation2TurkeyList()) {
+    if (!selectChickenType(RETAIL_TURKEY_CODE)) {
       state.chickenType = null;
     }
     return;
@@ -791,6 +822,14 @@ function syncStation2AdjustmentWithActiveList() {
       || state.catalog.adjustments[0];
     state.adjustmentCode = baseAdjustment?.code || "";
     state.sex = baseAdjustment?.sex || SEX_MALE;
+    return;
+  }
+  if (isStation2TurkeyList()) {
+    const turkeyAdjustment = state.catalog.adjustments.find(
+      (adjustment) => adjustment.code === RETAIL_TURKEY_CODE
+    );
+    state.adjustmentCode = turkeyAdjustment?.code || "";
+    state.sex = turkeyAdjustment?.sex || RETAIL_TURKEY_CODE;
     return;
   }
   const adjustment = station2AdjustmentForList(state.activeList);
@@ -843,7 +882,8 @@ function currentClientPrice(list, chickenTypeCode) {
   const legacyKeys = {
     POLLO_VIVO: "pollo_vivo",
     POLLO_PELADO: "pollo_pelado",
-    POLLO_BENEFICIADO: "pollo_beneficiado"
+    POLLO_BENEFICIADO: "pollo_beneficiado",
+    PAVO: "pavo"
   };
 
   return normalizePriceRecord(prices[legacyKeys[chickenTypeCode]]);
@@ -917,6 +957,8 @@ function buildCurrentRetailCustomerDisplayState() {
   const fixedPresentation = station2AdjustmentForList(state.activeList);
   const selectedPresentation = isProcessedChickenType()
     ? "Pollo beneficiado · sin merma"
+    : isTurkeyType()
+      ? "Pavo · merma propia"
     : (fixedPresentation?.name || selectedAdjustment()?.name || "");
   const pricingComplete = missingPriceTypes(list).length === 0;
   const calculationAvailable = availability.fixedAdjustmentAvailable
@@ -1141,6 +1183,7 @@ function liveReadingAvailability() {
     && Date.now() - readingAtMs > freshnessMs;
   const fixedAdjustmentAvailable = RETAIL_STATION !== "2"
     || isStation2ProcessedList()
+    || isStation2TurkeyList()
     || Boolean(station2AdjustmentForList(state.activeList));
   const ready = Number.isFinite(weight)
     && weight > 0
@@ -1368,7 +1411,9 @@ function renderAdjustments() {
         listIndex: listIndex + 1
       }))
       .filter(({ adjustment }) => Boolean(adjustment))
-    : state.catalog.adjustments.map((adjustment) => ({ adjustment, listIndex: null }));
+    : state.catalog.adjustments
+      .filter((adjustment) => adjustment.code !== RETAIL_TURKEY_CODE)
+      .map((adjustment) => ({ adjustment, listIndex: null }));
   const adjustmentButtons = available.map(({ adjustment, listIndex }) => {
     const selected = !processed && adjustment.code === state.adjustmentCode;
     const listAttribute = Number.isInteger(listIndex)
@@ -1390,9 +1435,20 @@ function renderAdjustments() {
     `
     : "";
 
+  const turkeyType = chickenTypeByCode(RETAIL_TURKEY_CODE);
+  const turkeySelected = isTurkeyType();
+  const turkeyButton = turkeyType
+    ? `
+      <button type="button" data-retail-turkey="${escapeHtml(turkeyType.code)}"${RETAIL_STATION === "2" ? ` data-retail-list-turkey="${STATION_2_TURKEY_LIST_INDEX}"` : ""} class="is-turkey ${turkeySelected ? "is-active" : ""}" aria-pressed="${turkeySelected}">
+        ${escapeHtml(turkeyType.name)}
+        <small>Merma propia</small>
+      </button>
+    `
+    : "";
+
   elements.adjustments.innerHTML = RETAIL_STATION === "2"
-    ? processedButton + adjustmentButtons
-    : adjustmentButtons + processedButton;
+    ? processedButton + adjustmentButtons + turkeyButton
+    : turkeyButton + adjustmentButtons + processedButton;
 }
 
 function renderLists() {
@@ -1402,15 +1458,21 @@ function renderLists() {
   elements.listsGrid.innerHTML = state.lists.map((list, listIndex) => {
     const fixedAdjustment = station2AdjustmentForList(listIndex);
     const processedColumn = isStation2ProcessedList(listIndex);
+    const turkeyColumn = isStation2TurkeyList(listIndex);
     const processedType = processedColumn
       ? chickenTypeByCode(RETAIL_PROCESSED_CHICKEN_CODE)
+      : null;
+    const turkeyType = turkeyColumn
+      ? chickenTypeByCode(RETAIL_TURKEY_CODE)
       : null;
     const totals = listTotals(list);
     const operationLabel = list.operationType === OPERATION_RETURN ? "Devolución" : "Venta";
     const customerLabel = customerLabelFor(list);
-    const headerTitle = processedType?.name || fixedAdjustment?.name || customerLabel;
+    const headerTitle = processedType?.name || turkeyType?.name || fixedAdjustment?.name || customerLabel;
     const headerSubtitle = processedColumn
       ? `${customerLabel} · sin merma · ${totals.weighings} pesada${totals.weighings === 1 ? "" : "s"}`
+      : turkeyColumn
+      ? `${customerLabel} · merma propia · ${totals.weighings} pesada${totals.weighings === 1 ? "" : "s"}`
       : fixedAdjustment
       ? `${customerLabel} · ${totals.weighings} pesada${totals.weighings === 1 ? "" : "s"}`
       : `${totals.weighings} pesada${totals.weighings === 1 ? "" : "s"} · ${trayQuantityLabel(totals.trays)}`;
@@ -1495,6 +1557,8 @@ function renderLists() {
   if (RETAIL_STATION === "2" && elements.listSelectionHint) {
     elements.listSelectionHint.textContent = isStation2ProcessedList()
       ? "Columna activa: Pollo beneficiado sin merma."
+      : isStation2TurkeyList()
+        ? "Columna activa: Pavo con merma independiente."
       : activeFixedAdjustment
         ? `Pollo pelado · columna activa: ${activeFixedAdjustment.name}.`
       : "Columna activa sin presentación disponible.";
@@ -1525,6 +1589,8 @@ function selectList(index) {
   const fixedAdjustment = station2AdjustmentForList(nextIndex);
   setMessage(isStation2ProcessedList(nextIndex)
     ? "Pollo beneficiado activo en su columna; no se aplicará merma."
+    : isStation2TurkeyList(nextIndex)
+      ? "Pavo activo en su columna; se aplicará su merma independiente."
     : fixedAdjustment
       ? `Pollo pelado · ${fixedAdjustment.name} activo; se aplicará la merma configurada.`
       : `Lista ${nextIndex + 1} activa.`);
@@ -1666,6 +1732,8 @@ function addWeighingToList(listIndex, capturedReading) {
     adjustmentCode: values.adjustment.code,
     adjustmentName: isProcessedChickenType(chickenType.code)
       ? "Sin merma"
+      : isTurkeyType(chickenType.code)
+        ? "Pavo · merma propia"
       : values.adjustment.name,
     chickenSex: values.adjustment.sex,
     presentation: values.adjustment.presentation,
@@ -2429,7 +2497,7 @@ function syncJourneyPriceSnapshot(globalPrices) {
   }
 
   let changed = false;
-  RETAIL_CHICKEN_TYPE_CODES.forEach((chickenTypeCode) => {
+  RETAIL_JOURNEY_PRICE_TYPE_CODES.forEach((chickenTypeCode) => {
     const currentValue = currentGeneralPrice(chickenTypeCode)?.value ?? null;
     const rawValue = Number(globalPrices[chickenTypeCode]);
     const nextValue = Number.isFinite(rawValue) && rawValue > 0
@@ -2617,6 +2685,11 @@ async function applyDirectJourneyPrice(
 }
 
 function openDirectPriceEditor() {
+  if (isTurkeyType() && RETAIL_STATION !== "2") {
+    openTicketPriceEditor();
+    return;
+  }
+
   if (!JOURNEY_PRICE_MANAGEMENT_ENABLED) {
     setMessage("La edición de precios de la jornada está desactivada en el servidor.", true);
     return;
@@ -2824,8 +2897,8 @@ function showMissingPricesError(list, missingTypes = missingPriceTypes(list)) {
     return {
       label: type?.name || code,
       value: client
-        ? `El cliente ${client.name} no tiene un precio base vigente para este tipo de pollo.`
-        : "No existe un precio general base vigente para este tipo de pollo."
+        ? `El cliente ${client.name} no tiene un precio base vigente para este producto.`
+        : "No existe un precio general base vigente para este producto."
     };
   });
   const message = client
@@ -3210,17 +3283,21 @@ function renderScaleStatus(payload = state.scaleState) {
 }
 
 function renderSettingsAdjustments() {
-  elements.defaultAdjustment.innerHTML = state.catalog.adjustments.map((adjustment) => `
+  const chickenAdjustments = state.catalog.adjustments
+    .filter((adjustment) => adjustment.code !== RETAIL_TURKEY_CODE);
+  elements.defaultAdjustment.innerHTML = chickenAdjustments.map((adjustment) => `
     <option value="${escapeHtml(adjustment.code)}" ${adjustment.is_default ? "selected" : ""}>${escapeHtml(adjustment.name)}</option>
   `).join("");
 
   elements.settingsAdjustments.innerHTML = state.catalog.adjustments.map((adjustment) => `
     <article class="rd-adjustment-setting">
       <strong>${escapeHtml(adjustment.name)}</strong>
-      <small>${escapeHtml(adjustment.sex)} · ${escapeHtml(adjustment.presentation)}</small>
+      <small>${adjustment.code === RETAIL_TURKEY_CODE
+        ? "Merma independiente"
+        : `${escapeHtml(adjustment.sex)} · ${escapeHtml(adjustment.presentation)}`}</small>
       <label>
-        <span>Gramos/pollo</span>
-        <input type="number" min="0" max="100000" step="1" value="${Number(adjustment.additional_grams || 0)}" data-retail-setting-adjustment="${escapeHtml(adjustment.code)}" inputmode="none" readonly data-retail-keyboard="integer" data-retail-keyboard-label="Gramos adicionales para ${escapeHtml(adjustment.name)}">
+        <span>${adjustment.code === RETAIL_TURKEY_CODE ? "Gramos/pavo" : "Gramos/pollo"}</span>
+        <input type="number" min="0" max="100000" step="1" value="${Number(adjustment.additional_grams || 0)}" data-retail-setting-adjustment="${escapeHtml(adjustment.code)}" inputmode="none" readonly data-retail-keyboard="integer" data-retail-keyboard-label="${adjustment.code === RETAIL_TURKEY_CODE ? "Merma en gramos por pavo" : `Gramos adicionales para ${escapeHtml(adjustment.name)}`}" >
       </label>
     </article>
   `).join("");
@@ -3266,7 +3343,7 @@ async function saveSettings(event) {
   });
 
   if (invalid) {
-    setSettingsMessage("Los ajustes deben expresarse en gramos enteros mayores o iguales que cero.", true);
+    setSettingsMessage("Las mermas y los ajustes deben expresarse en gramos enteros mayores o iguales que cero.", true);
     return;
   }
 
@@ -3379,7 +3456,7 @@ function normalizeCatalog(data) {
       ? { ...data.general_prices }
       : {},
     chicken_types: (Array.isArray(data.chicken_types) ? data.chicken_types : [])
-      .filter((type) => RETAIL_CHICKEN_TYPE_CODES.has(String(type?.code || "").toUpperCase())),
+      .filter((type) => RETAIL_PRODUCT_TYPE_CODES.has(String(type?.code || "").toUpperCase())),
     tray_types: Array.isArray(data.tray_types) ? data.tray_types : [],
     delivery_trucks: Array.isArray(data.delivery_trucks) ? data.delivery_trucks : [],
     delivery_drivers: Array.isArray(data.delivery_drivers) ? data.delivery_drivers : [],
@@ -3648,10 +3725,36 @@ document.addEventListener("click", (event) => {
       return;
     }
     selectChickenType(processedButton.dataset.retailProcessed);
+    const defaultAdjustment = state.catalog.adjustments.find((adjustment) => adjustment.is_default)
+      || state.catalog.adjustments.find((adjustment) => adjustment.code !== RETAIL_TURKEY_CODE);
+    state.adjustmentCode = defaultAdjustment?.code || "";
+    state.sex = defaultAdjustment?.sex || SEX_MALE;
     renderAdjustments();
     renderWeightPreview();
     renderLists();
     setMessage("Pollo beneficiado activo: no se aplicará merma.");
+    return;
+  }
+
+  const turkeyButton = event.target.closest("[data-retail-turkey]");
+  if (turkeyButton) {
+    const station2ListIndex = Number(turkeyButton.dataset.retailListTurkey);
+    if (
+      RETAIL_STATION === "2"
+      && Number.isInteger(station2ListIndex)
+      && station2ListIndex >= 0
+    ) {
+      selectList(station2ListIndex);
+      return;
+    }
+
+    selectChickenType(turkeyButton.dataset.retailTurkey);
+    state.adjustmentCode = RETAIL_TURKEY_CODE;
+    state.sex = RETAIL_TURKEY_CODE;
+    renderAdjustments();
+    renderWeightPreview();
+    renderLists();
+    setMessage("Pavo activo; se aplicará su merma independiente configurada.");
     return;
   }
 

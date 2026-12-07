@@ -17,7 +17,8 @@ const elements = {
   prices: {
     POLLO_VIVO: document.getElementById("journeyPriceLive"),
     POLLO_PELADO: document.getElementById("journeyPriceDressed"),
-    POLLO_BENEFICIADO: document.getElementById("journeyPriceProcessed")
+    POLLO_BENEFICIADO: document.getElementById("journeyPriceProcessed"),
+    PAVO: document.getElementById("journeyPriceTurkey")
   }
 };
 let currentPrices = {};
@@ -95,12 +96,17 @@ function renderPrices(data) {
 }
 
 function buildPayload() {
-  const globalPrices = Object.fromEntries(Object.entries(elements.prices).map(([code, input]) => {
-    const value = Number(input.value);
-    if (!Number.isFinite(value) || value <= 0) {
-      throw new Error("Ingresa los tres precios con valores mayores que cero.");
+  const globalPrices = Object.fromEntries(Object.entries(elements.prices).flatMap(([code, input]) => {
+    const raw = String(input.value || "").trim();
+    if (code === "PAVO" && raw === "") {
+      return currentPrices[code] === null ? [] : [[code, currentPrices[code]]];
     }
-    return [code, value];
+
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new Error("Ingresa los tres precios de pollo y valida el precio de pavo si lo vas a configurar.");
+    }
+    return [[code, value]];
   }));
 
   return {

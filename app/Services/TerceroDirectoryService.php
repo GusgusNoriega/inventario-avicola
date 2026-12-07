@@ -414,7 +414,7 @@ class TerceroDirectoryService
             TipoPollo::CHICKEN_DRESSED,
             TipoPollo::CHICKEN_PROCESSED,
             ...($role === TerceroRole::CLIENT
-                ? TipoPollo::wholesaleTwoClientPriceCodes()
+                ? [TipoPollo::TURKEY, ...TipoPollo::wholesaleTwoClientPriceCodes()]
                 : []),
         ];
         $containsUnsupportedProduct = collect($codes)
@@ -424,7 +424,7 @@ class TerceroDirectoryService
         if ($containsUnsupportedProduct) {
             throw ValidationException::withMessages([
                 $field => $role === TerceroRole::CLIENT
-                    ? 'Solo se admiten precios de pollo y de Gallina roja o Gallina doble para clientes. Otros conserva su precio manual por ticket en Despacho mayorista 2.'
+                    ? 'Solo se admiten precios de pollo, pavo, Gallina roja o Gallina doble para clientes. Otros conserva su precio manual por ticket en Despacho mayorista 2.'
                     : 'Los proveedores solo admiten los precios de pollo configurados para compras.',
             ]);
         }

@@ -24,6 +24,14 @@ const PRICE_FIELDS = [
   { key: "pollo_pelado", apiKey: "POLLO_PELADO", inputId: "pricePelado", label: "Pelado" },
   { key: "pollo_beneficiado", apiKey: "POLLO_BENEFICIADO", inputId: "priceBeneficiado", label: "Beneficiado" },
   {
+    key: "pavo",
+    apiKey: "PAVO",
+    inputId: "pricePavo",
+    label: "Pavo",
+    clientOnly: true,
+    clientPlaceholder: "Vacío: usa el precio del ticket"
+  },
+  {
     key: "gallina_roja",
     apiKey: "GALLINA_ROJA",
     inputId: "priceGallinaRoja",

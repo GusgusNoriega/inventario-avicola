@@ -28,12 +28,23 @@ class AjustePesoMinorista extends Model
 
     public const FEMALE_OPEN = 'HEMBRA_ABIERTA';
 
+    public const TURKEY = 'PAVO';
+
     public const STATUS_ACTIVE = 'ACTIVO';
 
     protected $table = 'ajustes_peso_minorista';
 
     /** @return list<string> */
     public static function codes(): array
+    {
+        return [
+            ...self::chickenPresentationCodes(),
+            self::TURKEY,
+        ];
+    }
+
+    /** @return list<string> */
+    public static function chickenPresentationCodes(): array
     {
         return [
             self::MALE_CLOSED,

@@ -164,8 +164,8 @@ class RetailDispatchService
             $typeCodes = $weighings->pluck('chicken_type_code')->unique()->values();
             $types = TipoPollo::query()
                 ->whereIn('codigo', $typeCodes)
+                ->whereIn('codigo', TipoPollo::retailDispatchCodes())
                 ->where('estado', TipoPollo::STATUS_ACTIVE)
-                ->where('permite_despacho', true)
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('codigo');
@@ -201,7 +201,7 @@ class RetailDispatchService
 
             if ($types->count() !== $typeCodes->count()) {
                 throw ValidationException::withMessages([
-                    'weighings' => 'Uno o mas tipos de pollo no estan disponibles para despacho.',
+                    'weighings' => 'Uno o mas productos no estan disponibles para despacho minorista.',
                 ]);
             }
             if ($trays->count() !== $trayCodes->count()) {
@@ -221,6 +221,14 @@ class RetailDispatchService
                 if (! $adjustments->has($code)) {
                     throw ValidationException::withMessages([
                         "weighings.{$index}.adjustment_code" => 'El ajuste de peso seleccionado no esta disponible.',
+                    ]);
+                }
+
+                $type = $types->get($weighing['chicken_type_code']);
+                $usesTurkeyAdjustment = $adjustments->get($code)?->codigo === AjustePesoMinorista::TURKEY;
+                if (($type?->codigo === TipoPollo::TURKEY) !== $usesTurkeyAdjustment) {
+                    throw ValidationException::withMessages([
+                        "weighings.{$index}.adjustment_code" => 'El pavo debe usar su merma independiente y esta merma solo puede aplicarse al pavo.',
                     ]);
                 }
             }

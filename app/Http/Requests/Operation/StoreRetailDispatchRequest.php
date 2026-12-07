@@ -73,18 +73,12 @@ class StoreRetailDispatchRequest extends FormRequest
             ],
             'price_overrides' => [
                 'sometimes',
-                'array:'.implode(',', [
-                    TipoPollo::CHICKEN_DRESSED,
-                    TipoPollo::CHICKEN_PROCESSED,
-                ]),
+                'array:'.implode(',', TipoPollo::retailDispatchCodes()),
             ],
             'price_overrides.*' => ['numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
             'expected_prices' => [
                 Rule::requiredIf(fn (): bool => $this->retailStation() === 2),
-                'array:'.implode(',', [
-                    TipoPollo::CHICKEN_DRESSED,
-                    TipoPollo::CHICKEN_PROCESSED,
-                ]),
+                'array:'.implode(',', TipoPollo::retailDispatchCodes()),
                 'min:1',
             ],
             'expected_prices.*' => ['numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
@@ -99,10 +93,7 @@ class StoreRetailDispatchRequest extends FormRequest
             'weighings.*.local_id' => ['required', 'integer', 'min:1', 'distinct'],
             'weighings.*.chicken_type_code' => [
                 'required',
-                Rule::in([
-                    TipoPollo::CHICKEN_DRESSED,
-                    TipoPollo::CHICKEN_PROCESSED,
-                ]),
+                Rule::in(TipoPollo::retailDispatchCodes()),
             ],
             'weighings.*.adjustment_code' => ['nullable', Rule::in(AjustePesoMinorista::codes())],
             'weighings.*.tray_type_code' => ['required', 'string', 'max:40'],
@@ -295,8 +286,8 @@ class StoreRetailDispatchRequest extends FormRequest
             'weighings.*.local_id.integer' => 'El identificador de una pesada no es válido.',
             'weighings.*.local_id.min' => 'El identificador de una pesada no es válido.',
             'weighings.*.local_id.distinct' => 'Cada pesada debe tener un identificador diferente.',
-            'weighings.*.chicken_type_code.required' => 'Selecciona el tipo de pollo de cada pesada.',
-            'weighings.*.chicken_type_code.in' => 'Uno de los tipos de pollo seleccionados no está disponible para despacho minorista.',
+            'weighings.*.chicken_type_code.required' => 'Selecciona el producto de cada pesada.',
+            'weighings.*.chicken_type_code.in' => 'Uno de los productos seleccionados no está disponible para despacho minorista.',
             'weighings.*.adjustment_code.in' => 'Uno de los ajustes de peso seleccionados no está disponible.',
             'weighings.*.tray_type_code.required' => 'Selecciona el tipo de bandeja de cada pesada.',
             'weighings.*.tray_type_code.string' => 'Uno de los tipos de bandeja no es válido.',

@@ -41,12 +41,8 @@ class RetailDispatchController extends Controller
             ->orderBy('nombre_razon_social')
             ->get(['id', 'nombre_razon_social', 'numero_documento']);
         $chickenTypes = TipoPollo::query()
-            ->whereIn('codigo', [
-                TipoPollo::CHICKEN_DRESSED,
-                TipoPollo::CHICKEN_PROCESSED,
-            ])
+            ->whereIn('codigo', TipoPollo::retailDispatchCodes())
             ->where('estado', TipoPollo::STATUS_ACTIVE)
-            ->where('permite_despacho', true)
             ->orderBy('id')
             ->get(['id', 'codigo', 'nombre', 'precio_fuente_tipo_pollo_id']);
         $prices = $this->configuration->pricesForClients($companyId, $clients, $chickenTypes);

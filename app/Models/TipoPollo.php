@@ -18,11 +18,23 @@ class TipoPollo extends Model
 
     public const CHICKEN_PROCESSED = 'POLLO_BENEFICIADO';
 
+    public const TURKEY = 'PAVO';
+
     public const HEN_RED = 'GALLINA_ROJA';
 
     public const HEN_DOUBLE = 'GALLINA_DOBLE';
 
     public const OTHER = 'OTROS';
+
+    /** @return list<string> */
+    public static function retailDispatchCodes(): array
+    {
+        return [
+            self::CHICKEN_DRESSED,
+            self::CHICKEN_PROCESSED,
+            self::TURKEY,
+        ];
+    }
 
     public const STATUS_ACTIVE = 'ACTIVO';
 

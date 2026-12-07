@@ -180,10 +180,6 @@
       @if($retailStation !== 2)
         <section class="rd-selection-bar" aria-label="Producto y presentación de la pesada">
           <div class="rd-product-selection">
-            <p class="rd-product-selection-copy">
-              <strong>Pollo pelado por defecto</strong>
-              <span>Elige beneficiado únicamente cuando el despacho sea sin merma.</span>
-            </p>
             <div id="retailAdjustments" class="rd-adjustment-buttons" role="group" aria-label="Producto y presentación; solo se puede elegir una opción"></div>
           </div>
         </section>

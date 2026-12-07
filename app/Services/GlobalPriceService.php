@@ -54,7 +54,7 @@ class GlobalPriceService
 
         if ($priceCodes->isEmpty() || $priceCodes->diff($types->keys())->isNotEmpty()) {
             throw ValidationException::withMessages([
-                'global_prices' => 'Debes enviar entre uno y tres precios globales activos.',
+                'global_prices' => 'Debes enviar entre uno y cuatro precios globales activos.',
             ]);
         }
 
@@ -135,6 +135,7 @@ class GlobalPriceService
                 TipoPollo::CHICKEN_LIVE,
                 TipoPollo::CHICKEN_DRESSED,
                 TipoPollo::CHICKEN_PROCESSED,
+                TipoPollo::TURKEY,
             ])
             ->where('estado', TipoPollo::STATUS_ACTIVE)
             ->orderBy('id')

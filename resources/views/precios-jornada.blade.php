@@ -52,6 +52,10 @@
           Pollo beneficiado (kg)
           <input id="journeyPriceProcessed" type="number" min="0.01" max="99999999.99" step="0.01" inputmode="decimal" placeholder="0.00">
         </label>
+        <label class="field">
+          Pavo (kg)
+          <input id="journeyPriceTurkey" type="number" min="0.01" max="99999999.99" step="0.01" inputmode="decimal" placeholder="Opcional para venta minorista">
+        </label>
       </div>
       <div class="journey-price-actions">
         <p id="journeyPriceMessage" class="journey-message" role="status" aria-live="polite"></p>

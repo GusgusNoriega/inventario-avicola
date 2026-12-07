@@ -24,24 +24,28 @@ class UpdateJourneyPricesRequest extends FormRequest
                     TipoPollo::CHICKEN_LIVE,
                     TipoPollo::CHICKEN_DRESSED,
                     TipoPollo::CHICKEN_PROCESSED,
+                    TipoPollo::TURKEY,
                 ]),
                 'min:1',
             ],
             'global_prices.'.TipoPollo::CHICKEN_LIVE => ['sometimes', 'numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
             'global_prices.'.TipoPollo::CHICKEN_DRESSED => ['sometimes', 'numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
             'global_prices.'.TipoPollo::CHICKEN_PROCESSED => ['sometimes', 'numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
+            'global_prices.'.TipoPollo::TURKEY => ['sometimes', 'numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
             'expected_prices' => [
                 'required',
                 'array:'.implode(',', [
                     TipoPollo::CHICKEN_LIVE,
                     TipoPollo::CHICKEN_DRESSED,
                     TipoPollo::CHICKEN_PROCESSED,
+                    TipoPollo::TURKEY,
                 ]),
                 'min:1',
             ],
             'expected_prices.'.TipoPollo::CHICKEN_LIVE => ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
             'expected_prices.'.TipoPollo::CHICKEN_DRESSED => ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
             'expected_prices.'.TipoPollo::CHICKEN_PROCESSED => ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
+            'expected_prices.'.TipoPollo::TURKEY => ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
         ];
     }
 

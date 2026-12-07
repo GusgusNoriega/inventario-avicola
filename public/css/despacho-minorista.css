@@ -816,7 +816,7 @@ button.rd-value-card {
 .rd-product-selection {
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(210px, 0.38fr) minmax(0, 1.62fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
@@ -876,7 +876,7 @@ button.rd-value-card {
 }
 
 .rd-adjustment-buttons {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
 .rd-adjustment-buttons button.is-active {
@@ -894,6 +894,17 @@ button.rd-value-card {
   color: #171306;
   border-color: #ffe162;
   background: linear-gradient(180deg, #ffe774, #e9bd31);
+}
+
+.rd-adjustment-buttons button.is-turkey {
+  border-color: #39785c;
+  background: linear-gradient(180deg, #183629, #10241b);
+}
+
+.rd-adjustment-buttons button.is-turkey.is-active {
+  color: #f1fff5;
+  border-color: #62d092;
+  background: linear-gradient(180deg, #28774b, #195230);
 }
 
 .rd-add-buttons {
@@ -1031,7 +1042,7 @@ button.rd-value-card {
 
 [data-retail-station="2"] .rd-adjustment-buttons,
 [data-retail-station="2"] .rd-lists-grid {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
 [data-retail-station="2"] .rd-list-card {
