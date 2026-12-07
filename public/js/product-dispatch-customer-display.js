@@ -265,7 +265,7 @@ export function buildProductDispatchCustomerDisplayPayload({
   activeList = {},
   preview = {},
   currency = "PEN",
-  showPrices,
+  showCurrentProductPrice,
   currentProduct
 }) {
   const normalizedCurrentProduct = normalizeCurrentProduct(currentProduct);
@@ -286,7 +286,7 @@ export function buildProductDispatchCustomerDisplayPayload({
     activeList: normalizeActiveList(activeList),
     preview: normalizePreview(preview),
     currency: normalizeCurrency(currency),
-    ...(typeof showPrices === "boolean" ? { showPrices } : {}),
+    ...(typeof showCurrentProductPrice === "boolean" ? { showCurrentProductPrice } : {}),
     ...(normalizedCurrentProduct ? { currentProduct: normalizedCurrentProduct } : {}),
     updatedAt: normalizeString(
       updatedAt,

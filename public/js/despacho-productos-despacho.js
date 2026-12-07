@@ -43,7 +43,7 @@ import {
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_PRINT_TTL_MS,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_REQUEST_TYPE,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_RESET_TYPE
-} from "./product-dispatch-customer-display.js?v=2026120702";
+} from "./product-dispatch-customer-display.js?v=2026120703";
 import {
   buildTypographyPresetValues,
   defaultTypographyValues,
@@ -71,7 +71,7 @@ const APP_SCALE_LEVELS = [67, 75, 80, 90, 100, 110, 125, 150];
 const viewStorageKey = `sistema-pollos-product-dispatch-view-v1-user-${currentUserId}${stationScope.suffix}`;
 const typographyStorageKey = `sistema-pollos-product-dispatch-typography-v1-user-${currentUserId}${stationScope.suffix}`;
 const customerDisplayPricesStorageKey = `sistema-pollos-product-dispatch-customer-display-prices-v1-user-${currentUserId}${stationScope.suffix}`;
-let customerDisplayPricesVisible = readCustomerDisplayPricesPreference();
+let customerDisplayProductPriceVisible = readCustomerDisplayPricesPreference();
 const TYPOGRAPHY_GROUPS = [
   {
     id: "header",
@@ -415,23 +415,23 @@ function readCustomerDisplayPricesPreference() {
 function renderCustomerDisplayPriceToggle() {
   const button = elements.toggleCustomerDisplayPrices;
   if (!button) return;
-  const showPrices = customerDisplayPricesVisible;
-  button.setAttribute("aria-pressed", String(showPrices));
+  const showProductPrice = customerDisplayProductPriceVisible;
+  button.setAttribute("aria-pressed", String(showProductPrice));
   button.setAttribute(
     "aria-label",
-    `${showPrices ? "Ocultar" : "Mostrar"} precios en la pantalla del cliente`
+    `${showProductPrice ? "Ocultar" : "Mostrar"} el precio del producto actual en la pantalla del cliente`
   );
   const label = button.querySelector("[data-pdd-customer-display-price-label]");
-  if (label) label.textContent = showPrices ? "Ocultar precios" : "Mostrar precios";
+  if (label) label.textContent = showProductPrice ? "Ocultar precio" : "Mostrar precio";
 }
 
-function toggleCustomerDisplayPrices() {
+function toggleCustomerDisplayProductPrice() {
   if (stationNumber !== 2 || state.loading || !productCustomerDisplayBranchId) return;
-  customerDisplayPricesVisible = !customerDisplayPricesVisible;
+  customerDisplayProductPriceVisible = !customerDisplayProductPriceVisible;
   try {
     localStorage.setItem(
       customerDisplayPricesStorageKey,
-      customerDisplayPricesVisible ? "1" : "0"
+      customerDisplayProductPriceVisible ? "1" : "0"
     );
   } catch {
     // La emisión en vivo funciona aunque el navegador bloquee localStorage.
@@ -516,7 +516,7 @@ function effectiveCaptureReading(scaleState = state.scale?.getState?.() || state
 }
 
 function buildCurrentProductCustomerDisplayState() {
-  const showPrices = stationNumber !== 2 || customerDisplayPricesVisible;
+  const showCurrentProductPrice = stationNumber !== 2 || customerDisplayProductPriceVisible;
   const draft = activeDraft();
   const totals = calculateDraft(draft.items);
   const selection = currentSelection();
@@ -568,7 +568,7 @@ function buildCurrentProductCustomerDisplayState() {
     ? {
         name: selection.display_name,
         imageUrl: selection.image_url || selectedProduct()?.image_url || "",
-        price: showPrices && Number.isFinite(currentPrice) && currentPrice > 0
+        price: showCurrentProductPrice && Number.isFinite(currentPrice) && currentPrice > 0
           ? currentPrice
           : null,
         priceMode: priceModeLabel(selection.price_mode),
@@ -599,17 +599,17 @@ function buildCurrentProductCustomerDisplayState() {
           name: itemDisplayName(item),
           quantity: calculated.quantity,
           netWeightKg: calculated.net_weight_kg,
-          amount: showPrices ? calculated.amount : null
+          amount: calculated.amount
         };
       }),
       totals: {
         quantity: totals.quantity,
         netWeightKg: totals.net_weight_kg,
-        amount: showPrices ? totals.amount : null
+        amount: totals.amount
       }
     },
-    preview: showPrices ? preview : { ...preview, amount: null },
-    ...(stationNumber === 2 ? { showPrices } : {}),
+    preview,
+    ...(stationNumber === 2 ? { showCurrentProductPrice } : {}),
     ...(currentProduct ? { currentProduct } : {}),
     currency: state.catalog.currency
   });
@@ -2575,7 +2575,7 @@ elements.openScaleSettings.addEventListener("click", () => {
   openDialog(elements.scaleDialog);
 });
 elements.openCustomerDisplay?.addEventListener("click", openProductCustomerDisplay);
-elements.toggleCustomerDisplayPrices?.addEventListener("click", toggleCustomerDisplayPrices);
+elements.toggleCustomerDisplayPrices?.addEventListener("click", toggleCustomerDisplayProductPrice);
 renderCustomerDisplayPriceToggle();
 elements.openViewSettings.addEventListener("click", () => {
   if (!elements.typographyPanel.hidden) closeTypographyPanel();

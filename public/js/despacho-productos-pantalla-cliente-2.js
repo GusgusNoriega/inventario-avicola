@@ -5,7 +5,7 @@ import {
   productDispatchCustomerDisplayIsPrinting,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_REQUEST_TYPE,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_RESET_TYPE
-} from "./product-dispatch-customer-display.js?v=2026120702";
+} from "./product-dispatch-customer-display.js?v=2026120703";
 import { createProductCustomerDisplayWindowPlacement } from "./product-dispatch-customer-display-window.js";
 import { initializeProductCustomerDisplayTypography } from "./product-dispatch-customer-display-typography.js";
 import { formatWeightValue } from "./despacho-productos-despacho-utils.js";
@@ -33,7 +33,6 @@ const elements = {
   status: document.getElementById("productCustomerDisplayStatus"),
   liveNet: document.getElementById("productCustomerDisplayLiveNet"),
   liveAmount: document.getElementById("productCustomerDisplayLiveAmount"),
-  liveAmountPanel: document.getElementById("productCustomerDisplayLiveAmountPanel"),
   liveStatus: document.getElementById("productCustomerDisplayLiveStatus"),
   currentProductImage: document.getElementById("productCustomerDisplayCurrentProductImage"),
   currentProductInitial: document.getElementById("productCustomerDisplayCurrentProductInitial"),
@@ -45,11 +44,8 @@ const elements = {
   tare: document.getElementById("productCustomerDisplayTare"),
   listHeading: document.getElementById("productCustomerDisplayListHeading"),
   customer: document.getElementById("productCustomerDisplayCustomer"),
-  table: document.getElementById("productCustomerDisplayTable"),
   rows: document.getElementById("productCustomerDisplayRows"),
-  amountHeading: document.getElementById("productCustomerDisplayAmountHeading"),
   listAmount: document.getElementById("productCustomerDisplayListAmount"),
-  listTotal: document.getElementById("productCustomerDisplayListTotal"),
   announcement: document.getElementById("productCustomerDisplayAnnouncement"),
   fullscreen: document.getElementById("productCustomerDisplayFullscreen"),
   fullscreenLabel: document.getElementById("productCustomerDisplayFullscreenLabel"),
@@ -119,7 +115,7 @@ function safeImageSource(value) {
   }
 }
 
-function renderCurrentProduct(currentProduct, showPrices, currency) {
+function renderCurrentProduct(currentProduct, showCurrentProductPrice, currency) {
   const product = currentProduct && typeof currentProduct === "object"
     ? currentProduct
     : null;
@@ -163,7 +159,7 @@ function renderCurrentProduct(currentProduct, showPrices, currency) {
   }
 
   const price = normalizeNumber(product?.price);
-  elements.currentProductPrice.hidden = !product || !showPrices;
+  elements.currentProductPrice.hidden = !product || !showCurrentProductPrice;
   elements.currentProductPriceValue.textContent = price === null
     ? "No disponible"
     : formatAmount(price, currency);
@@ -190,11 +186,11 @@ function removeStoredState() {
   }
 }
 
-function renderEmptyRow(showPrices = true) {
+function renderEmptyRow() {
   const row = document.createElement("tr");
   const cell = document.createElement("td");
   row.className = "pdcd-empty-row";
-  cell.colSpan = showPrices ? 4 : 3;
+  cell.colSpan = 4;
   cell.textContent = "Lista vacía";
   row.append(cell);
   elements.rows.replaceChildren(row);
@@ -207,14 +203,10 @@ function clearDisplay(statusMessage = "Esperando despacho", removeStorage = fals
   elements.liveNet.textContent = "---";
   elements.liveAmount.textContent = "S/ 0.00";
   renderCurrentProduct(null, true, "PEN");
-  elements.liveAmountPanel.hidden = false;
-  elements.amountHeading.hidden = false;
-  elements.table.dataset.showPrices = "true";
   elements.liveStatus.textContent = "Sin cálculo";
   elements.listHeading.textContent = "Lista 1";
   elements.customer.textContent = "Venta al público";
   elements.listAmount.textContent = "S/ 0.00";
-  elements.listTotal.hidden = false;
   elements.announcement.textContent = "";
   renderEmptyRow();
   lastUpdateAt = 0;
@@ -261,10 +253,10 @@ function payloadIsOlder({
   );
 }
 
-function renderRows(rows, currency, showPrices = true) {
+function renderRows(rows, currency) {
   const safeRows = Array.isArray(rows) ? rows : [];
   if (safeRows.length === 0) {
-    renderEmptyRow(showPrices);
+    renderEmptyRow();
     return;
   }
 
@@ -278,8 +270,7 @@ function renderRows(rows, currency, showPrices = true) {
     product.textContent = String(item?.name || "Producto");
     quantity.textContent = String(Math.max(0, Math.trunc(Number(item?.quantity) || 0)));
     net.textContent = formatWeight(item?.netWeightKg);
-    amount.textContent = showPrices ? formatAmount(item?.amount, currency) : "";
-    amount.hidden = !showPrices;
+    amount.textContent = formatAmount(item?.amount, currency);
     row.append(product, quantity, net, amount);
     fragment.append(row);
   });
@@ -333,11 +324,13 @@ function renderPayload(payload) {
   const currency = String(payload.currency || "PEN");
   const previewNet = normalizeNumber(preview.netWeightKg);
   const previewAmount = normalizeNumber(preview.amount);
-  const showPrices = payload.showPrices !== false;
+  const showCurrentProductPrice = typeof payload.showCurrentProductPrice === "boolean"
+    ? payload.showCurrentProductPrice
+    : payload.showPrices !== false;
   const currentProductNet = normalizeNumber(payload.currentProduct?.netWeightKg);
   const customer = String(activeList.customer || "Venta al público");
   const listNumber = Math.max(1, Math.trunc(Number(activeList.number) || 1));
-  const listAmount = showPrices ? formatAmount(totals.amount, currency) : "";
+  const listAmount = formatAmount(totals.amount, currency);
 
   const companyTitle = String(payload.companyTitle || "Despacho de productos");
   elements.title.textContent = companyTitle;
@@ -347,25 +340,17 @@ function renderPayload(payload) {
   elements.liveNet.textContent = currentProductNet === null && previewNet === null
     ? "---"
     : formatWeightValue(currentProductNet ?? previewNet);
-  renderCurrentProduct(payload.currentProduct, showPrices, currency);
-  elements.liveAmountPanel.hidden = !showPrices;
-  elements.amountHeading.hidden = !showPrices;
-  elements.listTotal.hidden = !showPrices;
-  elements.table.dataset.showPrices = String(showPrices);
-  elements.liveAmount.textContent = !showPrices
-    ? ""
-    : (previewNet === null
-      ? `${currencyLabel(currency)} 0.00`
-      : (previewAmount === null ? `${currencyLabel(currency)} --` : formatAmount(previewAmount, currency)));
+  renderCurrentProduct(payload.currentProduct, showCurrentProductPrice, currency);
+  elements.liveAmount.textContent = previewNet === null
+    ? `${currencyLabel(currency)} 0.00`
+    : (previewAmount === null ? `${currencyLabel(currency)} --` : formatAmount(previewAmount, currency));
   elements.liveStatus.textContent = previewStatusLabel(preview);
   elements.listHeading.textContent = `Lista ${listNumber}`;
   elements.customer.textContent = customer;
   elements.listAmount.textContent = listAmount;
-  renderRows(activeList.rows, currency, showPrices);
+  renderRows(activeList.rows, currency);
 
-  const announcement = showPrices
-    ? `${customer}. Lista ${listNumber}. Total ${listAmount}.`
-    : `${customer}. Lista ${listNumber}.`;
+  const announcement = `${customer}. Lista ${listNumber}. Total ${listAmount}.`;
   if (elements.announcement.textContent !== announcement) {
     elements.announcement.textContent = announcement;
   }
