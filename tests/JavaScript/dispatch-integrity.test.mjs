@@ -93,8 +93,19 @@ test("la lista minorista debe coincidir en destino, pesadas, tara, ajuste y oper
     trayCount: 1, readWeight: 12, grossWeight: 12.25, tareWeight: 2, netWeight: 10.25
   }] };
   assert.equal(matchesRetailTicket(retail, list), true);
+  const numericText = { ...row, number: "1", birds_per_tray: "5", tray_count: "1", net_weight_kg: "10.250" };
+  assert.equal(matchesRetailTicket({ ...retail, weighings: [numericText] }, list), true);
+  list.items[0].id = "captura-1";
+  const reassigned = { ...retail, draft_id: "draft-b" };
+  const confirmation = { requested_draft_id: list.draftId, capture_ids: ["captura-1"] };
+  assert.equal(matchesRetailTicket(reassigned, list, confirmation), true);
+  assert.equal(matchesRetailTicket(reassigned, list, { ...confirmation, capture_ids: ["otra"] }), false);
+  assert.equal(matchesRetailTicket(reassigned, list, { ...confirmation, requested_draft_id: "otro" }), false);
+  assert.equal(matchesRetailTicket(retail, list, { ...confirmation, capture_ids: [] }), false);
+  assert.equal(matchesRetailTicket({ ...retail, weighings: [{ ...row, tray_count: null }] }, list), false);
   for (const change of [{ client: null }, { operation_type: "DESPACHO" }, { draft_id: "otro" },
     { weighings: [{ ...row, read_weight_kg: 25 }] }, { weighings: [{ ...row, adjustment: { code: "B" } }] },
+    { weighings: [{ ...row, read_weight_kg: "12 kg" }] }, { weighings: [null] },
     { weighings: [{ ...row, tare_weight_kg: 1, net_weight_kg: 11.25 }] }]) {
     assert.equal(matchesRetailTicket({ ...retail, ...change }, list), false);
   }

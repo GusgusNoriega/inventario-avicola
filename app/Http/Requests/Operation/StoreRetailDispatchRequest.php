@@ -28,6 +28,8 @@ class StoreRetailDispatchRequest extends FormRequest
 
         return [
             'draft_id' => ['required', 'uuid'],
+            'capture_ids' => ['sometimes', 'array', 'list', 'size:'.count($this->input('weighings', []))],
+            'capture_ids.*' => ['required', 'uuid', 'distinct:ignore_case'],
             'client_id' => [
                 Rule::requiredIf(fn (): bool => ! $this->allowsPublicSale()),
                 'nullable',
@@ -249,6 +251,9 @@ class StoreRetailDispatchRequest extends FormRequest
         return [
             'draft_id.required' => 'No se recibió el identificador temporal del ticket. Recarga la pantalla e inténtalo nuevamente.',
             'draft_id.uuid' => 'El identificador temporal del ticket no es válido. Recarga la pantalla e inténtalo nuevamente.',
+            'capture_ids.size' => 'Cada pesada debe tener su propio identificador.',
+            'capture_ids.*.uuid' => 'El identificador de una pesada no es válido.',
+            'capture_ids.*.distinct' => 'La lista incluye dos veces la misma captura.',
             'client_id.integer' => 'El cliente seleccionado no es válido.',
             'client_id.min' => 'El cliente seleccionado no es válido.',
             'client_id.required' => 'Selecciona un cliente antes de registrar el ticket.',

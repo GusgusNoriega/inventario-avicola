@@ -85,19 +85,42 @@ function matchesTicket(ticket, draftId, operation, count) {
       && row.net_weight_kg > 0 && sameWeight(row.gross_weight_kg - row.tare_weight_kg, row.net_weight_kg)));
 }
 
-export function matchesRetailTicket(ticket, list) {
-  return matchesTicket(ticket, list.draftId, list.operationType, list.items.length)
+function retailNumber(value) {
+  return typeof value === "number" || (typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value))
+    ? Number(value)
+    : NaN;
+}
+
+export function matchesRetailTicket(ticket, list, response) {
+  if (!ticket?.draft_id || !Array.isArray(ticket.weighings)) return false;
+  // Solo se acepta un cambio de borrador si el servidor vinculó todas las capturas en orden.
+  if (response?.capture_ids !== undefined || ticket.draft_id !== list.draftId) {
+    if (response?.requested_draft_id !== list.draftId || !Array.isArray(response.capture_ids)
+      || response.capture_ids.length !== list.items.length
+      || !list.items.every((item, i) => typeof item.id === "string" && item.id
+        && item.id.toLowerCase() === response.capture_ids[i])) return false;
+  }
+  const rows = ticket.weighings.map((row) => ({
+    ...row,
+    number: retailNumber(row?.number),
+    read_weight_kg: retailNumber(row?.read_weight_kg),
+    gross_weight_kg: retailNumber(row?.gross_weight_kg),
+    tare_weight_kg: retailNumber(row?.tare_weight_kg),
+    net_weight_kg: retailNumber(row?.net_weight_kg)
+  }));
+  return matchesTicket({ ...ticket, weighings: rows }, ticket.draft_id, list.operationType, list.items.length)
     && ticket.channel === "MINORISTA"
     && Number(ticket.client?.id || 0) === Number(list.clientId || 0)
-    && ticket.weighings.every((row, i) => {
+    && rows.every((row, i) => {
       const item = list.items[i];
       return row.chicken_type_code === item.chickenTypeCode
         && row.tray_type_code === item.trayTypeCode && row.adjustment?.code === item.adjustmentCode
-        && row.birds_per_tray === item.birdsPerTray && row.tray_count === item.trayCount
-        && sameWeight(row.read_weight_kg, item.readWeight)
-        && sameWeight(row.gross_weight_kg, item.grossWeight)
-        && sameWeight(row.tare_weight_kg, item.tareWeight)
-        && sameWeight(row.net_weight_kg, item.netWeight);
+        && retailNumber(row.birds_per_tray) === retailNumber(item.birdsPerTray)
+        && retailNumber(row.tray_count) === retailNumber(item.trayCount)
+        && sameWeight(row.read_weight_kg, retailNumber(item.readWeight))
+        && sameWeight(row.gross_weight_kg, retailNumber(item.grossWeight))
+        && sameWeight(row.tare_weight_kg, retailNumber(item.tareWeight))
+        && sameWeight(row.net_weight_kg, retailNumber(item.netWeight));
     });
 }
 

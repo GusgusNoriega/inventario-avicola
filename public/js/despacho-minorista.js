@@ -35,7 +35,7 @@ import {
 import { filterAndRankRetailClients } from "./retail-client-search.js";
 import { newestRecordsFirst } from "./record-order.js";
 
-import { claimDispatchStation, confirmNewDraft, matchesRetailTicket } from "./dispatch-integrity.js";
+import { claimDispatchStation, matchesRetailTicket } from "./dispatch-integrity.js?v=retail-captures-1";
 
 const retailStationElement = document.querySelector("#retailStation");
 const RETAIL_STATION = String(retailStationElement?.dataset.retailStation || "1");
@@ -3061,6 +3061,7 @@ async function saveDispatch(delivery = null) {
         method: "POST",
         body: JSON.stringify({
           draft_id: list.draftId,
+          capture_ids: list.items.map((item) => item.id),
           print_requested: true,
           operation_type: list.operationType,
           client_id: list.clientId ? Number(list.clientId) : null,
@@ -3084,10 +3085,15 @@ async function saveDispatch(delivery = null) {
         })
       });
     } catch (error) {
-      if (state.lists[listIndex] === list && confirmNewDraft(error)) {
-        list.draftId = createDraftId();
-        persistLists();
-        setMessage("Nuevo borrador preparado. Revisa los datos y vuelve a grabar si corresponde.");
+      if (!ownsDispatchStation() || state.lists[listIndex] !== list) return;
+      const conflict = error.data?.errors?.draft_id?.[0] || error.data?.errors?.capture_ids?.[0];
+      if (error.status === 422 && conflict) {
+        showLocalActionIssue({
+          caption: "Registro detenido",
+          title: "Revisa las pesadas del ticket",
+          message: conflict,
+          help: "La lista se conserva. Verifica el registro en Gestión de pesadas antes de continuar."
+        });
         return;
       }
       const priceChanged = RETAIL_STATION === "2"
@@ -3117,16 +3123,35 @@ async function saveDispatch(delivery = null) {
 
     const ticket = response?.data;
     if (!ownsDispatchStation() || state.lists[listIndex] !== list) return;
-    if (!matchesRetailTicket(ticket, list)) {
+    if (!matchesRetailTicket(ticket, list, response)) {
       showLocalActionIssue({
         caption: "Impresión detenida",
         title: "No se pudo verificar el registro",
-        message: "La respuesta no coincide con la lista. Se conservaron todas las pesadas.",
-        help: "Verifica el ticket en Gestión de pesadas antes de continuar. No vuelvas a capturar la venta."
+        message: "Se conservaron todas las pesadas. No vuelvas a capturar esta operación.",
+        details: [
+          { label: "Ticket recibido", value: ticket?.code || "Sin código" },
+          { label: "Pesadas en la lista", value: String(list.items.length) },
+          { label: "Pesadas recibidas", value: String(ticket?.weighings?.length ?? 0) }
+        ],
+        help: "Revisa el ticket en Gestión de pesadas. Puedes volver a grabar la misma lista sin modificarla."
       });
       return;
     }
     state.deliveryMode = null;
+    if (response.already_registered === true) {
+      clearRegisteredList(listIndex, list.draftId, ticket);
+      state.pendingPrintTicket = ticket;
+      const message = `El ticket ${ticket.code} ya existe con estas pesadas. No se creó otro ticket.`;
+      setMessage(message);
+      showRetailError({
+        caption: "Registro verificado",
+        title: "Ticket ya registrado",
+        message,
+        help: "La lista quedó disponible. Si necesitas una copia, pulsa Reintentar impresión.",
+        canRetryPrint: true
+      });
+      return;
+    }
     setMessage(`${response.message || "Despacho minorista registrado correctamente."} Abriendo impresión; también puedes elegir Guardar como PDF.`);
     clearRegisteredList(listIndex, list.draftId, ticket);
     await printTicketAndReport(ticket);

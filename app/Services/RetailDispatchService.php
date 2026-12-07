@@ -17,6 +17,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class RetailDispatchService
@@ -53,10 +54,21 @@ class RetailDispatchService
 
         return DB::transaction(function () use ($companyId, $branch, $actor, $data, $station, $printRequested): array {
             DB::table('empresas')->where('id', $companyId)->lockForUpdate()->first(['id']);
-            $existing = TicketDespacho::query()
-                ->where('referencia_externa', $data['draft_id'])
-                ->lockForUpdate()
-                ->first();
+            // La huella original debe seguir siendo válida para borradores anteriores a las capturas.
+            $captures = array_map('strtolower', $data['capture_ids'] ?? []);
+            unset($data['capture_ids']);
+            $registered = $captures ? DB::table('capturas_minoristas')
+                ->whereIn('captura_id', $captures)->pluck('ticket_id')->unique() : collect();
+            if ($registered->count() > 1) {
+                throw ValidationException::withMessages([
+                    'capture_ids' => 'Estas pesadas ya pertenecen a distintos tickets. Revísalos en Gestión de pesadas.',
+                ]);
+            }
+            $existing = TicketDespacho::query()->when(
+                $registered->isNotEmpty(),
+                fn ($query) => $query->whereKey($registered->first()),
+                fn ($query) => $query->where('referencia_externa', $data['draft_id'])
+            )->lockForUpdate()->first();
 
             if ($existing) {
                 $existing->loadMissing('jornada');
@@ -96,12 +108,31 @@ class RetailDispatchService
                 }
 
                 $this->loadTicket($existing);
-                DispatchTicketIntegrity::confirm($companyId, $actor, $existing, $data, $station, true, $printRequested);
+                $savedCaptures = $captures ? DB::table('capturas_minoristas')
+                    ->where('ticket_id', $existing->id)->orderBy('numero')->pluck('captura_id')->all() : [];
+                if ($registered->isNotEmpty() && $captures !== $savedCaptures) {
+                    throw ValidationException::withMessages([
+                        'capture_ids' => "Hay pesadas del ticket {$existing->codigo} en esta lista. Revisa las pesadas antes de continuar.",
+                    ]);
+                }
 
-                return [
-                    'ticket' => $existing,
-                    'already_registered' => true,
-                ];
+                $newCaptures = $captures && $registered->isEmpty()
+                    && ($savedCaptures || $this->hasOnlyNewTimes($existing, $data, $branch));
+                if ($newCaptures) {
+                    // Las capturas son nuevas. Si se pierde la respuesta, sus UUID recuperan el ticket.
+                    $data['draft_id'] = (string) Str::uuid();
+                } else {
+                    $data['draft_id'] = $existing->referencia_externa;
+                    DispatchTicketIntegrity::confirm($companyId, $actor, $existing, $data, $station, true, false);
+                    if ($captures && ! $savedCaptures) {
+                        $this->linkCaptures($existing, $captures);
+                    }
+
+                    return [
+                        'ticket' => $existing,
+                        'already_registered' => true,
+                    ];
+                }
             }
 
             $this->configuration->ensureDefaults($companyId, (int) $branch->id, $station);
@@ -337,6 +368,7 @@ class RetailDispatchService
             $this->financialObligations->syncTicket($companyId, $ticket, $actor);
 
             $this->loadTicket($ticket);
+            $this->linkCaptures($ticket, $captures);
             DispatchTicketIntegrity::confirm($companyId, $actor, $ticket, $data, $station, false, $printRequested);
 
             return [
@@ -344,6 +376,35 @@ class RetailDispatchService
                 'already_registered' => false,
             ];
         }, 3);
+    }
+
+    private function linkCaptures(TicketDespacho $ticket, array $captures): void
+    {
+        if (! $captures) {
+            return;
+        }
+
+        $rows = [];
+        foreach ($captures as $index => $id) {
+            $rows[] = ['captura_id' => $id, 'ticket_id' => $ticket->id, 'numero' => $index + 1];
+        }
+        DB::table('capturas_minoristas')->insert($rows);
+    }
+
+    // Los tickets anteriores al cambio solo conservan la hora de cada captura hasta el segundo.
+    private function hasOnlyNewTimes(TicketDespacho $ticket, array $data, object $branch): bool
+    {
+        $times = $this->weighedTimes(collect($data['weighings']), $branch->zona_horaria)
+            ->map(fn (CarbonImmutable $time) => $time->toDateTimeString());
+
+        $closedAt = $ticket->cerrado_at?->setTimezone($branch->zona_horaria)->toDateTimeString();
+        if (! $closedAt || $times->min() <= $closedAt || $ticket->pesadas->isEmpty()) {
+            return false;
+        }
+
+        return $ticket->pesadas->every(
+            fn (Pesada $row) => $row->pesada_at && ! $times->contains($row->pesada_at->toDateTimeString())
+        );
     }
 
     /** @param Collection<int, array<string, mixed>> $weighings */

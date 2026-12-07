@@ -160,9 +160,14 @@ class RetailDispatchController extends Controller
 
         return response()->json([
             'message' => $result['already_registered']
-                ? 'El despacho ya estaba registrado.'
+                ? "El ticket {$result['ticket']->codigo} ya existe con estas pesadas. No se creó otro ticket."
                 : 'Despacho minorista registrado correctamente.',
             'already_registered' => $result['already_registered'],
+            'requested_draft_id' => $data['draft_id'],
+            'capture_ids' => isset($data['capture_ids'])
+                ? DB::table('capturas_minoristas')->where('ticket_id', $result['ticket']->id)
+                    ->orderBy('numero')->pluck('captura_id')
+                : [],
             'data' => $this->formatTicket(
                 $result['ticket'],
                 $station,
@@ -275,7 +280,7 @@ class RetailDispatchController extends Controller
 
                 return [
                     'id' => $weighing->id,
-                    'number' => $weighing->numero,
+                    'number' => (int) $weighing->numero,
                     'chicken_type_code' => $weighing->tipoPollo->codigo,
                     'chicken_type' => $weighing->tipoPollo->nombre,
                     'chicken_sex' => $weighing->sexo,
@@ -287,9 +292,9 @@ class RetailDispatchController extends Controller
                     ],
                     'tray_type_code' => $weighing->tipoBandeja->codigo,
                     'tray_type' => $weighing->tipoBandeja->nombre,
-                    'birds_per_tray' => $weighing->aves_por_bandeja,
-                    'tray_count' => $weighing->cantidad_bandejas,
-                    'birds' => $weighing->cantidad_aves,
+                    'birds_per_tray' => (int) $weighing->aves_por_bandeja,
+                    'tray_count' => (int) $weighing->cantidad_bandejas,
+                    'birds' => (int) $weighing->cantidad_aves,
                     'weight_source' => $weighing->origen_peso,
                     'read_weight_kg' => (float) $weighing->peso_leido_kg,
                     'gross_weight_kg' => (float) $weighing->peso_bruto_kg,

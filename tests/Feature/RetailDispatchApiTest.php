@@ -2135,6 +2135,98 @@ class RetailDispatchApiTest extends TestCase
         $this->assertDatabaseCount('pesadas', 2);
     }
 
+    public function test_retail_captures_survive_draft_changes_and_new_sales_can_reuse_a_draft(): void
+    {
+        foreach (['despacho-minorista', 'despacho-minorista-2'] as $station) {
+            $url = "/api/v1/{$station}/tickets";
+            $payload = $this->payload();
+            $payload['weighings'][0]['weight_source'] = 'MANUAL';
+            $payload['capture_ids'] = [(string) Str::uuid()];
+            $payload['print_requested'] = true;
+            $saved = $this->postJson($url, $payload)->assertCreated()
+                ->assertJsonPath('capture_ids', $payload['capture_ids'])->json('data');
+            $retry = $payload;
+            $retry['draft_id'] = (string) Str::uuid();
+            $this->postJson($url, $retry)->assertOk()
+                ->assertJsonPath('already_registered', true)
+                ->assertJsonPath('requested_draft_id', $retry['draft_id'])
+                ->assertJsonPath('data.id', $saved['id'])
+                ->assertJsonPath('data.draft_id', $saved['draft_id'])
+                ->assertJsonPath('message', "El ticket {$saved['code']} ya existe con estas pesadas. No se creó otro ticket.");
+            $retry['weighings'][0]['read_weight_kg']++;
+            $this->postJson($url, $retry)->assertUnprocessable()->assertJsonValidationErrors('draft_id');
+
+            // Mismo peso, otra captura. Simular también que se perdió la respuesta del segundo registro.
+            $payload['capture_ids'] = [(string) Str::uuid()];
+            $payload['weighings'][0]['weighed_at'] = now()->subSeconds(10)->toIso8601String();
+            $second = $this->postJson($url, $payload)->assertCreated()
+                ->assertJsonPath('requested_draft_id', $saved['draft_id'])
+                ->assertJsonPath('already_registered', false)->json('data');
+            $this->assertNotSame($saved['code'], $second['code']);
+            $this->assertNotSame($saved['draft_id'], $second['draft_id']);
+            $this->postJson($url, $payload)->assertOk()->assertJsonPath('already_registered', true)
+                ->assertJsonPath('data.id', $second['id']);
+            $this->postJson($url.'/'.$second['id'].'/impresion', ['draft_id' => $second['draft_id']])
+                ->assertOk()->assertJsonPath('data.code', $second['code']);
+        }
+        $this->assertDatabaseCount('tickets_despacho', 4);
+        $this->assertDatabaseCount('pesadas', 4);
+        $this->assertDatabaseCount('capturas_minoristas', 4);
+        $this->assertDatabaseCount('movimientos_javas', 4);
+        $this->assertDatabaseCount('comprobantes', 4);
+    }
+
+    public function test_retail_does_not_register_a_partial_duplicate_or_repeated_capture(): void
+    {
+        $url = '/api/v1/despacho-minorista/tickets';
+        $payload = $this->payload();
+        $payload['capture_ids'] = [(string) Str::uuid()];
+        $this->postJson($url, $payload)->assertCreated();
+        $payload['draft_id'] = (string) Str::uuid();
+        $payload['weighings'][] = [...$payload['weighings'][0], 'local_id' => 2];
+        $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('capture_ids');
+        $payload['capture_ids'][] = $payload['capture_ids'][0];
+        $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('capture_ids.1');
+        $payload['capture_ids'][1] = (string) Str::uuid();
+        $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('capture_ids');
+        $this->assertDatabaseCount('tickets_despacho', 1);
+        $this->assertDatabaseCount('capturas_minoristas', 1);
+        $this->assertDatabaseCount('lecturas_balanza', 1);
+    }
+
+    public function test_retail_can_recover_a_list_saved_before_capture_ids_were_sent(): void
+    {
+        $this->createGeneralPrice(9);
+        $url = '/api/v1/despacho-minorista-2/tickets';
+        $payload = $this->payload();
+        $payload['weighings'][0]['weight_source'] = 'BALANZA_MINORISTA_2';
+        $payload['client_id'] = null;
+        $payload['delivery'] = null;
+        $payload['expected_prices'] = ['POLLO_PELADO' => 9];
+        $original = $this->postJson($url, $payload)->assertCreated()->json('data');
+        $payload['capture_ids'] = [(string) Str::uuid()];
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('already_registered', true)
+            ->assertJsonPath('data.code', $original['code']);
+        $this->assertDatabaseCount('tickets_despacho', 1);
+        $this->assertDatabaseCount('capturas_minoristas', 1);
+    }
+
+    public function test_legacy_draft_requires_new_captures_after_closure_to_issue_another_ticket(): void
+    {
+        $url = '/api/v1/despacho-minorista/tickets';
+        $payload = $this->payload();
+        $saved = $this->postJson($url, $payload)->assertCreated()->json('data');
+        $payload['capture_ids'] = [(string) Str::uuid()];
+        $payload['weighings'][0]['read_weight_kg'] = 13;
+        $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('draft_id');
+        $this->travel(10)->seconds();
+        $payload['weighings'][0]['weighed_at'] = now()->toIso8601String();
+        $next = $this->postJson($url, $payload)->assertCreated()->json('data');
+        $this->assertNotSame($saved['id'], $next['id']);
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('data.id', $next['id']);
+        $this->assertDatabaseCount('tickets_despacho', 2);
+    }
+
     public function test_retail_stations_reject_an_unexpected_net_weight_before_saving(): void
     {
         foreach (['despacho-minorista', 'despacho-minorista-2'] as $station) {

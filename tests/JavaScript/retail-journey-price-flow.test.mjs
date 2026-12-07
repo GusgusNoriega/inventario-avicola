@@ -221,7 +221,7 @@ function createRuntime(options = {}) {
   }
 
   const runtimeFactory = new Function(
-    "ownsDispatchStation", "confirmNewDraft", "matchesRetailTicket",
+    "ownsDispatchStation", "matchesRetailTicket",
     "RETAIL_STATION",
     "JOURNEY_PRICE_MANAGEMENT_ENABLED",
     "RETAIL_CHICKEN_TYPE_CODES",
@@ -287,11 +287,11 @@ function createRuntime(options = {}) {
   );
 
   const runtime = runtimeFactory(
-    () => true, () => false, options.matchesRetailTicket || (() => true),
-    "2",
+    () => true, options.matchesRetailTicket || (() => true),
+    options.station || "2",
     options.journeyPriceManagementEnabled ?? true,
     ["POLLO_BENEFICIADO", "POLLO_PELADO"],
-    "/despacho-minorista-2",
+    options.station === "1" ? "/despacho-minorista" : "/despacho-minorista-2",
     "DEVOLUCION",
     0,
     null,
@@ -327,7 +327,7 @@ function createRuntime(options = {}) {
     () => [],
     () => {},
     (error) => ({ summary: error?.message || "Error" }),
-    () => {},
+    showLocalActionIssue,
     emptyList,
     (ticket) => {
       shownTicket = ticket;
@@ -585,6 +585,42 @@ test("el refresco remoto actualiza la jornada pero conserva override y tarifa CL
   );
   assert.equal(harness.persistCalls, 1);
   assert.equal(harness.renderCalls, 1);
+});
+
+test("ambos puestos avisan del ticket existente y permiten solicitar una copia sin imprimir dos veces", async () => {
+  for (const station of ["1", "2"]) {
+    const harness = createRuntime({ station });
+    harness.list.items = [{ id: "captura-a", chickenTypeCode: "POLLO_PELADO" }];
+    const save = harness.runtime.saveDispatch();
+    if (station === "2") {
+      harness.pendingResponses[0].resolve({ data: { global_prices: { POLLO_PELADO: 9 } } });
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const posts = harness.requests.filter((request) => request.options?.method === "POST");
+    assert.equal(posts.length, 1);
+    assert.deepEqual(JSON.parse(posts[0].options.body).capture_ids, ["captura-a"]);
+    const ticket = { id: 12, code: "M-20261207-015", draft_id: "original" };
+    harness.pendingResponses.at(-1).resolve({ already_registered: true, data: ticket });
+    await save;
+    assert.equal(harness.printedTicket, null);
+    assert.equal(harness.state.pendingPrintTicket, ticket);
+    assert.equal(harness.state.lists[0].items.length, 0);
+    assert.match(harness.issues[0].message, /M-20261207-015 ya existe con estas pesadas/);
+    assert.equal(harness.issues[0].canRetryPrint, true);
+  }
+});
+
+test("un conflicto mantiene las capturas y el identificador sin reenviar la venta", async () => {
+  const harness = createRuntime({ station: "1" });
+  harness.list.items = [{ id: "a", chickenTypeCode: "POLLO_PELADO" }];
+  const save = harness.runtime.saveDispatch();
+  harness.pendingResponses[0].reject({ status: 422, data: { errors: { capture_ids: ["Revisa M-001"] } } });
+  await save;
+  assert.equal(harness.list.draftId, "draft-1");
+  assert.equal(harness.state.lists[0].items.length, 1);
+  assert.equal(harness.requests.length, 1);
+  assert.equal(harness.issues[0].message, "Revisa M-001");
+  assert.equal(harness.printedTicket, null);
 });
 
 test("conserva la lista y no imprime si la respuesta no coincide con el borrador", async () => {
