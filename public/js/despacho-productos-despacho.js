@@ -43,7 +43,7 @@ import {
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_PRINT_TTL_MS,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_REQUEST_TYPE,
   PRODUCT_DISPATCH_CUSTOMER_DISPLAY_RESET_TYPE
-} from "./product-dispatch-customer-display.js?v=20261101";
+} from "./product-dispatch-customer-display.js?v=2026120701";
 import {
   buildTypographyPresetValues,
   defaultTypographyValues,
@@ -70,6 +70,8 @@ const PRODUCT_CUSTOMER_DISPLAY_INSTANCE_SESSION_KEY =
 const APP_SCALE_LEVELS = [67, 75, 80, 90, 100, 110, 125, 150];
 const viewStorageKey = `sistema-pollos-product-dispatch-view-v1-user-${currentUserId}${stationScope.suffix}`;
 const typographyStorageKey = `sistema-pollos-product-dispatch-typography-v1-user-${currentUserId}${stationScope.suffix}`;
+const customerDisplayPricesStorageKey = `sistema-pollos-product-dispatch-customer-display-prices-v1-user-${currentUserId}${stationScope.suffix}`;
+let customerDisplayPricesVisible = readCustomerDisplayPricesPreference();
 const TYPOGRAPHY_GROUPS = [
   {
     id: "header",
@@ -243,6 +245,7 @@ const elements = {
   captureSource: document.querySelector("#pddCaptureSource"),
   openScaleSettings: document.querySelector("#pddOpenScaleSettings"),
   openCustomerDisplay: document.querySelector("#pddOpenCustomerDisplay"),
+  toggleCustomerDisplayPrices: document.querySelector("#pddToggleCustomerDisplayPrices"),
   openViewSettings: document.querySelector("#pddOpenViewSettings"),
   productMedia: document.querySelector("#pddProductMedia"),
   weightSource: document.querySelector("#pddWeightSource"),
@@ -401,6 +404,42 @@ let productCustomerDisplayWindow = null;
 let productCustomerDisplayWindowUrl = "";
 const productCustomerDisplayPrintJobs = new Map();
 
+function readCustomerDisplayPricesPreference() {
+  try {
+    return localStorage.getItem(customerDisplayPricesStorageKey) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function renderCustomerDisplayPriceToggle() {
+  const button = elements.toggleCustomerDisplayPrices;
+  if (!button) return;
+  const showPrices = customerDisplayPricesVisible;
+  button.setAttribute("aria-pressed", String(showPrices));
+  button.setAttribute(
+    "aria-label",
+    `${showPrices ? "Ocultar" : "Mostrar"} precios en la pantalla del cliente`
+  );
+  const label = button.querySelector("[data-pdd-customer-display-price-label]");
+  if (label) label.textContent = showPrices ? "Ocultar precios" : "Mostrar precios";
+}
+
+function toggleCustomerDisplayPrices() {
+  if (stationNumber !== 2 || state.loading || !productCustomerDisplayBranchId) return;
+  customerDisplayPricesVisible = !customerDisplayPricesVisible;
+  try {
+    localStorage.setItem(
+      customerDisplayPricesStorageKey,
+      customerDisplayPricesVisible ? "1" : "0"
+    );
+  } catch {
+    // La emisión en vivo funciona aunque el navegador bloquee localStorage.
+  }
+  renderCustomerDisplayPriceToggle();
+  publishProductCustomerDisplayState(true);
+}
+
 function activeDraft() {
   return state.drafts[state.activeIndex];
 }
@@ -477,6 +516,7 @@ function effectiveCaptureReading(scaleState = state.scale?.getState?.() || state
 }
 
 function buildCurrentProductCustomerDisplayState() {
+  const showPrices = stationNumber !== 2 || customerDisplayPricesVisible;
   const draft = activeDraft();
   const totals = calculateDraft(draft.items);
   const selection = currentSelection();
@@ -531,16 +571,17 @@ function buildCurrentProductCustomerDisplayState() {
           name: itemDisplayName(item),
           quantity: calculated.quantity,
           netWeightKg: calculated.net_weight_kg,
-          amount: calculated.amount
+          amount: showPrices ? calculated.amount : null
         };
       }),
       totals: {
         quantity: totals.quantity,
         netWeightKg: totals.net_weight_kg,
-        amount: totals.amount
+        amount: showPrices ? totals.amount : null
       }
     },
-    preview,
+    preview: showPrices ? preview : { ...preview, amount: null },
+    ...(stationNumber === 2 ? { showPrices } : {}),
     currency: state.catalog.currency
   });
 }
@@ -608,6 +649,9 @@ function initializeProductCustomerDisplaySync() {
   productCustomerDisplayChannel?.close();
   productCustomerDisplayChannel = null;
   productCustomerDisplayBranchId = branchId;
+  if (elements.toggleCustomerDisplayPrices) {
+    elements.toggleCustomerDisplayPrices.disabled = false;
+  }
   productCustomerDisplayStorageKey = buildProductDispatchCustomerDisplayStorageKey(
     branchId,
     currentUserId,
@@ -2502,6 +2546,8 @@ elements.openScaleSettings.addEventListener("click", () => {
   openDialog(elements.scaleDialog);
 });
 elements.openCustomerDisplay?.addEventListener("click", openProductCustomerDisplay);
+elements.toggleCustomerDisplayPrices?.addEventListener("click", toggleCustomerDisplayPrices);
+renderCustomerDisplayPriceToggle();
 elements.openViewSettings.addEventListener("click", () => {
   if (!elements.typographyPanel.hidden) closeTypographyPanel();
   renderAppScale();

@@ -309,6 +309,13 @@ button { font: inherit; }
 .pdcd-screen-list span { color: #bcb09d; font-size: var(--pdcd-fs-dialog-option-detail, 14px); }
 #productCustomerDisplayScreenFeedback { min-height: 20px; margin: 12px 0 0; color: #caff8d; font-size: var(--pdcd-fs-dialog-feedback, 14px); }
 #productCustomerDisplayScreenFeedback.is-error { color: #ff9187; }
+.pdcd-live-amount[hidden],
+.pdcd-list th[hidden],
+.pdcd-list td[hidden],
+.pdcd-list-total[hidden] { display: none !important; }
+.pdcd-list table[data-show-prices="false"] th:first-child { width: 58%; }
+.pdcd-list table[data-show-prices="false"] th:nth-child(2) { width: 17%; }
+.pdcd-list table[data-show-prices="false"] th:nth-child(3) { width: 25%; }
 
 .pdcd-sr-only { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; }
 

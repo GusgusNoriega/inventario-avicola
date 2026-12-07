@@ -195,6 +195,7 @@ button { color: inherit; }
 .pdd-menu-action { cursor: pointer; }
 .pdd-view-settings-action > span:first-child { color: var(--pdd-cyan); font-size: .7rem; font-weight: 950; letter-spacing: -.06em; }
 .pdd-customer-display-action > span:first-child { color: var(--pdd-lime); font-size: .9rem; font-weight: 950; }
+.pdd-customer-display-price-action > span:first-child { color: var(--pdd-green); font-size: .95rem; font-weight: 950; }
 .pdd-action-label > span:last-child { display: none; }
 .pdd-icon-action:hover,
 .pdd-menu-action:hover { border-color: var(--pdd-green); background: var(--pdd-green-soft); }
@@ -1002,7 +1003,7 @@ button { color: inherit; }
   .pdd-capture-deck,
   .pdd-workspace { margin-bottom: 9px; }
   .pdd-topbar { grid-template-columns: 1fr; gap: 9px; }
-  .pdd-top-actions { width: 100%; justify-self: stretch; }
+  .pdd-top-actions { width: 100%; justify-self: stretch; flex-wrap: wrap; }
   .pdd-status-chip { margin-right: auto; }
   .pdd-capture-deck { display: grid; grid-template-columns: 1fr; }
   .pdd-workspace { min-height: 470px; grid-template-columns: minmax(0, 1fr); }
@@ -1017,6 +1018,7 @@ button { color: inherit; }
   .pdd-brand p { display: none; }
   .pdd-station[data-dual="1"] .pdd-brand p { display: block; }
   .pdd-top-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pdd-station[data-station="2"] .pdd-top-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .pdd-status-chip { grid-column: 1/-1; width: 100%; }
   .pdd-icon-action,
   .pdd-menu-action { min-width: 0; min-height: 44px; gap: 5px; padding: 0 7px; font-size: clamp(10px, calc(var(--pdd-fs-header-actions) * .86), 18px); }

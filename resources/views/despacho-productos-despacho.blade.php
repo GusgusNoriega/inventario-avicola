@@ -58,6 +58,11 @@
         >
           <span aria-hidden="true">▣</span><span>Pantalla</span>
         </a>
+        @if ($secondStation)
+          <button id="pddToggleCustomerDisplayPrices" class="pdd-icon-action pdd-customer-display-price-action" type="button" aria-pressed="true" aria-label="Ocultar precios en la pantalla del cliente" disabled>
+            <span aria-hidden="true">$</span><span data-pdd-customer-display-price-label>Ocultar precios</span>
+          </button>
+        @endif
         <button id="pddOpenViewSettings" class="pdd-icon-action pdd-view-settings-action" type="button" aria-haspopup="dialog" aria-controls="pddViewDialog">
           <span aria-hidden="true">Aa</span>
           <span class="pdd-action-label"><span>Configuración</span><span>Ajustes</span></span>

@@ -249,7 +249,8 @@ export function buildProductDispatchCustomerDisplayPayload({
   companyTitle = "",
   activeList = {},
   preview = {},
-  currency = "PEN"
+  currency = "PEN",
+  showPrices
 }) {
   return {
     type: PRODUCT_DISPATCH_CUSTOMER_DISPLAY_PAYLOAD_TYPE,
@@ -267,6 +268,7 @@ export function buildProductDispatchCustomerDisplayPayload({
     activeList: normalizeActiveList(activeList),
     preview: normalizePreview(preview),
     currency: normalizeCurrency(currency),
+    ...(typeof showPrices === "boolean" ? { showPrices } : {}),
     updatedAt: normalizeString(
       updatedAt,
       40,
