@@ -39,6 +39,8 @@ const elements = {
   currentProductInitial: document.getElementById("productCustomerDisplayCurrentProductInitial"),
   currentProductName: document.getElementById("productCustomerDisplayCurrentProductName"),
   currentProductPrice: document.getElementById("productCustomerDisplayCurrentProductPrice"),
+  currentProductPriceValue: document.getElementById("productCustomerDisplayCurrentProductPriceValue"),
+  currentProductPriceMode: document.getElementById("productCustomerDisplayCurrentProductPriceMode"),
   grossWeight: document.getElementById("productCustomerDisplayGrossWeight"),
   tare: document.getElementById("productCustomerDisplayTare"),
   listHeading: document.getElementById("productCustomerDisplayListHeading"),
@@ -127,12 +129,21 @@ function renderCurrentProduct(currentProduct, showPrices, currency) {
 
   const image = elements.currentProductImage;
   const imageSource = safeImageSource(product?.imageUrl);
-  image.hidden = true;
-  image.removeAttribute("src");
-  image.onload = null;
-  image.onerror = null;
-  elements.currentProductInitial.hidden = false;
-  if (imageSource) {
+  const currentImageSource = image.dataset.displaySource || "";
+  if (!imageSource) {
+    if (currentImageSource) {
+      image.hidden = true;
+      image.removeAttribute("src");
+      image.onload = null;
+      image.onerror = null;
+      delete image.dataset.displaySource;
+    }
+    elements.currentProductInitial.hidden = false;
+  } else if (currentImageSource !== imageSource) {
+    image.hidden = true;
+    image.onload = null;
+    image.onerror = null;
+    elements.currentProductInitial.hidden = false;
     image.dataset.displaySource = imageSource;
     image.alt = `Imagen de ${name || "producto"}`;
     image.onload = () => {
@@ -146,15 +157,19 @@ function renderCurrentProduct(currentProduct, showPrices, currency) {
       elements.currentProductInitial.hidden = false;
     };
     image.src = imageSource;
+  } else if (image.complete && image.naturalWidth > 0) {
+    image.hidden = false;
+    elements.currentProductInitial.hidden = true;
   }
 
   const price = normalizeNumber(product?.price);
   elements.currentProductPrice.hidden = !product || !showPrices;
-  elements.currentProductPrice.textContent = !product
+  elements.currentProductPriceValue.textContent = price === null
+    ? "No disponible"
+    : formatAmount(price, currency);
+  elements.currentProductPriceMode.textContent = price === null
     ? ""
-    : (price === null
-      ? "Precio actual no disponible"
-      : `Precio actual: ${formatAmount(price, currency)} ${String(product.priceMode || "").trim()}`.trim());
+    : String(product?.priceMode || "").trim();
 
   elements.grossWeight.textContent = !product
     ? "---"

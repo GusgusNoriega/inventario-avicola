@@ -41,7 +41,11 @@
           <div class="pdcd-current-product-info">
             <small>Producto actual</small>
             <strong id="productCustomerDisplayCurrentProductName">Sin producto seleccionado</strong>
-            <span id="productCustomerDisplayCurrentProductPrice" hidden></span>
+            <div id="productCustomerDisplayCurrentProductPrice" class="pdcd-current-product-price" hidden>
+              <span>Precio actual</span>
+              <strong id="productCustomerDisplayCurrentProductPriceValue"></strong>
+              <small id="productCustomerDisplayCurrentProductPriceMode"></small>
+            </div>
           </div>
         </div>
         <output class="pdcd-live-weight">

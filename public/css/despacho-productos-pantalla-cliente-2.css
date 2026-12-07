@@ -178,8 +178,11 @@ button { font: inherit; }
 .pdcd-current-product-info { display: grid; gap: 5px; min-width: 0; }
 .pdcd-current-product-info small { color: var(--pdcd-yellow); font-size: var(--pdcd-fs-list-caption, clamp(13px, 1vw, 18px)); font-weight: 900; text-transform: uppercase; }
 .pdcd-current-product-info strong { overflow: hidden; color: #fff; font-size: var(--pdcd-fs-customer, clamp(18px, 1.7vw, 30px)); line-height: 1.05; text-overflow: ellipsis; }
-.pdcd-current-product-info > span { color: #caff8d; font-size: var(--pdcd-fs-live-status, clamp(14px, 1.2vw, 22px)); font-weight: 900; }
-.pdcd-current-product-info > span[hidden] { display: none; }
+.pdcd-current-product-price { display: grid; justify-items: start; gap: 2px; margin-top: 3px; }
+.pdcd-current-product-price[hidden] { display: none; }
+.pdcd-current-product-price > span { color: var(--pdcd-yellow); font-size: clamp(13px, 1vw, 18px); font-weight: 900; text-transform: uppercase; }
+.pdcd-current-product-price > strong { overflow: visible; overflow-wrap: anywhere; color: #caff8d; font-size: clamp(25px, 2.4vw, 42px); font-variant-numeric: tabular-nums; font-weight: 1000; line-height: 1; text-overflow: clip; }
+.pdcd-current-product-price > small { color: #d8d1c3; font-size: clamp(13px, 1vw, 18px); font-weight: 800; text-transform: none; }
 .pdcd-current-weights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .pdcd-current-weights > div { display: grid; gap: 4px; min-width: 0; border-radius: 12px; padding: 10px 12px; background: #050505; }
 .pdcd-current-weights span { color: #c2b9aa; font-size: var(--pdcd-fs-live-status, clamp(12px, 1vw, 18px)); font-weight: 800; text-transform: uppercase; }
