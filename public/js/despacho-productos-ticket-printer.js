@@ -1,5 +1,6 @@
 import { ticketLogoHtml } from "./ticket-logo.js";
 import { printTicketHtml } from "./ticket-print-frame.js";
+import { prepareProductDispatchTicketLogo } from "./despacho-productos-ticket-logo.js";
 import { currencyLabel, escapeHtml, normalizePriceMode } from "./despacho-productos-despacho-utils.js";
 
 function ticketData(response) {
@@ -257,7 +258,15 @@ function printableHtml(response, options = {}) {
 
 export function printProductDispatchTicket(response, options = {}) {
   const ticket = ticketData(response);
-  return printTicketHtml(printableHtml(response, options), `Impresión de ${ticket.code || ticket.codigo || "ticket"}`, options);
+  const logoView = options.logoView || "despacho_1";
+  return printTicketHtml(
+    printableHtml(response, options),
+    `Impresión de ${ticket.code || ticket.codigo || "ticket"}`,
+    {
+      ...options,
+      prepareLogo: (image) => prepareProductDispatchTicketLogo(image, logoView),
+    },
+  );
 }
 
 export { groupTicketItems, printableHtml as buildProductDispatchTicketHtml };

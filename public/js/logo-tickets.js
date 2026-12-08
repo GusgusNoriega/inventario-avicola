@@ -1,5 +1,5 @@
 import { apiRequest } from "./api-client.js";
-import { DEFAULT_LOGO, DEFAULT_WIDTH, LOGO_ENDPOINT, loadTicketLogo, logoSource } from "./ticket-logo.js";
+import { DEFAULT_LOGO, DEFAULT_WIDTH, LOGO_ENDPOINT, logoSource } from "./ticket-logo.js";
 
 const form = document.getElementById("logoForm");
 const controls = document.getElementById("logoControls");
@@ -13,6 +13,7 @@ const save = document.getElementById("saveLogo");
 const discard = document.getElementById("discardLogo");
 const restore = document.getElementById("restoreLogo");
 const viewInputs = [...form.querySelectorAll("[data-logo-view]")];
+const apiEndpoint = form.dataset.apiEndpoint || LOGO_ENDPOINT;
 let saved = null;
 let upload = null;
 let temporaryUrl = null;
@@ -31,6 +32,12 @@ function viewsChanged() {
   if (!saved) return false;
   const savedViews = saved.views || {};
   return viewInputs.some((input) => input.checked !== (savedViews[input.dataset.logoView] !== false));
+}
+
+async function loadSettings() {
+  const { data } = await apiRequest(apiEndpoint, { signal: AbortSignal.timeout(10000) });
+  if (!Number.isInteger(data?.width_mm)) throw new Error("No se pudo consultar la configuración del logo.");
+  return data;
 }
 
 function updateControls(busy = false) {
@@ -66,7 +73,7 @@ async function load() {
   updateControls(true);
   message("Cargando configuración…");
   try {
-    saved = await loadTicketLogo();
+    saved = await loadSettings();
     resetDraft();
     message("");
   } catch (error) {
@@ -146,7 +153,7 @@ form.addEventListener("submit", async (event) => {
   updateControls(true);
   message("Guardando…");
   try {
-    const response = await apiRequest(LOGO_ENDPOINT, { method: "POST", body });
+    const response = await apiRequest(apiEndpoint, { method: "POST", body });
     saved = response.data;
     resetDraft();
     message(visibilityOnly

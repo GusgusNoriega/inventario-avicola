@@ -37,6 +37,7 @@ use App\Http\Controllers\Api\V1\ProductDispatchClientController;
 use App\Http\Controllers\Api\V1\ProductDispatchCustomerPaymentController;
 use App\Http\Controllers\Api\V1\ProductDispatchGeneralReportController;
 use App\Http\Controllers\Api\V1\ProductDispatchOperationController;
+use App\Http\Controllers\Api\V1\ProductDispatchTicketLogoController;
 use App\Http\Controllers\Api\V1\ProviderHistoryController;
 use App\Http\Controllers\Api\V1\ProviderReportController;
 use App\Http\Controllers\Api\V1\ProviderVehicleController;
@@ -404,6 +405,9 @@ Route::prefix('v1')->group(function (): void {
         ->middleware($productDispatchMiddleware)
         ->group(function (): void {
             Route::get('/catalogo', [ProductDispatchOperationController::class, 'catalog']);
+            Route::get('/logo-tickets', [ProductDispatchTicketLogoController::class, 'show']);
+            Route::post('/logo-tickets', [ProductDispatchTicketLogoController::class, 'update'])
+                ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR');
             Route::prefix('despacho-2')->middleware([
                 'module.enabled:MODULO_DESPACHO_PRODUCTOS_2',
                 'permission:PRODUCTOS_DESPACHO_DESPACHAR',

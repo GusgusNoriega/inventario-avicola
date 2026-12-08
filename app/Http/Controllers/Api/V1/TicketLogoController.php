@@ -19,7 +19,6 @@ class TicketLogoController extends Controller
         'despacho_minorista_2' => 'Despacho minorista 2',
         'gestion_pesadas' => 'Gestión de pesadas',
         'recepcion_pollo_vivo' => 'Recepción de pollo vivo',
-        'despacho_productos' => 'Despacho de productos',
     ];
 
     public function show(Request $request): JsonResponse

@@ -1,5 +1,6 @@
 import { apiRequest } from "./api-client.js";
-import { prepareTicketLogo, ticketLogoHtml } from "./ticket-logo.js";
+import { ticketLogoHtml } from "./ticket-logo.js";
+import { prepareProductDispatchTicketLogo } from "./despacho-productos-ticket-logo.js";
 
 const root = document.querySelector("#productTicketConfiguration");
 
@@ -10,7 +11,7 @@ if (root) {
   const preview = document.querySelector("#productTicketTitlePreview");
   preview.insertAdjacentHTML("beforebegin", ticketLogoHtml());
   const previewLogo = preview.previousElementSibling;
-  prepareTicketLogo(previewLogo, "despacho_productos").catch(() => {
+  prepareProductDispatchTicketLogo(previewLogo, "despacho_1").catch(() => {
     previewLogo.alt = "No se pudo cargar el logo";
     previewLogo.removeAttribute("src");
   });

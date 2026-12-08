@@ -14,12 +14,12 @@
       <div>
         <p class="eyebrow">Configuración</p>
         <h1>Logo de tickets</h1>
-        <p>Configura el logo una sola vez y elige en qué vistas de impresión debe aparecer. Los cambios se aplican a toda la empresa.</p>
+        <p>Configura el logo de los demás módulos y elige en qué vistas aparece. Despacho de productos administra su logo por separado.</p>
       </div>
       <a class="menu-return-btn" href="{{ route('menu') }}">Menú</a>
     </header>
 
-    <form id="logoForm" class="card" aria-busy="true">
+    <form id="logoForm" class="card" aria-busy="true" data-api-endpoint="/logo-tickets">
       <fieldset id="logoControls" disabled>
         <div class="logo-editor">
           <div>
@@ -82,10 +82,6 @@
             <label class="logo-view-option">
               <input type="checkbox" data-logo-view="recepcion_pollo_vivo" checked>
               <span><strong>Recepción de pollo vivo</strong><small>Ticket de recepción</small></span>
-            </label>
-            <label class="logo-view-option">
-              <input type="checkbox" data-logo-view="despacho_productos" checked>
-              <span><strong>Despacho de productos</strong><small>Despacho y reimpresiones</small></span>
             </label>
           </div>
         </section>

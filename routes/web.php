@@ -134,6 +134,11 @@ Route::middleware(['auth', 'active'])->group(function (): void {
                 'despacho-productos-configuracion-ticket',
             )->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR')
                 ->name('despacho-productos.configuracion-ticket');
+            Route::view(
+                '/despacho-productos/configuracion-logo-ticket',
+                'despacho-productos-logo-tickets',
+            )->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR')
+                ->name('despacho-productos.configuracion-logo-ticket');
             Route::view('/despacho-productos/pantalla-cliente', 'despacho-productos-pantalla-cliente')
                 ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR')
                 ->name('despacho-productos.pantalla-cliente');

@@ -119,6 +119,22 @@
           <span class="product-dispatch-menu-action">Configurar <span aria-hidden="true">→</span></span>
         </a>
 
+        <a class="product-dispatch-menu-card card is-ticket" href="{{ route('despacho-productos.configuracion-logo-ticket') }}">
+          <span class="product-dispatch-menu-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false">
+              <path d="M4 6h16v12H4z"></path>
+              <circle cx="9" cy="10" r="2"></circle>
+              <path d="m5 16 4-3 3 2 3-3 4 4M7 3h10M7 21h10"></path>
+            </svg>
+          </span>
+          <span class="product-dispatch-menu-copy">
+            <small>Solo para Despacho de productos</small>
+            <strong>Logo de los tickets</strong>
+            <span>Sube el logo de este módulo y activa su impresión por puesto o al verificar tickets.</span>
+          </span>
+          <span class="product-dispatch-menu-action">Configurar logo <span aria-hidden="true">→</span></span>
+        </a>
+
         <a class="product-dispatch-menu-card card is-history" href="{{ route('despacho-productos.tickets') }}">
           <span class="product-dispatch-menu-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" focusable="false">
