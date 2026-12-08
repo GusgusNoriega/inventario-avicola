@@ -18,7 +18,7 @@ export function printTicketHtml(html, title, options) {
 
     try {
       const logo = printWindow.document?.querySelector(".ticket-logo");
-      if (logo) await prepareTicketLogo(logo);
+      if (logo) await prepareTicketLogo(logo, options.logoView || null);
     } catch {
       frame.remove();
       options.onError?.(new Error("No se pudo cargar el logo del ticket. Vuelve a intentar la impresión."));

@@ -12,6 +12,7 @@ const status = document.getElementById("logoStatus");
 const save = document.getElementById("saveLogo");
 const discard = document.getElementById("discardLogo");
 const restore = document.getElementById("restoreLogo");
+const viewInputs = [...form.querySelectorAll("[data-logo-view]")];
 let saved = null;
 let upload = null;
 let temporaryUrl = null;
@@ -22,8 +23,19 @@ function message(text, error = false) {
   status.classList.toggle("is-error", error);
 }
 
+function draftViews() {
+  return Object.fromEntries(viewInputs.map((input) => [input.dataset.logoView, input.checked]));
+}
+
+function viewsChanged() {
+  if (!saved) return false;
+  const savedViews = saved.views || {};
+  return viewInputs.some((input) => input.checked !== (savedViews[input.dataset.logoView] !== false));
+}
+
 function updateControls(busy = false) {
-  const changed = saved && (upload || restoring || Number(width.value) !== saved.width_mm);
+  const logoChanged = saved && (upload || restoring || Number(width.value) !== saved.width_mm);
+  const changed = saved && (logoChanged || viewsChanged());
   form.setAttribute("aria-busy", String(busy));
   controls.disabled = busy || !saved;
   save.disabled = busy || !changed;
@@ -41,6 +53,10 @@ function resetDraft(original = false) {
   input.value = "";
   restoring = original && Boolean(saved.png);
   width.value = original ? DEFAULT_WIDTH : saved.width_mm;
+  const savedViews = saved.views || {};
+  viewInputs.forEach((input) => {
+    input.checked = savedViews[input.dataset.logoView] !== false;
+  });
   image.src = original ? DEFAULT_LOGO : logoSource(saved);
   name.textContent = !original && saved.png ? "Logo personalizado" : "Logo original";
   updateControls();
@@ -97,6 +113,13 @@ width.addEventListener("input", () => {
   message(save.disabled ? "" : "Vista previa sin guardar.");
 });
 
+viewInputs.forEach((input) => {
+  input.addEventListener("change", () => {
+    updateControls();
+    message(save.disabled ? "" : "Preferencias de impresión sin guardar.");
+  });
+});
+
 restore.addEventListener("click", () => {
   resetDraft(true);
   message(save.disabled ? "" : "Guarda los cambios para volver al logo original.");
@@ -111,20 +134,28 @@ discard.addEventListener("click", () => {
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (save.disabled) return;
+  const logoChanged = Boolean(upload || restoring || Number(width.value) !== saved.width_mm);
+  const visibilityOnly = !logoChanged;
   const body = new FormData();
-  body.set("action", upload ? "replace" : restoring ? "restore" : "resize");
-  body.set("width_mm", width.value);
+  body.set("action", visibilityOnly ? "visibility" : upload ? "replace" : restoring ? "restore" : "resize");
+  if (!visibilityOnly) body.set("width_mm", width.value);
   if (upload) body.set("logo", upload);
+  Object.entries(draftViews()).forEach(([view, enabled]) => {
+    body.set(`views[${view}]`, enabled ? "1" : "0");
+  });
   updateControls(true);
   message("Guardando…");
   try {
     const response = await apiRequest(LOGO_ENDPOINT, { method: "POST", body });
     saved = response.data;
     resetDraft();
-    message("Logo guardado para todos los tickets de la empresa.");
+    message(visibilityOnly
+      ? "Preferencias de impresión guardadas para todas las vistas seleccionadas."
+      : "Logo y preferencias de impresión guardados para la empresa.");
   } catch (error) {
     updateControls();
-    message(error.data?.errors?.logo?.[0] || error.message, true);
+    const errors = error.data?.errors;
+    message(errors ? Object.values(errors).flat().find(Boolean) || error.message : error.message, true);
   }
 });
 

@@ -3039,6 +3039,7 @@ function printRegisteredTicket(ticket) {
   return new Promise((resolve, reject) => {
     printWeightControlTicket(buildRetailTicketPrintData(ticket, ticketMessage, ticketTitle), {
       frameTitle: `Impresión de ${ticket.code}`,
+      logoView: RETAIL_STATION === "2" ? "despacho_minorista_2" : "despacho_minorista_1",
       onSuccess: resolve,
       onError: () => reject(new Error("El ticket quedó guardado, pero no se pudo abrir la ventana de impresión."))
     });

@@ -416,6 +416,7 @@ function printSelectedTicket() {
 
   printWeightControlTicket(buildSelectedTicketPrintData(ticket), {
     frameTitle: `Impresión de ${ticket.code}`,
+    logoView: "gestion_pesadas",
     onSuccess: () => setMessage(`${ticket.code} enviado a la ventana de impresión.`),
     onError: () => setMessage("No se pudo iniciar la impresión del ticket.", true)
   });

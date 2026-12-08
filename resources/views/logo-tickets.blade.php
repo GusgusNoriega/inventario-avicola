@@ -14,7 +14,7 @@
       <div>
         <p class="eyebrow">Configuración</p>
         <h1>Logo de tickets</h1>
-        <p>Se aplica a todos los módulos y sucursales de tu empresa, incluso al reimprimir.</p>
+        <p>Configura el logo una sola vez y elige en qué vistas de impresión debe aparecer. Los cambios se aplican a toda la empresa.</p>
       </div>
       <a class="menu-return-btn" href="{{ route('menu') }}">Menú</a>
     </header>
@@ -52,6 +52,42 @@
             <div>CONTROL DE PESO</div>
           </div>
           <small>Ejemplo de ticket de 80 mm</small>
+        </section>
+        <section class="logo-view-settings" aria-labelledby="logoViewsTitle">
+          <div>
+            <h2 id="logoViewsTitle">Impresión del logo por vista</h2>
+            <p>Activa el logo en las vistas que lo necesitan. Desactívalo para las impresoras lentas; el resto del ticket seguirá imprimiéndose con normalidad.</p>
+          </div>
+          <div class="logo-view-grid" role="group" aria-labelledby="logoViewsTitle">
+            <label class="logo-view-option">
+              <input type="checkbox" data-logo-view="despacho_mayorista_1" checked>
+              <span><strong>Despacho mayorista 1</strong><small>Ticket de cada despacho</small></span>
+            </label>
+            <label class="logo-view-option">
+              <input type="checkbox" data-logo-view="despacho_mayorista_2" checked>
+              <span><strong>Despacho mayorista 2</strong><small>Ticket de cada despacho</small></span>
+            </label>
+            <label class="logo-view-option">
+              <input type="checkbox" data-logo-view="despacho_minorista_1" checked>
+              <span><strong>Despacho minorista 1</strong><small>Ticket de cada despacho</small></span>
+            </label>
+            <label class="logo-view-option">
+              <input type="checkbox" data-logo-view="despacho_minorista_2" checked>
+              <span><strong>Despacho minorista 2</strong><small>Ticket de cada despacho</small></span>
+            </label>
+            <label class="logo-view-option">
+              <input type="checkbox" data-logo-view="gestion_pesadas" checked>
+              <span><strong>Gestión de pesadas</strong><small>Reimpresión de tickets</small></span>
+            </label>
+            <label class="logo-view-option">
+              <input type="checkbox" data-logo-view="recepcion_pollo_vivo" checked>
+              <span><strong>Recepción de pollo vivo</strong><small>Ticket de recepción</small></span>
+            </label>
+            <label class="logo-view-option">
+              <input type="checkbox" data-logo-view="despacho_productos" checked>
+              <span><strong>Despacho de productos</strong><small>Despacho y reimpresiones</small></span>
+            </label>
+          </div>
         </section>
       </fieldset>
       <div class="journey-price-actions">

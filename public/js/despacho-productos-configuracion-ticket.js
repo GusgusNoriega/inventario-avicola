@@ -10,7 +10,7 @@ if (root) {
   const preview = document.querySelector("#productTicketTitlePreview");
   preview.insertAdjacentHTML("beforebegin", ticketLogoHtml());
   const previewLogo = preview.previousElementSibling;
-  prepareTicketLogo(previewLogo).catch(() => {
+  prepareTicketLogo(previewLogo, "despacho_productos").catch(() => {
     previewLogo.alt = "No se pudo cargar el logo";
     previewLogo.removeAttribute("src");
   });

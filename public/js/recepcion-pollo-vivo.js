@@ -3061,6 +3061,7 @@ function printRegisteredTicket(ticket = state.editingTicket) {
     ticketMessage: state.data?.catalog?.ticket_message,
   }), {
     frameTitle: `Impresión de ${ticket.code}`,
+    logoView: "recepcion_pollo_vivo",
     onSuccess: () => setTicketEditorMessage(`${ticket.code} enviado a impresión.`, "success"),
     onError: () => setTicketEditorMessage("No se pudo iniciar la impresión del ticket.", "error"),
   });

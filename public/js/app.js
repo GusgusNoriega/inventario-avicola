@@ -6836,6 +6836,7 @@ async function printDispatchTicket(truckId) {
     await new Promise((resolve, reject) => {
       printWeightControlTicket(wholesalePrintData(data), {
         frameTitle: `Impresión de ${data.code}`,
+        logoView: "despacho_mayorista_1",
         onSuccess: resolve,
         onError: () => reject(new Error("No se pudo iniciar la impresión. El ticket quedó guardado."))
       });

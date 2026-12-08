@@ -7857,6 +7857,7 @@ function printDispatchTicket(truckId) {
 
   printWeightControlTicket(buildDispatchTicketData(truck), {
     frameTitle: `Impresión de ${truck.name}`,
+    logoView: "despacho_mayorista_2",
     onSuccess: () => clearRegisteredTruckColumn(
       truck.id,
       `${ticketCode} enviado a impresión. ${truck.name} está limpia y lista para otro ticket.`

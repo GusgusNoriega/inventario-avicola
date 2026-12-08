@@ -1352,6 +1352,7 @@ function mountProductDispatchTickets() {
           productTicketTitle: ticket.product_ticket_title || state.catalog.product_ticket_title,
           ticketMessage,
           timezone: ticket.branch?.timezone || state.catalog.branch?.timezone,
+          logoView: "despacho_productos",
           onSuccess: () => setMessage(`Ticket ${ticket.code || ticket.codigo || "seleccionado"} enviado a impresión.`, "success"),
           onError: (error) => setMessage(errorMessage(error, "No se pudo reimprimir el ticket."), "error"),
         });

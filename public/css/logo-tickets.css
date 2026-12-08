@@ -46,6 +46,32 @@
   border-radius: 12px;
 }
 .logo-preview h2 { font-size: 1rem; color: #c7d8ed; }
+.logo-view-settings {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 18px;
+  padding-top: 24px;
+  border-top: 1px solid #263b55;
+}
+.logo-view-settings p { margin: 8px 0 0; color: #a9bdd8; line-height: 1.55; }
+.logo-view-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 10px; }
+.logo-view-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  color: white;
+  background: #101e30;
+  border: 1px solid #263b55;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.logo-view-option:has(input:checked) { border-color: #3f7598; background: #102840; }
+.logo-view-option input { flex: 0 0 auto; width: 20px; height: 20px; margin: 1px 0 0; accent-color: #3cc5ef; cursor: pointer; }
+.logo-view-option span { display: grid; gap: 4px; min-width: 0; }
+.logo-view-option strong { line-height: 1.35; }
+.logo-view-option small { color: #a9bdd8; line-height: 1.4; }
 .logo-paper {
   box-sizing: border-box;
   width: min(80mm, 100%);

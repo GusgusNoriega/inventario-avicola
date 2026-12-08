@@ -2006,6 +2006,7 @@ async function saveActiveDraft(shouldPrint = false) {
           productTicketTitle: state.catalog.product_ticket_title,
           ticketMessage: state.catalog.ticket_message,
           timezone: state.catalog.branch?.timezone,
+          logoView: "despacho_productos",
           onSuccess: () => showTicketToast(ticket, true),
           onError: (error) => {
             showTicketToast(ticket, false, errorMessage(error));
@@ -2039,6 +2040,7 @@ function retryPrint() {
       productTicketTitle: state.catalog.product_ticket_title,
       ticketMessage: state.catalog.ticket_message,
       timezone: state.catalog.branch?.timezone,
+      logoView: "despacho_productos",
       onSuccess: () => {
         state.pendingPrintTicket = null;
         showTicketToast(ticket, true);
