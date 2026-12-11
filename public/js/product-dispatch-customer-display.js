@@ -262,6 +262,7 @@ export function buildProductDispatchCustomerDisplayPayload({
   updatedAt,
   printingUntil = 0,
   companyTitle = "",
+  companyImageUrl = "",
   activeList = {},
   preview = {},
   currency = "PEN",
@@ -284,6 +285,7 @@ export function buildProductDispatchCustomerDisplayPayload({
       MAX_TITLE_LENGTH,
       "Despacho de productos"
     ),
+    companyImageUrl: normalizeString(companyImageUrl, 2048),
     activeList: normalizeActiveList(activeList),
     preview: normalizePreview(preview),
     currency: normalizeCurrency(currency),

@@ -366,6 +366,23 @@
         <small id="pddCustomerDisplayTitleStatus" role="status" aria-live="polite"></small>
       </form>
 
+      @if ($secondStation)
+      <form id="pddCustomerDisplayImageForm" class="pdd-customer-display-image-setting">
+        <div class="pdd-customer-display-image-preview" aria-label="Previsualización del logo de la pantalla cliente">
+          <span id="pddCustomerDisplayImageFallback" aria-hidden="true">DP</span>
+          <img id="pddCustomerDisplayImagePreview" alt="Previsualización del logo" hidden>
+        </div>
+        <div class="pdd-customer-display-image-copy">
+          <label for="pddCustomerDisplayImage"><strong>Imagen de pantalla cliente 2</strong></label>
+          <small>Reemplaza el cuadro DP. JPG, PNG o WEBP, hasta 4 MB.</small>
+          <input id="pddCustomerDisplayImage" type="file" accept="image/jpeg,image/png,image/webp">
+        </div>
+        <button id="pddSaveCustomerDisplayImage" type="submit">Guardar imagen</button>
+        <button id="pddRemoveCustomerDisplayImage" class="pdd-customer-display-image-remove" type="button" hidden>Quitar</button>
+        <small id="pddCustomerDisplayImageStatus" role="status" aria-live="polite"></small>
+      </form>
+      @endif
+
       <div class="pdd-theme-setting">
         <span class="pdd-theme-swatch" aria-hidden="true"><i></i><i></i><i></i></span>
         <span><strong>Tema oscuro</strong><small>Fondo negro con acentos de color para trabajar cómodamente.</small></span>

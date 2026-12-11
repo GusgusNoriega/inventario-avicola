@@ -329,6 +329,13 @@ const elements = {
   customerDisplayTitle: document.querySelector("#pddCustomerDisplayTitle"),
   saveCustomerDisplayTitle: document.querySelector("#pddSaveCustomerDisplayTitle"),
   customerDisplayTitleStatus: document.querySelector("#pddCustomerDisplayTitleStatus"),
+  customerDisplayImageForm: document.querySelector("#pddCustomerDisplayImageForm"),
+  customerDisplayImage: document.querySelector("#pddCustomerDisplayImage"),
+  customerDisplayImagePreview: document.querySelector("#pddCustomerDisplayImagePreview"),
+  customerDisplayImageFallback: document.querySelector("#pddCustomerDisplayImageFallback"),
+  saveCustomerDisplayImage: document.querySelector("#pddSaveCustomerDisplayImage"),
+  removeCustomerDisplayImage: document.querySelector("#pddRemoveCustomerDisplayImage"),
+  customerDisplayImageStatus: document.querySelector("#pddCustomerDisplayImageStatus"),
   zoomOut: document.querySelector("#pddZoomOut"),
   zoomValue: document.querySelector("#pddZoomValue"),
   zoomIn: document.querySelector("#pddZoomIn"),
@@ -366,6 +373,7 @@ const state = {
   wastePresetSaving: false,
   quickProductSaving: false,
   customerDisplayTitleSaving: false,
+  customerDisplayImageSaving: false,
   quickProductSelection: [],
   storageKey: null,
   loading: true,
@@ -402,6 +410,7 @@ let productCustomerDisplayStorageTimer = null;
 let productCustomerDisplayHeartbeatTimer = null;
 let productCustomerDisplayWindow = null;
 let productCustomerDisplayWindowUrl = "";
+let customerDisplayImagePreviewObjectUrl = null;
 const productCustomerDisplayPrintJobs = new Map();
 
 function readCustomerDisplayPricesPreference() {
@@ -590,6 +599,9 @@ function buildCurrentProductCustomerDisplayState() {
     updatedAt: new Date().toISOString(),
     printingUntil: Math.max(0, ...productCustomerDisplayPrintJobs.values()),
     companyTitle: state.catalog.customer_display_title,
+    ...(stationNumber === 2
+      ? { companyImageUrl: state.catalog.customer_display_image_url }
+      : {}),
     activeList: {
       number: state.activeIndex + 1,
       customer: client?.name || "Venta al público",
@@ -2268,6 +2280,132 @@ function renderCustomerDisplayTitleSetting() {
   elements.customerDisplayTitle.value = state.catalog.customer_display_title;
 }
 
+function renderCustomerDisplayImageSetting(source = state.catalog.customer_display_image_url) {
+  if (!elements.customerDisplayImagePreview) return;
+
+  const imageSource = String(source || "").trim();
+  const image = elements.customerDisplayImagePreview;
+  image.onload = null;
+  image.onerror = null;
+
+  if (!imageSource) {
+    image.hidden = true;
+    image.removeAttribute("src");
+    elements.customerDisplayImageFallback.hidden = false;
+    elements.removeCustomerDisplayImage.hidden = true;
+    return;
+  }
+
+  elements.removeCustomerDisplayImage.hidden = !state.catalog.customer_display_image_url;
+  image.hidden = true;
+  elements.customerDisplayImageFallback.hidden = false;
+  image.onload = () => {
+    image.hidden = false;
+    elements.customerDisplayImageFallback.hidden = true;
+  };
+  image.onerror = () => {
+    image.hidden = true;
+    elements.customerDisplayImageFallback.hidden = false;
+  };
+  image.src = imageSource;
+}
+
+function resetCustomerDisplayImageSelection() {
+  if (customerDisplayImagePreviewObjectUrl) {
+    URL.revokeObjectURL(customerDisplayImagePreviewObjectUrl);
+    customerDisplayImagePreviewObjectUrl = null;
+  }
+  elements.customerDisplayImage.value = "";
+}
+
+function handleCustomerDisplayImageSelection() {
+  const imageFile = elements.customerDisplayImage.files?.[0];
+  if (!imageFile) {
+    renderCustomerDisplayImageSetting();
+    return;
+  }
+
+  if (customerDisplayImagePreviewObjectUrl) {
+    URL.revokeObjectURL(customerDisplayImagePreviewObjectUrl);
+  }
+  customerDisplayImagePreviewObjectUrl = URL.createObjectURL(imageFile);
+  renderCustomerDisplayImageSetting(customerDisplayImagePreviewObjectUrl);
+  elements.customerDisplayImageStatus.textContent = "Previsualización lista. Guarda para mostrarla al cliente.";
+}
+
+async function saveCustomerDisplayImage(event) {
+  event.preventDefault();
+  if (state.customerDisplayImageSaving) return;
+
+  const imageFile = elements.customerDisplayImage.files?.[0];
+  if (!imageFile) {
+    elements.customerDisplayImageStatus.textContent = "Selecciona una imagen primero.";
+    return;
+  }
+
+  state.customerDisplayImageSaving = true;
+  elements.saveCustomerDisplayImage.disabled = true;
+  elements.removeCustomerDisplayImage.disabled = true;
+  elements.customerDisplayImage.disabled = true;
+  elements.customerDisplayImageStatus.textContent = "Guardando imagen…";
+
+  try {
+    const body = new FormData();
+    body.append("image", imageFile);
+    const response = await apiRequest(`${apiBase}/configuracion/imagen-pantalla-cliente`, {
+      method: "POST",
+      body
+    });
+    state.catalog.customer_display_image_url = String(
+      response?.data?.customer_display_image_url || ""
+    );
+    resetCustomerDisplayImageSelection();
+    renderCustomerDisplayImageSetting();
+    publishProductCustomerDisplayState(true);
+    elements.customerDisplayImageStatus.textContent = "Imagen guardada.";
+  } catch (error) {
+    elements.customerDisplayImageStatus.textContent = errorMessage(error);
+  } finally {
+    state.customerDisplayImageSaving = false;
+    elements.saveCustomerDisplayImage.disabled = false;
+    elements.removeCustomerDisplayImage.disabled = false;
+    elements.customerDisplayImage.disabled = false;
+  }
+}
+
+async function removeCustomerDisplayImage() {
+  if (state.customerDisplayImageSaving || !state.catalog.customer_display_image_url) return;
+
+  state.customerDisplayImageSaving = true;
+  elements.saveCustomerDisplayImage.disabled = true;
+  elements.removeCustomerDisplayImage.disabled = true;
+  elements.customerDisplayImage.disabled = true;
+  elements.customerDisplayImageStatus.textContent = "Quitando imagen…";
+
+  try {
+    const body = new FormData();
+    body.append("remove_image", "1");
+    const response = await apiRequest(`${apiBase}/configuracion/imagen-pantalla-cliente`, {
+      method: "POST",
+      body
+    });
+    state.catalog.customer_display_image_url = String(
+      response?.data?.customer_display_image_url || ""
+    );
+    resetCustomerDisplayImageSelection();
+    renderCustomerDisplayImageSetting();
+    publishProductCustomerDisplayState(true);
+    elements.customerDisplayImageStatus.textContent = "Imagen quitada. Se mostrará DP en la pantalla cliente.";
+  } catch (error) {
+    elements.customerDisplayImageStatus.textContent = errorMessage(error);
+  } finally {
+    state.customerDisplayImageSaving = false;
+    elements.saveCustomerDisplayImage.disabled = false;
+    elements.removeCustomerDisplayImage.disabled = false;
+    elements.customerDisplayImage.disabled = false;
+  }
+}
+
 async function saveCustomerDisplayTitle(event) {
   event.preventDefault();
   if (
@@ -2586,8 +2724,10 @@ elements.openViewSettings.addEventListener("click", () => {
   resetQuickProductSettings();
   renderWastePresetSettings();
   renderCustomerDisplayTitleSetting();
+  renderCustomerDisplayImageSetting();
   elements.wastePresetStatus.textContent = "";
   elements.customerDisplayTitleStatus.textContent = "";
+  if (elements.customerDisplayImageStatus) elements.customerDisplayImageStatus.textContent = "";
   openDialog(elements.viewDialog, state.appScale === APP_SCALE_LEVELS.at(-1) ? elements.zoomOut : elements.zoomIn);
 });
 elements.quickProductForm.addEventListener("submit", saveQuickProducts);
@@ -2602,6 +2742,9 @@ elements.quickProductResults.addEventListener("click", (event) => {
 });
 elements.wastePresetForm.addEventListener("submit", saveWastePresets);
 elements.customerDisplayTitleForm.addEventListener("submit", saveCustomerDisplayTitle);
+elements.customerDisplayImageForm?.addEventListener("submit", saveCustomerDisplayImage);
+elements.customerDisplayImage?.addEventListener("change", handleCustomerDisplayImageSelection);
+elements.removeCustomerDisplayImage?.addEventListener("click", removeCustomerDisplayImage);
 elements.zoomOut.addEventListener("click", () => stepAppScale(-1));
 elements.zoomIn.addEventListener("click", () => stepAppScale(1));
 elements.zoomReset.addEventListener("click", () => applyAppScale(100));

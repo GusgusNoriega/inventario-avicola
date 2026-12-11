@@ -415,6 +415,8 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('/catalogo', [ProductDispatchOperationController::class, 'catalog'])
                     ->defaults('product_station', 2);
                 Route::put('/configuracion', [ProductDispatchOperationController::class, 'updateConfiguration']);
+                Route::post('/configuracion/imagen-pantalla-cliente', [ProductDispatchOperationController::class, 'updateCustomerDisplayImage']);
+                Route::get('/imagen-pantalla-cliente', [ProductDispatchOperationController::class, 'customerDisplayImage']);
                 Route::post('/tickets', [ProductDispatchOperationController::class, 'store'])
                     ->defaults('product_station', 2);
             });

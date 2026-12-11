@@ -30,6 +30,8 @@ const STORAGE_KEY = buildProductDispatchCustomerDisplayStorageKey(
 
 const elements = {
   title: document.getElementById("productCustomerDisplayTitle"),
+  brandImage: document.getElementById("productCustomerDisplayBrandImage"),
+  brandInitial: document.getElementById("productCustomerDisplayBrandInitial"),
   status: document.getElementById("productCustomerDisplayStatus"),
   liveHeading: document.getElementById("productCustomerDisplayLiveHeading"),
   liveNet: document.getElementById("productCustomerDisplayLiveNet"),
@@ -114,6 +116,47 @@ function safeImageSource(value) {
   } catch {
     return "";
   }
+}
+
+function renderCompanyImage(value, companyTitle) {
+  const image = elements.brandImage;
+  const source = safeImageSource(value);
+  const currentSource = image.dataset.displaySource || "";
+
+  if (!source) {
+    image.hidden = true;
+    image.removeAttribute("src");
+    image.onload = null;
+    image.onerror = null;
+    delete image.dataset.displaySource;
+    elements.brandInitial.hidden = false;
+    return;
+  }
+
+  if (currentSource === source) {
+    if (image.complete) {
+      const loaded = image.naturalWidth > 0;
+      image.hidden = !loaded;
+      elements.brandInitial.hidden = loaded;
+    }
+    return;
+  }
+
+  image.hidden = true;
+  elements.brandInitial.hidden = false;
+  image.dataset.displaySource = source;
+  image.alt = `Imagen de ${companyTitle || "la empresa"}`;
+  image.onload = () => {
+    if (image.dataset.displaySource !== source) return;
+    image.hidden = false;
+    elements.brandInitial.hidden = true;
+  };
+  image.onerror = () => {
+    if (image.dataset.displaySource !== source) return;
+    image.hidden = true;
+    elements.brandInitial.hidden = false;
+  };
+  image.src = source;
 }
 
 function renderCurrentProduct(currentProduct, showCurrentProductPrice, currency) {
@@ -336,6 +379,7 @@ function renderPayload(payload) {
 
   const companyTitle = String(payload.companyTitle || "Despacho de productos");
   elements.title.textContent = companyTitle;
+  renderCompanyImage(payload.companyImageUrl, companyTitle);
   document.title = `${companyTitle} | Sistema Pollos`;
   elements.status.textContent = "En vivo";
   elements.status.classList.remove("is-waiting");

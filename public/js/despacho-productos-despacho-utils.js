@@ -204,7 +204,12 @@ export function normalizeCatalog(payload = {}) {
       || source.empresa?.nombre_comercial
       || source.empresa?.razon_social
       || "Despacho de productos"
-    ).trim().slice(0, 120) || "Despacho de productos"
+    ).trim().slice(0, 120) || "Despacho de productos",
+    customer_display_image_url: String(
+      source.customer_display_image_url
+      || source.imagen_pantalla_cliente_url
+      || ""
+    ).trim()
   };
 }
 

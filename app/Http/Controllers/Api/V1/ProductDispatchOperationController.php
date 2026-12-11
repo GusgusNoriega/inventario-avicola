@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\ProductDispatch\DeleteProductDispatchTicketRequest;
 use App\Http\Requests\ProductDispatch\ListProductDispatchTicketsRequest;
 use App\Http\Requests\ProductDispatch\StoreProductDispatchTicketRequest;
+use App\Http\Requests\ProductDispatch\UpdateProductDispatchCustomerDisplayImageRequest;
 use App\Http\Requests\ProductDispatch\UpdateProductDispatchConfigurationRequest;
 use App\Http\Requests\ProductDispatch\UpdateProductDispatchTicketRequest;
 use App\Models\Balanza;
@@ -22,6 +23,8 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProductDispatchOperationController extends Controller
 {
@@ -120,6 +123,9 @@ class ProductDispatchOperationController extends Controller
                 'quick_products' => $quickProducts,
                 'quick_products_configured' => $dispatchConfiguration['quick_products_configured'],
                 'customer_display_title' => $dispatchConfiguration['customer_display_title'],
+                'customer_display_image_url' => (int) $request->route('product_station', 1) === 2
+                    ? $dispatchConfiguration['customer_display_image_url']
+                    : null,
                 'branch' => [
                     'id' => (int) $branch->id,
                     'name' => $branch->nombre,
@@ -157,6 +163,41 @@ class ProductDispatchOperationController extends Controller
         return response()->json([
             'message' => 'Configuración de despacho actualizada correctamente.',
             'data' => $configuration,
+        ]);
+    }
+
+    public function updateCustomerDisplayImage(
+        UpdateProductDispatchCustomerDisplayImageRequest $request,
+    ): JsonResponse {
+        $companyId = $this->context->companyId($request);
+        $branch = $this->context->branch($request);
+        $configuration = $this->configuration->updateCustomerDisplayImage(
+            $companyId,
+            (int) $branch->id,
+            $request->file('image'),
+            $request->boolean('remove_image'),
+        );
+
+        return response()->json([
+            'message' => 'Imagen de la pantalla cliente actualizada correctamente.',
+            'data' => $configuration,
+        ]);
+    }
+
+    public function customerDisplayImage(Request $request): StreamedResponse
+    {
+        $companyId = $this->context->companyId($request);
+        $branch = $this->context->branch($request);
+        $path = $this->configuration->customerDisplayImagePath(
+            $companyId,
+            (int) $branch->id,
+        );
+
+        abort_unless($path && Storage::disk('public')->exists($path), 404);
+
+        return Storage::disk('public')->response($path, null, [
+            'Cache-Control' => 'private, no-store, max-age=0',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 

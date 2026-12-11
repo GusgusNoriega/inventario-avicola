@@ -10,7 +10,10 @@
 <body class="pdcd-page" data-station="{{ $productStation ?? 1 }}" data-authenticated-user-id="{{ auth()->id() ?? '' }}">
   <main class="pdcd-shell">
     <header class="pdcd-header">
-      <span class="pdcd-mark" aria-hidden="true">DP</span>
+      <div class="pdcd-brand-image-wrap">
+        <span id="productCustomerDisplayBrandInitial" class="pdcd-mark" aria-hidden="true">DP</span>
+        <img id="productCustomerDisplayBrandImage" class="pdcd-brand-image" alt="" hidden>
+      </div>
       <h1 id="productCustomerDisplayTitle">Despacho de productos</h1>
       <div class="pdcd-actions">
         <span id="productCustomerDisplayStatus" class="pdcd-status is-waiting" role="status" aria-live="polite">Esperando despacho</span>

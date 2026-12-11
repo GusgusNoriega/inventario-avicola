@@ -4,8 +4,12 @@ namespace App\Services;
 
 use App\Models\ConfiguracionDespachoProducto;
 use App\Models\ProductoDespacho;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
+use Throwable;
 
 class ProductDispatchConfigurationService
 {
@@ -18,6 +22,7 @@ class ProductDispatchConfigurationService
      *     quick_product_ids: list<int>,
      *     quick_products_configured: bool,
      *     customer_display_title: string,
+     *     customer_display_image_url: ?string,
      *     product_ticket_title: string
      * }
      */
@@ -40,6 +45,7 @@ class ProductDispatchConfigurationService
      *     quick_product_ids: list<int>,
      *     quick_products_configured: bool,
      *     customer_display_title: string,
+     *     customer_display_image_url: ?string,
      *     product_ticket_title: string
      * }
      */
@@ -148,6 +154,86 @@ class ProductDispatchConfigurationService
         return $this->configuration($companyId, $branchId);
     }
 
+    /**
+     * @return array{
+     *     waste_presets: list<int>,
+     *     quick_product_ids: list<int>,
+     *     quick_products_configured: bool,
+     *     customer_display_title: string,
+     *     customer_display_image_url: ?string,
+     *     product_ticket_title: string
+     * }
+     */
+    public function updateCustomerDisplayImage(
+        int $companyId,
+        int $branchId,
+        ?UploadedFile $image,
+        bool $removeImage,
+    ): array {
+        if (! $image && ! $removeImage) {
+            throw ValidationException::withMessages([
+                'image' => 'Selecciona una imagen o indica que deseas quitarla.',
+            ]);
+        }
+
+        $this->ensureDefaults($companyId, $branchId);
+        $newPath = null;
+        $obsoletePath = null;
+
+        try {
+            DB::transaction(function () use (
+                $companyId,
+                $branchId,
+                $image,
+                &$newPath,
+                &$obsoletePath,
+            ): void {
+                $configuration = ConfiguracionDespachoProducto::query()
+                    ->where('empresa_id', $companyId)
+                    ->where('sucursal_id', $branchId)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $obsoletePath = $configuration->imagen_pantalla_cliente_path;
+
+                if ($image) {
+                    $newPath = $image->store(
+                        "despacho-productos/{$companyId}/pantalla-cliente/{$branchId}",
+                        'public',
+                    );
+
+                    if (! is_string($newPath) || $newPath === '') {
+                        throw new RuntimeException('No se pudo guardar la imagen de la pantalla cliente.');
+                    }
+                }
+
+                $configuration->update([
+                    'imagen_pantalla_cliente_path' => $image ? $newPath : null,
+                ]);
+            }, 3);
+        } catch (Throwable $exception) {
+            if ($newPath) {
+                Storage::disk('public')->delete($newPath);
+            }
+
+            throw $exception;
+        }
+
+        if ($obsoletePath && $obsoletePath !== $newPath) {
+            Storage::disk('public')->delete($obsoletePath);
+        }
+
+        return $this->configuration($companyId, $branchId);
+    }
+
+    public function customerDisplayImagePath(int $companyId, int $branchId): ?string
+    {
+        return ConfiguracionDespachoProducto::query()
+            ->where('empresa_id', $companyId)
+            ->where('sucursal_id', $branchId)
+            ->value('imagen_pantalla_cliente_path');
+    }
+
     public function ensureDefaults(int $companyId, int $branchId): void
     {
         $branchExists = DB::table('sucursales')
@@ -181,6 +267,7 @@ class ProductDispatchConfigurationService
      *     quick_product_ids: list<int>,
      *     quick_products_configured: bool,
      *     customer_display_title: string,
+     *     customer_display_image_url: ?string,
      *     product_ticket_title: string
      * }
      */
@@ -201,6 +288,10 @@ class ProductDispatchConfigurationService
                 $configuration,
                 $companyId,
             ),
+            'customer_display_image_url' => $configuration->imagen_pantalla_cliente_path
+                ? '/api/v1/despacho-productos/despacho-2/imagen-pantalla-cliente?v='
+                    .$configuration->updated_at?->timestamp
+                : null,
             'product_ticket_title' => $this->effectiveProductTicketTitle(
                 $configuration,
                 $companyId,
