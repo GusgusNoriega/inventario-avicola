@@ -21,6 +21,7 @@ const elements = {
   collectionsByCollector: byId("cashRegisterCollectionsByCollector"),
   expense: byId("cashRegisterExpense"),
   net: byId("cashRegisterNet"),
+  currentBalance: byId("cashRegisterCurrentBalance"),
   refresh: byId("cashRegisterRefresh"),
   listMessage: byId("cashRegisterListMessage"),
   list: byId("cashRegisterList"),
@@ -214,6 +215,8 @@ function resetSummary() {
   elements.collectionsByCollector.innerHTML = '<li class="is-empty">Sin deuda pendiente hasta la fecha seleccionada</li>';
   elements.expense.textContent = formatMoney(0, currency);
   elements.net.textContent = formatMoney(0, currency);
+  elements.currentBalance.textContent = formatMoney(0, currency);
+  elements.currentBalance.classList.remove("is-negative");
 }
 
 function counterpartDescription(record) {
@@ -426,6 +429,8 @@ function applySummary(summary = {}) {
   elements.expense.textContent = formatMoney(summary.egresos || 0, currency);
   elements.net.textContent = formatMoney(summary.total || 0, currency);
   elements.net.classList.toggle("is-negative", Number(summary.total || 0) < 0);
+  elements.currentBalance.textContent = formatMoney(summary.saldo_actual_caja || 0, currency);
+  elements.currentBalance.classList.toggle("is-negative", Number(summary.saldo_actual_caja || 0) < 0);
 }
 
 async function loadCatalog() {

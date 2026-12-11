@@ -71,6 +71,7 @@ class CashRegisterQueryService
             $to,
             $timezone,
         );
+        $currentBalance = $this->currentBalance($companyId, (int) $cashRegister->id);
         $income = '0.00';
         $expense = '0.00';
         foreach ($formatted as $movement) {
@@ -89,6 +90,7 @@ class CashRegisterQueryService
                 'egresos' => $expense,
                 'total' => FinancialMoney::subtract($income, $expense),
                 'neto' => FinancialMoney::subtract($income, $expense),
+                'saldo_actual_caja' => $currentBalance,
                 'cobranzas_por_cobrador' => $collectionsByCollector,
                 'moneda' => $cashRegister->moneda,
                 'fecha' => $filters['fecha'],
@@ -207,6 +209,25 @@ class CashRegisterQueryService
             ])
             ->values()
             ->all();
+    }
+
+    private function currentBalance(int $companyId, int $cashRegisterId): string
+    {
+        $balance = DB::table('pagos as pago')
+            ->where('pago.empresa_id', $companyId)
+            ->where('pago.estado', Pago::STATUS_REGISTERED)
+            ->whereNull('pago.reversa_de_pago_id')
+            ->where(function (Builder $query) use ($cashRegisterId): void {
+                $query->where('pago.cuenta_origen_id', $cashRegisterId)
+                    ->orWhere('pago.cuenta_destino_id', $cashRegisterId);
+            })
+            ->selectRaw(
+                'COALESCE(SUM(CASE WHEN pago.cuenta_destino_id = ? THEN pago.importe ELSE -pago.importe END), 0) as saldo',
+                [$cashRegisterId],
+            )
+            ->value('saldo');
+
+        return FinancialMoney::normalize((string) ($balance ?? 0));
     }
 
     private function query(

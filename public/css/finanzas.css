@@ -2661,6 +2661,14 @@ body.fin-page {
 .fin-cash-summary-net > strong { color: #78ddff; }
 .fin-cash-summary-net > strong.is-negative { color: #ff9c9c; }
 
+.fin-cash-summary-balance {
+  border-color: rgba(54, 216, 128, .38);
+  background: linear-gradient(145deg, rgba(19, 55, 42, .72), rgba(8, 21, 19, .98));
+}
+
+.fin-cash-summary-balance > strong { color: #75efad; }
+.fin-cash-summary-balance > strong.is-negative { color: #ff9c9c; }
+
 .fin-cash-ledger {
   margin-top: 11px;
   padding: 20px;

@@ -75,6 +75,11 @@
         <small>Ingresos menos gastos</small>
         <strong id="cashRegisterNet">S/ 0.00</strong>
       </article>
+      <article class="fin-summary-card fin-cash-summary-balance">
+        <span>Saldo actual de la caja</span>
+        <small>Saldo inicial + ingresos − egresos acumulados</small>
+        <strong id="cashRegisterCurrentBalance">S/ 0.00</strong>
+      </article>
     </section>
 
     <section class="fin-card fin-cash-ledger" aria-labelledby="cashRegisterLedgerTitle">
