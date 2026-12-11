@@ -22,6 +22,10 @@ use Illuminate\Validation\ValidationException;
 
 class RetailDispatchService
 {
+    public const TURKEY_TRAY_CODE = 'JABA_PAVO_9KG';
+
+    public const TURKEY_TRAY_TARE_KG = 2.500;
+
     public function __construct(
         private readonly RetailConfigurationService $configuration,
         private readonly ScaleReadingService $scaleReadings,
@@ -307,7 +311,9 @@ class RetailDispatchService
                 $trayCount = (int) $weighing['tray_count'];
                 $birdsPerTray = (int) $weighing['birds_per_tray'];
                 $birdCount = $birdsPerTray * max($trayCount, 1);
-                $trayWeight = round((float) $tray->peso_kg, 3);
+                $trayWeight = $type->codigo === TipoPollo::TURKEY
+                    ? self::TURKEY_TRAY_TARE_KG
+                    : round((float) $tray->peso_kg, 3);
                 $readWeight = round((float) $weighing['read_weight_kg'], 3);
                 $additionalGramsPerBird = $type->codigo === TipoPollo::CHICKEN_PROCESSED
                     ? 0

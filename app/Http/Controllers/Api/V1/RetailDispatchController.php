@@ -113,7 +113,9 @@ class RetailDispatchController extends Controller
                         'id' => $tray->id,
                         'code' => $tray->codigo,
                         'name' => $tray->nombre,
-                        'weight_kg' => (float) $tray->peso_kg,
+                        'weight_kg' => $tray->codigo === RetailDispatchService::TURKEY_TRAY_CODE
+                            ? RetailDispatchService::TURKEY_TRAY_TARE_KG
+                            : (float) $tray->peso_kg,
                         'bird_capacity' => $tray->capacidad_aves,
                     ])
                     ->values(),
