@@ -45,6 +45,8 @@ class TicketWeighingManagementController extends Controller
     {
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
         ]);
         $branch = $this->context->branch($request);
         $currentOperatingDate = $this->currentOperatingDate(
@@ -53,9 +55,15 @@ class TicketWeighingManagementController extends Controller
         );
         $isAdministrator = $request->user()?->isAdministrator() === true;
         $search = trim((string) ($filters['search'] ?? ''));
+        $dateFrom = $filters['date_from'] ?? null;
+        $dateTo = $filters['date_to'] ?? null;
 
         $tickets = TicketDespacho::query()
-            ->whereHas('jornada', fn (Builder $query) => $query->where('sucursal_id', $branch->id))
+            ->whereHas('jornada', function (Builder $query) use ($branch, $dateFrom, $dateTo): void {
+                $query->where('sucursal_id', $branch->id)
+                    ->when($dateFrom !== null, fn (Builder $query) => $query->whereDate('fecha_operativa', '>=', $dateFrom))
+                    ->when($dateTo !== null, fn (Builder $query) => $query->whereDate('fecha_operativa', '<=', $dateTo));
+            })
             ->where('estado', '!=', TicketDespacho::STATUS_VOIDED)
             ->whereHas('pesadas', fn (Builder $query) => $query->where('estado', Pesada::STATUS_ACTIVE))
             ->when($search !== '', function (Builder $query) use ($search): void {

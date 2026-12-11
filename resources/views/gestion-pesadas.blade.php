@@ -16,6 +16,14 @@
           Número de ticket o cliente registrado
           <input id="ticketSearchInput" type="search" maxlength="100" autocomplete="off" placeholder="Busca tickets mayoristas, minoristas o ventas externas por número">
         </label>
+        <label class="field weighing-date-filter weighing-date-from">
+          Fecha operativa desde
+          <input id="ticketDateFrom" type="date" aria-label="Fecha operativa desde">
+        </label>
+        <label class="field weighing-date-filter weighing-date-to">
+          Fecha operativa hasta
+          <input id="ticketDateTo" type="date" aria-label="Fecha operativa hasta">
+        </label>
         <button class="btn btn-primary directory-btn" type="submit">Buscar</button>
         <button id="ticketSearchClear" class="btn btn-ghost directory-btn" type="button">Limpiar</button>
         <a class="menu-return-btn weighing-menu-btn" href="{{ route('menu') }}">

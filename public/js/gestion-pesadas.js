@@ -5,6 +5,7 @@ const root = document.querySelector("[data-weighing-management]");
 const RETAIL_CHANNEL = "MINORISTA";
 const PENDING_DELIVERY_MODE = "PENDING_ASSIGNMENT";
 const WHOLESALE_TWO_SOURCE_MODULE = "MODULO_DESPACHO_MAYORISTA_2";
+const INVALID_TICKET_DATE_RANGE_MESSAGE = "La fecha hasta debe ser igual o posterior a la fecha desde.";
 const WHOLESALE_TWO_CHICKEN_VARIANTS = Object.freeze([
   { code: "MACHO", label: "Pollo vivo macho", shortLabel: "PV-M", typeCode: "POLLO_VIVO", sex: "MACHO", presentation: null },
   { code: "HEMBRA", label: "Pollo vivo hembra", shortLabel: "PV-H", typeCode: "POLLO_VIVO", sex: "HEMBRA", presentation: null },
@@ -27,6 +28,8 @@ const elements = {
   message: document.getElementById("weighingManagementMessage"),
   searchForm: document.getElementById("ticketSearchForm"),
   searchInput: document.getElementById("ticketSearchInput"),
+  dateFrom: document.getElementById("ticketDateFrom"),
+  dateTo: document.getElementById("ticketDateTo"),
   searchClear: document.getElementById("ticketSearchClear"),
   resultCount: document.getElementById("ticketResultsCount"),
   resultList: document.getElementById("ticketResultsList"),
@@ -93,6 +96,7 @@ const state = {
   voidingTicket: null,
   searchTimer: null,
   searching: false,
+  searchQueued: false,
   saving: false
 };
 
@@ -441,6 +445,15 @@ function getErrorMessage(error, fallback = "No se pudo completar la solicitud.")
   return validation || error?.message || fallback;
 }
 
+function isTicketDateRangeValid() {
+  const dateFrom = elements.dateFrom.value;
+  const dateTo = elements.dateTo.value;
+  const invalid = Boolean(dateFrom && dateTo && dateTo < dateFrom);
+  elements.dateTo.setCustomValidity(invalid ? INVALID_TICKET_DATE_RANGE_MESSAGE : "");
+  elements.dateTo.toggleAttribute("aria-invalid", invalid);
+  return !invalid;
+}
+
 function renderTicketResults() {
   elements.resultCount.textContent = formatNumber(state.tickets.length);
 
@@ -448,7 +461,7 @@ function renderTicketResults() {
     elements.resultList.innerHTML = `
       <div class="weighing-results-empty">
         <strong>Sin resultados</strong>
-        <span>Prueba con otro número de ticket o nombre de cliente.</span>
+        <span>Prueba con otro ticket, cliente o rango de fechas.</span>
       </div>
     `;
     return;
@@ -656,9 +669,21 @@ function renderSelectedTicket() {
 }
 
 async function searchTickets(showStatus = true) {
-  if (state.searching) {
+  if (!isTicketDateRangeValid()) {
+    setMessage(INVALID_TICKET_DATE_RANGE_MESSAGE, true);
+    if (showStatus) {
+      elements.dateTo.reportValidity();
+    }
     return;
   }
+
+  if (state.searching) {
+    state.searchQueued = true;
+    return;
+  }
+
+  const dateFrom = elements.dateFrom.value;
+  const dateTo = elements.dateTo.value;
 
   state.searching = true;
   elements.resultList.classList.add("is-loading");
@@ -668,10 +693,22 @@ async function searchTickets(showStatus = true) {
 
   try {
     const query = elements.searchInput.value.trim();
-    const suffix = query ? `?search=${encodeURIComponent(query)}` : "";
+    const params = new URLSearchParams();
+    if (query) params.set("search", query);
+    if (dateFrom) params.set("date_from", dateFrom);
+    if (dateTo) params.set("date_to", dateTo);
+    const encodedParams = params.toString();
+    const suffix = encodedParams ? `?${encodedParams}` : "";
     const response = await apiRequest(`/operacion/gestion-pesadas${suffix}`);
     state.tickets = response.data?.tickets || [];
-    renderTicketResults();
+    const selectedTicketStillMatches = state.selectedTicket
+      && state.tickets.some((ticket) => Number(ticket.id) === Number(state.selectedTicket.id));
+    if (state.selectedTicket && !selectedTicketStillMatches) {
+      state.selectedTicket = null;
+      renderSelectedTicket();
+    } else {
+      renderTicketResults();
+    }
     if (showStatus) {
       setMessage("");
     }
@@ -682,6 +719,10 @@ async function searchTickets(showStatus = true) {
   } finally {
     state.searching = false;
     elements.resultList.classList.remove("is-loading");
+    if (state.searchQueued) {
+      state.searchQueued = false;
+      void searchTickets(false);
+    }
   }
 }
 
@@ -1129,8 +1170,21 @@ function bindEvents() {
     window.clearTimeout(state.searchTimer);
     state.searchTimer = window.setTimeout(() => void searchTickets(false), 350);
   });
+  [elements.dateFrom, elements.dateTo].forEach((input) => {
+    input.addEventListener("input", () => {
+      if (isTicketDateRangeValid() && elements.message.textContent === INVALID_TICKET_DATE_RANGE_MESSAGE) {
+        setMessage("");
+      }
+      window.clearTimeout(state.searchTimer);
+      state.searchTimer = window.setTimeout(() => void searchTickets(false), 250);
+    });
+  });
   elements.searchClear.addEventListener("click", () => {
     elements.searchInput.value = "";
+    elements.dateFrom.value = "";
+    elements.dateTo.value = "";
+    elements.dateTo.setCustomValidity("");
+    elements.dateTo.removeAttribute("aria-invalid");
     elements.searchInput.focus();
     void searchTickets();
   });

@@ -8669,8 +8669,8 @@ body.customer-history-page {
 
 .weighing-search-form {
   display: grid;
-  grid-template-columns: auto minmax(300px, 1fr) auto auto auto;
-  grid-template-areas: "title search submit clear menu";
+  grid-template-columns: auto minmax(260px, 1fr) minmax(135px, 0.38fr) minmax(135px, 0.38fr) auto auto auto;
+  grid-template-areas: "title search date-from date-to submit clear menu";
   gap: 10px;
   align-items: end;
 }
@@ -8688,6 +8688,14 @@ body.customer-history-page {
 
 .weighing-search-form .field {
   grid-area: search;
+}
+
+.weighing-search-form .weighing-date-from {
+  grid-area: date-from;
+}
+
+.weighing-search-form .weighing-date-to {
+  grid-area: date-to;
 }
 
 .weighing-search-form > .btn-primary {
@@ -9256,13 +9264,17 @@ body.customer-history-page {
   }
 }
 
-@media (max-width: 1000px) {
+@media (max-width: 1100px) {
   .weighing-search-form {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
     grid-template-areas:
       "title title title menu"
-      "search search submit clear";
+      "search search submit clear"
+      "date-from date-to . .";
   }
+}
+
+@media (max-width: 1000px) {
 
   .weighing-management-layout {
     grid-template-columns: 1fr;
@@ -9296,6 +9308,7 @@ body.customer-history-page {
     grid-template-areas:
       "title menu"
       "search search"
+      "date-from date-to"
       "submit clear";
   }
 
