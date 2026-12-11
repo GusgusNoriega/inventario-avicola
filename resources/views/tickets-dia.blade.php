@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   @include('partials.pwa')
   <title>Resumen de la jornada | Sistema Pollos</title>
-  <link rel="stylesheet" href="{{ asset('css/style.css') }}">
+  <link rel="stylesheet" href="{{ asset('css/style.css') }}?v={{ filemtime(public_path('css/style.css')) }}">
 </head>
 <body class="customer-history-page daily-tickets-page">
   <main class="customer-history-view daily-tickets-view" data-daily-tickets>
@@ -33,6 +33,14 @@
           Jornada a consultar
           <input id="dailyJourneyDate" name="date" type="date" required>
         </label>
+        <label>
+          Módulo de despacho
+          <select id="dailyJourneyStation" name="retail_station">
+            <option value="">Todos los despachos</option>
+            <option value="1">Despacho minorista 1</option>
+            <option value="2">Despacho minorista 2</option>
+          </select>
+        </label>
         <div class="daily-journey-filter-actions">
           <button id="dailyJourneySubmit" class="btn btn-primary" type="submit">Ver jornada</button>
           <button id="dailyJourneyPrint" class="btn btn-success" type="button" disabled>Imprimir jornada</button>
@@ -41,10 +49,10 @@
 
       <div class="customer-history-table-wrap daily-summary-table-wrap card">
         <table class="customer-history-table daily-client-table">
-          <caption class="sr-only">Tabla del resumen de la jornada por cliente</caption>
+          <caption class="sr-only">Tabla del resumen de la jornada por cliente y módulo de despacho</caption>
           <thead>
             <tr>
-              <th>Cliente</th>
+              <th>Cliente / módulo</th>
               <th>Ave</th>
               <th>Num. javas</th>
               <th>Bandejas</th>
@@ -135,6 +143,6 @@
     </section>
   </div>
 
-  <script type="module" src="{{ asset('js/tickets-dia.js') }}"></script>
+  <script type="module" src="{{ asset('js/tickets-dia.js') }}?v={{ filemtime(public_path('js/tickets-dia.js')) }}"></script>
 </body>
 </html>

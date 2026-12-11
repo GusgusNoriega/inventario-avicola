@@ -3943,7 +3943,7 @@ body[data-fleet-view="choferes"] .fleet-tab.is-active {
 
 .daily-journey-filter {
   display: grid;
-  grid-template-columns: minmax(220px, 360px) auto;
+  grid-template-columns: minmax(180px, 240px) minmax(230px, 320px) auto;
   gap: 12px;
   align-items: end;
   padding: 16px;
@@ -3958,7 +3958,8 @@ body[data-fleet-view="choferes"] .fleet-tab.is-active {
   font-weight: 800;
 }
 
-.daily-journey-filter input {
+.daily-journey-filter input,
+.daily-journey-filter select {
   width: 100%;
   min-height: 44px;
   border: 1px solid #415979;

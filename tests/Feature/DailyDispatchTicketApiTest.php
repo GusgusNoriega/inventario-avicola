@@ -552,6 +552,32 @@ class DailyDispatchTicketApiTest extends TestCase
         $this->assertSame(16.5, (float) $response->json('data.summary.print_totals.tare_weight_kg'));
         $this->assertSame(97.5, (float) $response->json('data.summary.print_totals.net_weight_kg'));
         $this->assertFalse($groups->has('Almacen principal'));
+
+        DB::table('tickets_despacho')
+            ->whereIn('id', [$moduleTwoId, $moduleThreeId])
+            ->update(['cliente_destino_id' => $this->clientId]);
+
+        $this->getJson('/api/v1/operacion/tickets-dia/impresion?date=2026-07-01&retail_station=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.tickets')
+            ->assertJsonCount(1, 'data.summary.by_client')
+            ->assertJsonPath('data.summary.by_client.0.client.name', 'Cliente destino')
+            ->assertJsonPath('data.summary.print_totals.trays', 2)
+            ->assertJsonPath('data.summary.print_totals.amount', '110.00');
+
+        $this->getJson('/api/v1/operacion/tickets-dia/impresion?date=2026-07-01&retail_station=2')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.tickets')
+            ->assertJsonCount(1, 'data.summary.by_client')
+            ->assertJsonPath('data.summary.by_client.0.client.name', 'Cliente destino')
+            ->assertJsonPath('data.summary.print_totals.trays', 3)
+            ->assertJsonPath('data.summary.print_totals.amount', '198.00');
+
+        $this->getJson('/api/v1/operacion/tickets-dia/impresion?date=2026-07-02&retail_station=2')
+            ->assertOk()
+            ->assertJsonCount(0, 'data.tickets')
+            ->assertJsonCount(0, 'data.summary.by_client')
+            ->assertJsonPath('data.summary.print_totals.amount', '0.00');
     }
 
     public function test_print_totals_mark_the_amount_incomplete_when_a_visible_row_has_no_price(): void

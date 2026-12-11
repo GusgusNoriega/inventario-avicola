@@ -41,7 +41,11 @@ class DailyDispatchTicketController extends Controller
             'to_time' => ['nullable', 'date_format:H:i'],
             'ticket' => ['nullable', 'string', 'max:40'],
             'include_voided' => ['nullable', 'boolean'],
+            'retail_station' => ['nullable', 'integer', 'in:1,2'],
         ]);
+        $retailStation = isset($filters['retail_station'])
+            ? (int) $filters['retail_station']
+            : null;
         $isAdministrator = $request->user()?->isAdministrator() === true;
         $includeVoided = $isAdministrator && (bool) ($filters['include_voided'] ?? false);
         $branch = $this->context->branch($request);
@@ -96,6 +100,12 @@ class DailyDispatchTicketController extends Controller
             ->orderByDesc('cerrado_at')
             ->orderByDesc('created_at')
             ->get();
+        if ($retailStation !== null) {
+            $tickets = $tickets
+                ->filter(fn (TicketDespacho $ticket): bool => $ticket->canal === TicketDespacho::CHANNEL_RETAIL
+                    && $this->retailStationFor($ticket) === $retailStation)
+                ->values();
+        }
         $effectiveTickets = $tickets
             ->reject(fn (TicketDespacho $ticket) => $ticket->estado === TicketDespacho::STATUS_VOIDED)
             ->values();

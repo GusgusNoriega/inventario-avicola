@@ -1920,6 +1920,9 @@ class WebViewsTest extends TestCase
             ->assertSee('Resumen de la jornada')
             ->assertSee('id="dailyJourneyFilter"', false)
             ->assertSee('id="dailyJourneyDate"', false)
+            ->assertSee('id="dailyJourneyStation"', false)
+            ->assertSee('Despacho minorista 1')
+            ->assertSee('Despacho minorista 2')
             ->assertSee('id="dailyJourneyWindow"', false)
             ->assertSee('Jornada a consultar')
             ->assertSee('id="dailyJourneyPrint"', false)
@@ -1943,7 +1946,9 @@ class WebViewsTest extends TestCase
         $this->assertIsString($javascript);
         $this->assertStringContainsString('from "./daily-summary-printer.js"', $javascript);
         $this->assertStringContainsString('params.set("date", journeyDate.value)', $javascript);
+        $this->assertStringContainsString('params.set("retail_station", selectedRetailStation())', $javascript);
         $this->assertStringContainsString('journeyDate?.value !== loadedJourneyDate', $javascript);
+        $this->assertStringContainsString('printCaption.textContent = `Despacho: ${reportScopeLabel()}`', $javascript);
         $this->assertStringContainsString('windowLabel: loadedJourneyWindow', $javascript);
         $this->assertStringContainsString('data-print-weight=', $javascript);
         $this->assertStringContainsString('data-print-price=', $javascript);

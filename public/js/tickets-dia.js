@@ -7,6 +7,7 @@ const clientGrandTotal = document.getElementById("dailyClientGrandTotal");
 const clientTable = document.querySelector(".daily-client-table");
 const journeyFilter = document.getElementById("dailyJourneyFilter");
 const journeyDate = document.getElementById("dailyJourneyDate");
+const journeyStation = document.getElementById("dailyJourneyStation");
 const journeySubmit = document.getElementById("dailyJourneySubmit");
 const journeyPrint = document.getElementById("dailyJourneyPrint");
 const journeyMeta = document.getElementById("dailyJourneyMeta");
@@ -34,6 +35,7 @@ const CHICKEN_TYPE_SHORT_LABELS = {
 let tickets = [];
 let selectedTicket = null;
 let loadedJourneyDate = "";
+let loadedJourneyStation = "";
 let loadedJourneyWindow = "";
 let loadedClientSummaries = [];
 let loadedPrintTotals = null;
@@ -156,6 +158,30 @@ function normalizeCode(value) {
   return String(value || "").trim().toUpperCase();
 }
 
+function selectedRetailStation() {
+  const station = String(journeyStation?.value || "");
+
+  return station === "1" || station === "2" ? station : "";
+}
+
+function reportScopeLabel() {
+  const station = selectedRetailStation();
+
+  if (station === "1") return "Despacho minorista 1";
+  if (station === "2") return "Despacho minorista 2";
+
+  return "Todos los despachos";
+}
+
+function reportGroupLabel(item) {
+  if (item?.group_type === "RETAIL_MODULE") {
+    const station = Number(item.retail_station);
+    if (station === 1 || station === 2) return `Despacho minorista ${station}`;
+  }
+
+  return item?.client?.name || "Cliente sin registrar";
+}
+
 function renderClientTypes(types) {
   const items = Array.isArray(types) ? types : [];
 
@@ -222,7 +248,7 @@ function renderClientTotals(clients, printTotals) {
 
   clientTotals.innerHTML = items.map((item) => `
     <tr>
-      <td class="daily-client-name"><strong>${escapeHtml(item.client?.name || "Cliente sin registrar")}</strong></td>
+      <td class="daily-client-name"><strong>${escapeHtml(reportGroupLabel(item))}</strong></td>
       <td><div class="daily-client-types">${renderClientTypes(item.chicken_types)}</div></td>
       <td>${formatNumber(item.cages)}</td>
       <td>${formatNumber(item.trays)}</td>
@@ -249,7 +275,7 @@ export function renderClientPrintRows(clients) {
 
       return `
         <tr data-print-price="${escapeHtml(printPriceValue(price))}" data-print-amount="${escapeHtml(printAmountValue(amount))}">
-          <td class="daily-client-name"><strong>${escapeHtml(item.client?.name || "Cliente sin registrar")}</strong></td>
+          <td class="daily-client-name"><strong>${escapeHtml(reportGroupLabel(item))}</strong></td>
           <td><div class="daily-client-types">${renderClientTypes(item.chicken_types)}</div></td>
           <td>${formatNumber(item.cages)}</td>
           <td>${formatNumber(item.trays)}</td>
@@ -267,8 +293,18 @@ export function renderClientPrintRows(clients) {
 function buildDailySummaryPrintTable() {
   const printTable = clientTable?.cloneNode(true);
   const printBody = printTable?.querySelector("tbody");
+  const printCaption = printTable?.querySelector("caption");
 
   if (!printTable || !printBody) return null;
+
+  if (printCaption) {
+    printCaption.classList.remove("sr-only");
+    printCaption.textContent = `Despacho: ${reportScopeLabel()}`;
+    printCaption.setAttribute(
+      "style",
+      "caption-side:top;padding:0 0 8px;text-align:left;font-size:18px;font-weight:800"
+    );
+  }
 
   printBody.innerHTML = renderClientPrintRows(loadedClientSummaries) || `
     <tr>
@@ -360,6 +396,7 @@ function renderAdminTickets(data) {
 function ticketEndpoint() {
   const params = new URLSearchParams({ include_voided: "1" });
   if (journeyDate?.value) params.set("date", journeyDate.value);
+  if (selectedRetailStation()) params.set("retail_station", selectedRetailStation());
 
   return `/operacion/tickets-dia/impresion?${params.toString()}`;
 }
@@ -367,22 +404,30 @@ function ticketEndpoint() {
 function updateJourneyContext(data) {
   const operatingDate = String(data?.operating_date || journeyDate?.value || "");
   const label = journeyDateLabel(operatingDate);
+  const retailStation = selectedRetailStation();
 
   loadedJourneyDate = operatingDate;
+  loadedJourneyStation = retailStation;
   loadedJourneyWindow = journeyWindowLabel(data?.range);
   if (journeyDate) journeyDate.value = operatingDate;
-  if (journeyMeta) journeyMeta.textContent = `Jornada operativa del ${label}.`;
+  if (journeyMeta) journeyMeta.textContent = `Jornada operativa del ${label} · ${reportScopeLabel()}.`;
   if (journeyWindow) journeyWindow.textContent = loadedJourneyWindow;
 
   if (operatingDate && window.history?.replaceState) {
     const url = new URL(window.location.href);
     url.searchParams.set("date", operatingDate);
+    if (retailStation) {
+      url.searchParams.set("retail_station", retailStation);
+    } else {
+      url.searchParams.delete("retail_station");
+    }
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
   }
 }
 
 function setJourneyLoading(loading) {
   if (journeyDate) journeyDate.disabled = loading;
+  if (journeyStation) journeyStation.disabled = loading;
   if (journeySubmit) {
     journeySubmit.disabled = loading;
     journeySubmit.textContent = loading ? "Consultando..." : "Ver jornada";
@@ -418,6 +463,7 @@ function closeVoidModal() {
 
 async function loadDailyClientTotals() {
   loadedJourneyDate = "";
+  loadedJourneyStation = "";
   loadedJourneyWindow = "";
   loadedClientSummaries = [];
   loadedPrintTotals = null;
@@ -445,9 +491,14 @@ async function loadDailyClientTotals() {
 }
 
 if (root && clientTotals) {
-  const requestedDate = new URLSearchParams(window.location.search).get("date");
+  const requestedFilters = new URLSearchParams(window.location.search);
+  const requestedDate = requestedFilters.get("date");
+  const requestedStation = requestedFilters.get("retail_station");
   if (journeyDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate || "")) {
     journeyDate.value = requestedDate;
+  }
+  if (journeyStation && (requestedStation === "1" || requestedStation === "2")) {
+    journeyStation.value = requestedStation;
   }
   loadDailyClientTotals();
 }
@@ -458,7 +509,9 @@ journeyFilter?.addEventListener("submit", (event) => {
 });
 
 journeyPrint?.addEventListener("click", async () => {
-  if (!loadedJourneyDate || journeyDate?.value !== loadedJourneyDate) {
+  if (!loadedJourneyDate
+    || journeyDate?.value !== loadedJourneyDate
+    || selectedRetailStation() !== loadedJourneyStation) {
     const loaded = await loadDailyClientTotals();
     if (!loaded) return;
   }
