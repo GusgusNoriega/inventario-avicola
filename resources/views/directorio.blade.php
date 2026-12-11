@@ -116,7 +116,7 @@
               <input id="pricePelado" type="number" min="0.01" step="0.01" placeholder="Vacío: usa el global">
             </label>
 
-            <label class="field" data-client-price-field="pavo">
+            <label class="field">
               Precio pavo (kg)
               <input id="pricePavo" type="number" min="0.01" step="0.01" placeholder="Vacío: usa el precio del ticket">
             </label>
@@ -200,7 +200,7 @@
             <option value="pollo_vivo">Pollo vivo</option>
             <option value="pollo_pelado">Pollo pelado</option>
             <option value="pollo_beneficiado">Pollo beneficiado</option>
-            <option value="pavo" data-client-price-option>Pavo</option>
+            <option value="pavo">Pavo</option>
             <option value="gallina_roja" data-client-price-option>Gallina roja</option>
             <option value="gallina_doble" data-client-price-option>Gallina doble</option>
           </select>

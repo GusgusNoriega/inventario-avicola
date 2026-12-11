@@ -26,7 +26,7 @@ class StoreTerceroRequest extends FormRequest
         ];
         $pricesAreRequired = $this->route('directory_role') === TerceroRole::PROVIDER;
         $priceCodes = $pricesAreRequired
-            ? $standardPriceCodes
+            ? [...$standardPriceCodes, TipoPollo::TURKEY]
             : [...$standardPriceCodes, TipoPollo::TURKEY, ...TipoPollo::wholesaleTwoClientPriceCodes()];
 
         return [
@@ -44,7 +44,7 @@ class StoreTerceroRequest extends FormRequest
             'precios.'.TipoPollo::CHICKEN_LIVE => $this->priceRules($pricesAreRequired),
             'precios.'.TipoPollo::CHICKEN_DRESSED => $this->priceRules($pricesAreRequired),
             'precios.'.TipoPollo::CHICKEN_PROCESSED => $this->priceRules($pricesAreRequired),
-            'precios.'.TipoPollo::TURKEY => $this->clientTurkeyPriceRules(),
+            'precios.'.TipoPollo::TURKEY => $this->optionalTurkeyPriceRules(),
             'precios.'.TipoPollo::HEN_RED => $this->clientHenPriceRules(),
             'precios.'.TipoPollo::HEN_DOUBLE => $this->clientHenPriceRules(),
         ];
@@ -106,10 +106,9 @@ class StoreTerceroRequest extends FormRequest
     }
 
     /** @return array<int, mixed> */
-    private function clientTurkeyPriceRules(): array
+    private function optionalTurkeyPriceRules(): array
     {
         return [
-            Rule::prohibitedIf($this->route('directory_role') !== TerceroRole::CLIENT),
             'sometimes',
             'nullable',
             'numeric',

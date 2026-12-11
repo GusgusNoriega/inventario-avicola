@@ -23,10 +23,11 @@ class AdjustDirectoryPricesRequest extends FormRequest
             TipoPollo::CHICKEN_LIVE,
             TipoPollo::CHICKEN_DRESSED,
             TipoPollo::CHICKEN_PROCESSED,
+            TipoPollo::TURKEY,
         ];
 
         if ($this->route('directory_role') === TerceroRole::CLIENT) {
-            $priceCodes = [...$priceCodes, TipoPollo::TURKEY, ...TipoPollo::wholesaleTwoClientPriceCodes()];
+            $priceCodes = [...$priceCodes, ...TipoPollo::wholesaleTwoClientPriceCodes()];
         }
 
         return [

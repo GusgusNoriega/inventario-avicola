@@ -28,8 +28,9 @@ const PRICE_FIELDS = [
     apiKey: "PAVO",
     inputId: "pricePavo",
     label: "Pavo",
-    clientOnly: true,
-    clientPlaceholder: "Vacío: usa el precio del ticket"
+    providerOptional: true,
+    clientPlaceholder: "Vacío: usa el precio del ticket",
+    providerPlaceholder: "Opcional: si el proveedor ofrece pavo"
   },
   {
     key: "gallina_roja",
@@ -283,11 +284,11 @@ function readFormRecord() {
   const invalidPrice = getPriceFields().find((field) => {
     const price = prices[field.apiKey];
     return activeType === "proveedores"
-      ? price === null || price <= 0
+      ? (!field.providerOptional && (price === null || price <= 0))
       : price !== null && price <= 0;
   });
   if (invalidPrice) {
-    return { error: `Ingresa un precio válido para pollo ${invalidPrice.label.toLowerCase()}.` };
+    return { error: `Ingresa un precio válido para ${invalidPrice.label.toLowerCase()}.` };
   }
 
   return {
@@ -517,9 +518,9 @@ function renderFormHeader() {
   PRICE_FIELDS.forEach((field) => {
     const input = elements.priceInputs[field.key];
     input.disabled = Boolean(field.clientOnly && !isClient);
-    input.required = activeType === "proveedores" && !field.clientOnly;
+    input.required = activeType === "proveedores" && !field.clientOnly && !field.providerOptional;
     input.placeholder = activeType === "proveedores"
-      ? "0.00"
+      ? field.providerPlaceholder || "0.00"
       : field.clientPlaceholder || "Vacío: usa el global";
   });
 }
@@ -577,7 +578,7 @@ function renderRecordCard(record) {
         <span class="directory-record-tag">${escapeHtml(recordTag)}</span>
       </header>
       <p class="directory-address">${escapeHtml(record.direccion)}</p>
-      <div class="directory-prices">
+      <div class="directory-prices ${activeType === "proveedores" ? "directory-prices-provider" : ""}">
         ${priceItems}
       </div>
       <div class="directory-record-actions">

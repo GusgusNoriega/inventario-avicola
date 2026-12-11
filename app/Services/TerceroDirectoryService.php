@@ -286,7 +286,18 @@ class TerceroDirectoryService
         if ($role === TerceroRole::PROVIDER) {
             $priceList = $this->ensurePriceList($tercero, $role, $actorId);
             $priceList->update(['nombre' => $this->priceListName($tercero, $role)]);
-            $this->applyPrices($priceList, $prices, $actorId, $reason, $role);
+            $this->clearCurrentPrices(
+                $priceList,
+                array_intersect_key($prices, [TipoPollo::TURKEY => true]),
+            );
+            $definedPrices = array_filter(
+                $prices,
+                fn ($value) => $value !== null && $value !== ''
+            );
+
+            if ($definedPrices) {
+                $this->applyPrices($priceList, $definedPrices, $actorId, $reason, $role);
+            }
 
             return;
         }
@@ -312,35 +323,7 @@ class TerceroDirectoryService
         }
 
         $priceList->update(['nombre' => $this->priceListName($tercero, $role)]);
-        $types = TipoPollo::query()
-            ->whereIn('codigo', array_keys($prices))
-            ->where('estado', TipoPollo::STATUS_ACTIVE)
-            ->get()
-            ->keyBy('codigo');
-
-        foreach ($prices as $code => $value) {
-            if ($value !== null && $value !== '') {
-                continue;
-            }
-
-            $type = $types->get($code);
-            if (! $type) {
-                continue;
-            }
-
-            $current = PrecioHistorial::query()
-                ->where('lista_precio_id', $priceList->id)
-                ->where('tipo_pollo_id', $type->id)
-                ->whereNull('vigente_hasta')
-                ->lockForUpdate()
-                ->first();
-
-            if ($current) {
-                $current->update([
-                    'vigente_hasta' => $this->nextEffectiveAt($current->vigente_desde),
-                ]);
-            }
-        }
+        $this->clearCurrentPrices($priceList, $prices);
 
         if ($definedPrices) {
             $this->applyPrices($priceList, $definedPrices, $actorId, $reason, $role);
@@ -403,6 +386,42 @@ class TerceroDirectoryService
         }
     }
 
+    /**
+     * @param  array<string, float|int|string|null>  $prices
+     */
+    private function clearCurrentPrices(ListaPrecio $priceList, array $prices): void
+    {
+        $types = TipoPollo::query()
+            ->whereIn('codigo', array_keys($prices))
+            ->where('estado', TipoPollo::STATUS_ACTIVE)
+            ->get()
+            ->keyBy('codigo');
+
+        foreach ($prices as $code => $value) {
+            if ($value !== null && $value !== '') {
+                continue;
+            }
+
+            $type = $types->get($code);
+            if (! $type) {
+                continue;
+            }
+
+            $current = PrecioHistorial::query()
+                ->where('lista_precio_id', $priceList->id)
+                ->where('tipo_pollo_id', $type->id)
+                ->whereNull('vigente_hasta')
+                ->lockForUpdate()
+                ->first();
+
+            if ($current) {
+                $current->update([
+                    'vigente_hasta' => $this->nextEffectiveAt($current->vigente_desde),
+                ]);
+            }
+        }
+    }
+
     /** @param iterable<int, mixed> $codes */
     private function assertDirectoryPriceCodesAllowed(
         iterable $codes,
@@ -413,8 +432,9 @@ class TerceroDirectoryService
             TipoPollo::CHICKEN_LIVE,
             TipoPollo::CHICKEN_DRESSED,
             TipoPollo::CHICKEN_PROCESSED,
+            TipoPollo::TURKEY,
             ...($role === TerceroRole::CLIENT
-                ? [TipoPollo::TURKEY, ...TipoPollo::wholesaleTwoClientPriceCodes()]
+                ? TipoPollo::wholesaleTwoClientPriceCodes()
                 : []),
         ];
         $containsUnsupportedProduct = collect($codes)
@@ -425,7 +445,7 @@ class TerceroDirectoryService
             throw ValidationException::withMessages([
                 $field => $role === TerceroRole::CLIENT
                     ? 'Solo se admiten precios de pollo, pavo, Gallina roja o Gallina doble para clientes. Otros conserva su precio manual por ticket en Despacho mayorista 2.'
-                    : 'Los proveedores solo admiten los precios de pollo configurados para compras.',
+                    : 'Los proveedores solo admiten precios de pollo y pavo configurados para compras.',
             ]);
         }
     }
