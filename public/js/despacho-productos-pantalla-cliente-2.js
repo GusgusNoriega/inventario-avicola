@@ -142,8 +142,8 @@ function renderCompanyImage(value, companyTitle) {
     return;
   }
 
-  image.hidden = true;
-  elements.brandInitial.hidden = false;
+  image.hidden = false;
+  elements.brandInitial.hidden = true;
   image.dataset.displaySource = source;
   image.alt = `Imagen de ${companyTitle || "la empresa"}`;
   image.onload = () => {

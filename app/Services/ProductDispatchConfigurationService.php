@@ -290,7 +290,7 @@ class ProductDispatchConfigurationService
             ),
             'customer_display_image_url' => $configuration->imagen_pantalla_cliente_path
                 ? '/api/v1/despacho-productos/despacho-2/imagen-pantalla-cliente?v='
-                    .$configuration->updated_at?->timestamp
+                    .substr(hash('sha256', $configuration->imagen_pantalla_cliente_path), 0, 16)
                 : null,
             'product_ticket_title' => $this->effectiveProductTicketTitle(
                 $configuration,
