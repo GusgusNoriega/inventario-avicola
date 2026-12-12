@@ -79,7 +79,7 @@
           <small id="prManualHelp">Toca el campo para abrir el teclado numérico e ingresar el peso en kilogramos.</small>
         </section>
 
-        <div class="pr-registration-note"><span aria-hidden="true">ⓘ</span><p>Cada registro contiene un solo producto y una sola pesada. Al guardarlo se conserva el ticket y se abre la impresión de su etiqueta QR.</p></div>
+        <div class="pr-registration-note"><span aria-hidden="true">ⓘ</span><p>Cada registro guarda un producto y una pesada con un código de barras para identificar ese ticket.</p></div>
         <button id="prSaveReceipt" class="pr-save-button" type="button" disabled>
           <span aria-hidden="true">▣</span><span id="prSaveLabel">Registrar recepción e imprimir etiqueta</span>
         </button>
@@ -95,7 +95,17 @@
           </div>
           <button id="prRefreshHistory" class="pr-refresh-button" type="button" aria-label="Actualizar recepciones recientes">↻</button>
         </div>
-        <p class="pr-history-intro">Vuelve a imprimir una etiqueta sin registrar de nuevo la pesada.</p>
+        <p class="pr-history-intro">Escanea el código de barras de la etiqueta para consultar esa pesada o volver a imprimirla.</p>
+        <form id="prBarcodeLookupForm" class="pr-barcode-lookup">
+          <label for="prBarcodeLookupInput">Buscar pesada por código de barras</label>
+          <div class="pr-barcode-lookup-control">
+            <input id="prBarcodeLookupInput" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="13" pattern="[0-9]{13}" placeholder="Escanea aquí" aria-describedby="prBarcodeLookupHelp">
+            <button id="prBarcodeLookupButton" type="submit">Buscar</button>
+          </div>
+          <small id="prBarcodeLookupHelp">El lector USB debe escribir los 13 números y enviar Enter; también puedes tocar Buscar.</small>
+          <p id="prBarcodeLookupStatus" class="pr-barcode-lookup-status" role="status" aria-live="polite"></p>
+          <div id="prBarcodeLookupResult" aria-live="polite"></div>
+        </form>
         <div id="prHistoryList" class="pr-history-list" aria-live="polite"><div class="pr-empty-state">Cargando tickets…</div></div>
       </aside>
     </section>

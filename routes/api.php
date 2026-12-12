@@ -408,6 +408,9 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/catalogo', [ProductDispatchOperationController::class, 'catalog']);
             Route::get('/recepciones', [ProductDispatchReceptionController::class, 'index'])
                 ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR');
+            Route::get('/recepciones/codigo-barras/{barcode}', [ProductDispatchReceptionController::class, 'showByBarcode'])
+                ->where('barcode', '[0-9]{13}')
+                ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR');
             Route::post('/recepciones', [ProductDispatchReceptionController::class, 'store'])
                 ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR');
             Route::get('/logo-tickets', [ProductDispatchTicketLogoController::class, 'show']);

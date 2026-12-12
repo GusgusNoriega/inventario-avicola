@@ -6,7 +6,7 @@ import {
   productDispatchStation,
   productInitial
 } from "./despacho-productos-despacho-utils.js?v=20261207-3";
-import { printProductReceptionSticker } from "./product-dispatch-reception-printer.js?v=20261212-1";
+import { printProductReceptionSticker } from "./product-dispatch-reception-printer.js?v=20261212-2";
 
 const root = document.querySelector("#productReception");
 const apiBase = root?.dataset.apiBase || "/despacho-productos";
@@ -53,6 +53,11 @@ const elements = {
   message: document.querySelector("#prMessage"),
   retryPrint: document.querySelector("#prRetryPrint"),
   history: document.querySelector("#prHistoryList"),
+  barcodeLookupForm: document.querySelector("#prBarcodeLookupForm"),
+  barcodeLookupInput: document.querySelector("#prBarcodeLookupInput"),
+  barcodeLookupButton: document.querySelector("#prBarcodeLookupButton"),
+  barcodeLookupStatus: document.querySelector("#prBarcodeLookupStatus"),
+  barcodeLookupResult: document.querySelector("#prBarcodeLookupResult"),
   refreshHistory: document.querySelector("#prRefreshHistory")
 };
 
@@ -66,6 +71,8 @@ const state = {
   quickProductSaving: false,
   numericKeypad: null,
   tickets: [],
+  lookupTicket: null,
+  lookingUpBarcode: false,
   scale: null,
   mode: "scale",
   loading: true,
@@ -218,6 +225,24 @@ function renderHistory() {
       <button class="pr-reprint-button" type="button" data-pr-reprint="${Number(ticket.id)}">Imprimir etiqueta</button>
     </article>
   `).join("");
+}
+
+function renderBarcodeLookupResult(ticket) {
+  if (!ticket) {
+    elements.barcodeLookupResult.innerHTML = "";
+    return;
+  }
+
+  elements.barcodeLookupResult.innerHTML = `
+    <article class="pr-barcode-result">
+      <div class="pr-barcode-result-copy">
+        <small>Ticket ${escapeHtml(ticket.code || "de recepción")}</small>
+        <strong>${escapeHtml(ticket.product_name || "Producto")}</strong>
+        <span>${escapeHtml(formatDate(ticket.received_at))}</span>
+      </div>
+      <strong class="pr-barcode-result-weight">${escapeHtml(formatWeight(ticket.weight_kg))}<small>kg</small></strong>
+      <button class="pr-reprint-button" type="button" data-pr-lookup-reprint>Imprimir etiqueta</button>
+    </article>`;
 }
 
 function render() {
@@ -583,7 +608,7 @@ async function saveReceipt() {
       body: JSON.stringify(submitted)
     });
     const ticket = response?.data?.ticket;
-    if (!ticket?.id || !ticket?.qr_payload) throw new Error("La respuesta no contiene un ticket de recepción imprimible.");
+    if (!ticket?.id || !ticket?.barcode_value) throw new Error("La respuesta no contiene un ticket de recepción imprimible.");
 
     state.pendingSubmission = null;
     if (submitted.weight_source === "BALANZA_DESPACHO_PRODUCTOS") state.needsZeroAfterReceipt = true;
@@ -601,6 +626,47 @@ async function saveReceipt() {
   } finally {
     state.saving = false;
     render();
+  }
+}
+
+async function lookupTicketByBarcode(event) {
+  event.preventDefault();
+  if (state.lookingUpBarcode) return;
+
+  const barcode = elements.barcodeLookupInput.value.trim();
+  if (!/^\d{13}$/.test(barcode)) {
+    elements.barcodeLookupStatus.textContent = "Escanea un código de barras EAN-13 de recepción.";
+    elements.barcodeLookupStatus.className = "pr-barcode-lookup-status is-error";
+    elements.barcodeLookupInput.select();
+    return;
+  }
+
+  state.lookingUpBarcode = true;
+  state.lookupTicket = null;
+  renderBarcodeLookupResult(null);
+  elements.barcodeLookupButton.disabled = true;
+  elements.barcodeLookupInput.disabled = true;
+  elements.barcodeLookupStatus.textContent = "Buscando la pesada…";
+  elements.barcodeLookupStatus.className = "pr-barcode-lookup-status";
+
+  try {
+    const response = await apiRequest(`${apiBase}/recepciones/codigo-barras/${encodeURIComponent(barcode)}`);
+    const ticket = response?.data?.ticket;
+    if (!ticket?.id) throw new Error("No se recibió información del ticket.");
+
+    state.lookupTicket = ticket;
+    renderBarcodeLookupResult(ticket);
+    elements.barcodeLookupStatus.textContent = "Pesada encontrada. Puedes revisar sus datos o reimprimir la etiqueta.";
+    elements.barcodeLookupStatus.className = "pr-barcode-lookup-status is-success";
+  } catch (error) {
+    elements.barcodeLookupStatus.textContent = error.message || "No se encontró una pesada con ese código.";
+    elements.barcodeLookupStatus.className = "pr-barcode-lookup-status is-error";
+  } finally {
+    state.lookingUpBarcode = false;
+    elements.barcodeLookupInput.value = "";
+    elements.barcodeLookupButton.disabled = false;
+    elements.barcodeLookupInput.disabled = false;
+    elements.barcodeLookupInput.focus();
   }
 }
 
@@ -686,6 +752,12 @@ elements.refreshHistory.addEventListener("click", async () => {
     setMessage(error.message || "No se pudieron actualizar los tickets.", "error");
   } finally {
     elements.refreshHistory.disabled = false;
+  }
+});
+elements.barcodeLookupForm.addEventListener("submit", (event) => void lookupTicketByBarcode(event));
+elements.barcodeLookupResult.addEventListener("click", (event) => {
+  if (event.target.closest("[data-pr-lookup-reprint]") && state.lookupTicket) {
+    printTicket(state.lookupTicket);
   }
 });
 elements.history.addEventListener("click", (event) => {

@@ -1,5 +1,4 @@
 import { printTicketHtml } from "./ticket-print-frame.js";
-import { createQrSvg } from "./qr-code.js?v=20261212-1";
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -19,19 +18,58 @@ function printableWeight(value) {
   });
 }
 
-function qrPayload(ticket) {
-  if (ticket.qr_payload) return String(ticket.qr_payload);
-  return JSON.stringify({
-    producto: ticket.product_name || "",
-    peso_kg: Number(ticket.weight_kg || 0).toFixed(3),
-    fecha: ticket.received_at || ""
-  });
+const EAN13_LEFT = [
+  "0001101", "0011001", "0010011", "0111101", "0100011",
+  "0110001", "0101111", "0111011", "0110111", "0001011"
+];
+const EAN13_CENTER = [
+  "0100111", "0110011", "0011011", "0100001", "0011101",
+  "0111001", "0000101", "0010001", "0001001", "0010111"
+];
+const EAN13_RIGHT = [
+  "1110010", "1100110", "1101100", "1000010", "1011100",
+  "1001110", "1010000", "1000100", "1001000", "1110100"
+];
+const EAN13_PARITY = [
+  "LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG",
+  "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"
+];
+
+function createEan13Svg(value) {
+  const digits = String(value ?? "");
+  if (!/^\d{13}$/.test(digits)) throw new Error("El ticket no tiene un código EAN-13 válido.");
+
+  const data = digits.slice(0, 12);
+  let checksum = 0;
+  for (let index = 0; index < data.length; index += 1) {
+    checksum += Number(data[index]) * (index % 2 === 0 ? 1 : 3);
+  }
+  if (String((10 - (checksum % 10)) % 10) !== digits[12]) {
+    throw new Error("El código EAN-13 del ticket no pasó la validación.");
+  }
+
+  const parity = EAN13_PARITY[Number(digits[0])];
+  let bits = "101";
+  for (let index = 1; index <= 6; index += 1) {
+    const digit = Number(digits[index]);
+    bits += parity[index - 1] === "L" ? EAN13_LEFT[digit] : EAN13_CENTER[digit];
+  }
+  bits += "01010";
+  for (let index = 7; index <= 12; index += 1) bits += EAN13_RIGHT[Number(digits[index])];
+  bits += "101";
+
+  const guardModules = new Set([0, 2, 46, 48, 92, 94]);
+  const bars = [...bits].flatMap((bit, index) => bit === "1"
+    ? [`<rect x="${10 + index}" y="0" width="1" height="${guardModules.has(index) ? 68 : 62}"/>`]
+    : []).join("");
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 115 70" role="img" aria-label="Código de barras EAN-13">${bars}</svg>`;
 }
 
 export function buildProductReceptionStickerHtml(ticket) {
   const productName = escapeHtml(ticket.product_name || "Producto");
   const weight = escapeHtml(printableWeight(ticket.weight_kg));
-  const qr = createQrSvg(qrPayload(ticket));
+  const barcode = createEan13Svg(ticket.barcode_value);
 
   return `<!doctype html>
   <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title></title>
@@ -40,17 +78,17 @@ export function buildProductReceptionStickerHtml(ticket) {
     * { box-sizing: border-box; }
     html, body { width: 50mm; height: 50mm; margin: 0; padding: 0; background: #fff; color: #000; }
     body { font-family: Arial, Helvetica, sans-serif; }
-    .sticker { width: 50mm; height: 50mm; padding: 1mm 1.5mm; overflow: hidden; display: grid; grid-template-rows: 7.5mm 6.5mm 1fr; justify-items: center; align-items: center; text-align: center; }
-    .product { width: 100%; max-height: 7.2mm; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-size: 3mm; font-weight: 800; line-height: 1.02; }
+    .sticker { width: 50mm; height: 50mm; padding: 1mm 1.5mm; overflow: hidden; display: grid; grid-template-rows: 8mm 9mm 1fr; justify-items: center; align-items: center; text-align: center; }
+    .product { width: 100%; max-height: 7.6mm; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-size: 3mm; font-weight: 800; line-height: 1.02; }
     .weight { margin: 0; white-space: nowrap; font-size: 5.6mm; font-weight: 900; letter-spacing: -.3mm; line-height: 1; }
     .weight small { margin-left: .7mm; font-size: 3mm; font-weight: 800; letter-spacing: 0; }
-    .qr { display: block; width: 31mm; height: 31mm; max-width: 100%; max-height: 100%; }
+    .barcode { display: block; width: 45mm; height: 26mm; max-width: 100%; max-height: 100%; fill: #000; shape-rendering: crispEdges; }
     @media print { html, body { width: 50mm; height: 50mm; } .sticker { break-inside: avoid; page-break-inside: avoid; } }
   </style></head><body>
     <main class="sticker">
       <div class="product">${productName}</div>
       <p class="weight">${weight}<small>kg</small></p>
-      ${qr.replace('<svg ', '<svg class="qr" ')}
+      ${barcode.replace('<svg ', '<svg class="barcode" ')}
     </main>
   </body></html>`;
 }

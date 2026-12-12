@@ -41,6 +41,35 @@ class ProductDispatchReceptionController extends Controller
         ]);
     }
 
+    public function showByBarcode(Request $request, string $barcode): JsonResponse
+    {
+        $ticketId = $this->ticketIdFromBarcode($barcode);
+        if ($ticketId === null) {
+            return response()->json([
+                'message' => 'El código no es una etiqueta de recepción válida.',
+            ], 422);
+        }
+
+        $companyId = $this->context->companyId($request);
+        $branch = $this->context->branch($request);
+        $ticket = ProductDispatchReception::query()
+            ->where('empresa_id', $companyId)
+            ->where('sucursal_id', $branch->id)
+            ->find($ticketId);
+
+        if (! $ticket) {
+            return response()->json([
+                'message' => 'No se encontró una pesada con ese código en esta sucursal.',
+            ], 404);
+        }
+
+        return response()->json([
+            'data' => [
+                'ticket' => $this->ticketData($ticket),
+            ],
+        ]);
+    }
+
     public function store(StoreProductDispatchReceptionRequest $request): JsonResponse
     {
         $data = $request->validated();
@@ -130,16 +159,50 @@ class ProductDispatchReceptionController extends Controller
         return [
             'id' => (int) $ticket->id,
             'code' => (string) $ticket->codigo,
+            'barcode_value' => $this->barcodeForTicketId((int) $ticket->id),
             'product_id' => (int) $ticket->producto_despacho_id,
             'product_name' => $ticket->producto_nombre_snapshot,
             'weight_kg' => (string) $ticket->peso_kg,
             'weight_source' => $ticket->origen_peso,
             'received_at' => $receivedAt->toISOString(),
-            'qr_payload' => json_encode([
-                'producto' => $ticket->producto_nombre_snapshot,
-                'peso_kg' => number_format((float) $ticket->peso_kg, 3, '.', ''),
-                'fecha' => $receivedAt->toISOString(),
-            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
         ];
+    }
+
+    private function barcodeForTicketId(int $ticketId): string
+    {
+        $id = (string) $ticketId;
+        if ($ticketId < 1 || strlen($id) > 10) {
+            throw new \RuntimeException('El número del ticket excede el espacio disponible para el código EAN-13.');
+        }
+
+        // El prefijo 99 identifica internamente las etiquetas de recepción.
+        $payload = '99'.str_pad($id, 10, '0', STR_PAD_LEFT);
+        $sum = 0;
+        for ($index = 0; $index < 12; $index++) {
+            $sum += (int) $payload[$index] * ($index % 2 === 0 ? 1 : 3);
+        }
+
+        return $payload.(string) ((10 - ($sum % 10)) % 10);
+    }
+
+    private function ticketIdFromBarcode(string $barcode): ?int
+    {
+        if (! preg_match('/^99\d{11}$/', $barcode)) {
+            return null;
+        }
+
+        $payload = substr($barcode, 0, 12);
+        $sum = 0;
+        for ($index = 0; $index < 12; $index++) {
+            $sum += (int) $payload[$index] * ($index % 2 === 0 ? 1 : 3);
+        }
+
+        $expectedCheckDigit = (string) ((10 - ($sum % 10)) % 10);
+        if ($barcode[12] !== $expectedCheckDigit) {
+            return null;
+        }
+
+        $ticketId = (int) substr($payload, 2);
+        return $ticketId > 0 ? $ticketId : null;
     }
 }
