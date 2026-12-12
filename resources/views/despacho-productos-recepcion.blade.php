@@ -7,6 +7,7 @@
   <title>Recepción mayorista | Despacho de productos</title>
   <link rel="stylesheet" href="{{ asset('css/style.css') }}">
   <link rel="stylesheet" href="{{ asset('css/despacho-productos-recepcion.css') }}?v={{ filemtime(public_path('css/despacho-productos-recepcion.css')) }}">
+  @include('partials.product-dispatch-keyboards-styles')
 </head>
 <body class="product-reception-page">
   <main id="productReception" class="pr-shell" data-api-base="/despacho-productos">
@@ -74,8 +75,8 @@
         </section>
 
         <section id="prManualPanel" class="pr-manual-panel" aria-label="Ingreso manual de peso" hidden>
-          <label for="prManualWeight"><span>Peso recibido</span><span class="pr-manual-input-wrap"><input id="prManualWeight" type="text" inputmode="decimal" autocomplete="off" maxlength="14" placeholder="0.000" aria-describedby="prManualHelp"><b>kg</b></span></label>
-          <small id="prManualHelp">Ingresa el peso neto en kilogramos. Puedes usar coma o punto decimal.</small>
+          <label for="prManualWeight"><span>Peso recibido</span><span class="pr-manual-input-wrap"><input id="prManualWeight" type="number" inputmode="none" autocomplete="off" min="0.001" max="999999999.999" step="0.001" placeholder="0.000" aria-describedby="prManualHelp" required data-pdd-keypad-label="Peso recibido" data-pdd-keypad-value-label="Peso en kilogramos" data-pdd-keypad-hint="Ingresa un peso mayor a cero con hasta tres decimales." data-pdd-keypad-confirm-label="Usar peso" data-pdd-keypad-value-name="peso" data-pdd-keypad-value-article="un"><b>kg</b></span></label>
+          <small id="prManualHelp">Toca el campo para abrir el teclado numérico e ingresar el peso en kilogramos.</small>
         </section>
 
         <div class="pr-registration-note"><span aria-hidden="true">ⓘ</span><p>Cada registro contiene un solo producto y una sola pesada. Al guardarlo se conserva el ticket y se abre la impresión de su etiqueta QR.</p></div>
@@ -134,6 +135,7 @@
       </section>
     </dialog>
 
+    <x-product-dispatch-numeric-keypad />
     @include('partials.system-credit')
   </main>
   <script type="module" src="{{ asset('js/despacho-productos-recepcion.js') }}?v={{ filemtime(public_path('js/despacho-productos-recepcion.js')) }}"></script>

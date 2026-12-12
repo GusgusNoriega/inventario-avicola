@@ -105,7 +105,7 @@ body.product-reception-page {
 .pr-manual-panel { display: flex; flex-direction: column; justify-content: center; gap: 9px; }
 .pr-manual-panel label { display: grid; gap: 9px; }
 .pr-manual-input-wrap { display: flex; align-items: center; min-height: 76px; padding: 4px 16px; border: 1px solid rgba(187, 225, 197, .2); border-radius: 13px; background: #091a11; transition: border-color .16s ease, box-shadow .16s ease; }
-.pr-manual-input-wrap input { width: 100%; min-width: 0; border: 0; outline: none; color: #f6fff7; background: transparent; font: inherit; font-size: clamp(35px, 6vw, 56px); font-weight: 950; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
+.pr-manual-input-wrap input { width: 100%; min-width: 0; border: 0; outline: none; color: #f6fff7; background: transparent; cursor: pointer; touch-action: manipulation; font: inherit; font-size: clamp(35px, 6vw, 56px); font-weight: 950; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
 .pr-manual-input-wrap input::placeholder { color: #56705e; }
 .pr-manual-input-wrap b { color: var(--pr-green); font-size: 20px; }
 .pr-registration-note { display: flex; gap: 10px; align-items: flex-start; margin-top: 15px; padding: 11px 12px; border: 1px solid rgba(133, 224, 165, .12); border-radius: 12px; color: #bfd1c3; background: rgba(120, 180, 133, .06); }

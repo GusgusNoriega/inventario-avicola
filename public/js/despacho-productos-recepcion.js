@@ -1,4 +1,5 @@
 import { apiRequest } from "./api-client.js";
+import { bindIntegerKeypad } from "./despacho-productos-numeric-keypad.js";
 import { RetailScaleController } from "./despacho-minorista-balanza.js?v=20261207-2";
 import {
   normalizeQuickProductIds,
@@ -30,6 +31,14 @@ const elements = {
   quickResults: document.querySelector("#prQuickResults"),
   quickStatus: document.querySelector("#prQuickStatus"),
   saveQuickProducts: document.querySelector("#prSaveQuickProducts"),
+  numericKeypad: document.querySelector("#pddNumericKeypad"),
+  numericKeypadTitle: document.querySelector("#pddNumericKeypadTitle"),
+  numericKeypadValueLabel: document.querySelector("#pddNumericKeypadValueLabel"),
+  numericKeypadHint: document.querySelector("#pddNumericKeypadHint"),
+  numericKeypadValue: document.querySelector("#pddNumericKeypadValue"),
+  numericKeypadMessage: document.querySelector("#pddNumericKeypadMessage"),
+  numericKeypadClear: document.querySelector("#pddNumericKeypadClear"),
+  numericKeypadConfirm: document.querySelector("#pddNumericKeypadConfirm"),
   modeScale: document.querySelector("#prModeScale"),
   modeManual: document.querySelector("#prModeManual"),
   scalePanel: document.querySelector("#prScalePanel"),
@@ -55,6 +64,7 @@ const state = {
   quickProductSelection: [],
   selectedProductId: null,
   quickProductSaving: false,
+  numericKeypad: null,
   tickets: [],
   scale: null,
   mode: "scale",
@@ -65,6 +75,25 @@ const state = {
   lastTicket: null,
   needsZeroAfterReceipt: false
 };
+
+state.numericKeypad = bindIntegerKeypad({
+  inputs: [{
+    input: elements.manualWeight,
+    mode: "decimal",
+    decimalPlaces: 3,
+    maxLength: 9,
+    valueName: "peso",
+    valueArticle: "un"
+  }],
+  dialog: elements.numericKeypad,
+  titleOutput: elements.numericKeypadTitle,
+  valueLabelOutput: elements.numericKeypadValueLabel,
+  hintOutput: elements.numericKeypadHint,
+  valueOutput: elements.numericKeypadValue,
+  messageOutput: elements.numericKeypadMessage,
+  clearButton: elements.numericKeypadClear,
+  confirmButton: elements.numericKeypadConfirm
+});
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -558,7 +587,10 @@ async function saveReceipt() {
 
     state.pendingSubmission = null;
     if (submitted.weight_source === "BALANZA_DESPACHO_PRODUCTOS") state.needsZeroAfterReceipt = true;
-    if (state.mode === "manual") elements.manualWeight.value = "";
+    if (state.mode === "manual") {
+      elements.manualWeight.value = "";
+      state.numericKeypad?.refreshLabel(elements.manualWeight);
+    }
     registerTicket(ticket);
     setMessage(`Ticket ${ticket.code} guardado. Preparando su etiqueta…`, "success");
     render();
