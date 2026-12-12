@@ -80,21 +80,21 @@ export function buildProductReceptionStickerHtml(ticket) {
     * { box-sizing: border-box; }
     html, body { width: 50mm; height: 50mm; margin: 0; padding: 0; background: #fff; color: #000; }
     body { font-family: Arial, Helvetica, sans-serif; }
-    .sticker { width: 50mm; height: 50mm; padding: 1mm 1.5mm; overflow: hidden; display: grid; grid-template-rows: 13.5mm 10.5mm 1fr; row-gap: .4mm; justify-items: center; align-items: center; text-align: center; }
-    .product-heading { width: 100%; height: 13.5mm; display: grid; grid-template-columns: 13mm minmax(0, 1fr); align-items: center; column-gap: 1mm; }
-    .sticker-logo { display: block; width: 13mm; height: 12mm; object-fit: contain; }
-    .product { width: 100%; max-height: 11mm; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-size: 4mm; font-weight: 800; line-height: 1.02; }
+    .sticker { width: 50mm; height: 50mm; padding: 1mm 1.5mm; overflow: hidden; display: grid; grid-template-rows: 18mm 8.5mm 1fr; row-gap: .4mm; justify-items: center; align-items: center; text-align: center; }
+    .sticker-logo { display: block; width: 19mm; height: 18mm; object-fit: contain; }
+    .product-weight { width: 100%; height: 8.5mm; min-width: 0; display: flex; justify-content: center; align-items: center; gap: 2mm; }
+    .product { width: auto; max-width: 25mm; max-height: 8.2mm; flex: 0 1 auto; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; text-align: right; font-size: 4mm; font-weight: 800; line-height: 1.02; }
     .weight { margin: 0; white-space: nowrap; font-size: 7.2mm; font-weight: 900; letter-spacing: -.35mm; line-height: 1; }
     .weight small { margin-left: .7mm; font-size: 3.6mm; font-weight: 800; letter-spacing: 0; }
     .barcode { display: block; width: 34mm; height: 20.7mm; max-width: 100%; max-height: 100%; fill: #000; shape-rendering: crispEdges; }
     @media print { html, body { width: 50mm; height: 50mm; } .sticker { break-inside: avoid; page-break-inside: avoid; } }
   </style></head><body>
     <main class="sticker">
-      <div class="product-heading">
-        <img class="sticker-logo" src="${escapeHtml(stickerLogoUrl)}" alt="Logo de Avícola Javier">
+      <img class="sticker-logo" src="${escapeHtml(stickerLogoUrl)}" alt="Logo de Avícola Javier">
+      <div class="product-weight">
         <div class="product">${productName}</div>
+        <p class="weight">${weight}<small>kg</small></p>
       </div>
-      <p class="weight">${weight}<small>kg</small></p>
       ${barcode.replace('<svg ', '<svg class="barcode" ')}
     </main>
   </body></html>`;

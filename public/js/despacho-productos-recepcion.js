@@ -6,7 +6,7 @@ import {
   productDispatchStation,
   productInitial
 } from "./despacho-productos-despacho-utils.js?v=20261207-3";
-import { printProductReceptionSticker } from "./product-dispatch-reception-printer.js?v=20261212-4";
+import { printProductReceptionSticker } from "./product-dispatch-reception-printer.js?v=20261212-5";
 
 const root = document.querySelector("#productReception");
 const apiBase = root?.dataset.apiBase || "/despacho-productos";
