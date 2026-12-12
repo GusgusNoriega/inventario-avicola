@@ -44,13 +44,23 @@
           <span class="pr-single-badge">Recepción</span>
         </div>
 
-        <label class="pr-product-field" for="prProduct">
-          <span>Producto</span>
-          <select id="prProduct" required disabled>
-            <option value="">Cargando productos…</option>
-          </select>
-          <small id="prProductHelp">Elige un producto activo del catálogo de Despacho de productos.</small>
-        </label>
+        <section class="pr-product-selector" aria-labelledby="prProductSelectorTitle">
+          <div class="pr-product-selector-head">
+            <div><span>Catálogo de recepción</span><h3 id="prProductSelectorTitle">Productos principales</h3></div>
+            <button id="prConfigureProducts" class="pr-configure-products" type="button" disabled>⚙ Configurar 4</button>
+          </div>
+          <div id="prQuickProducts" class="pr-quick-products" aria-label="Productos principales para recibir">
+            <span class="pr-product-loading">Cargando productos…</span>
+          </div>
+          <div class="pr-product-picker-actions">
+            <small>Selecciona un producto para iniciar una pesada.</small>
+            <button id="prChooseAllProducts" type="button" aria-haspopup="dialog" aria-controls="prProductDialog">Todos los productos <span aria-hidden="true">⌕</span></button>
+          </div>
+          <div id="prSelectedProduct" class="pr-selected-product" aria-live="polite">
+            <span class="pr-selected-product-placeholder" aria-hidden="true">?</span>
+            <span><small>Producto seleccionado</small><strong>Selecciona uno para recibir</strong></span>
+          </div>
+        </section>
 
         <div class="pr-mode-switch" role="group" aria-label="Origen del peso">
           <button id="prModeScale" type="button" aria-pressed="true">Balanza</button>
@@ -88,6 +98,41 @@
         <div id="prHistoryList" class="pr-history-list" aria-live="polite"><div class="pr-empty-state">Cargando tickets…</div></div>
       </aside>
     </section>
+
+    <dialog id="prProductDialog" class="pr-dialog pr-product-dialog" aria-labelledby="prProductDialogTitle">
+      <section>
+        <header class="pr-dialog-head">
+          <div><p>Catálogo disponible</p><h2 id="prProductDialogTitle">Elegir producto</h2></div>
+          <button type="button" data-pr-close="prProductDialog" aria-label="Cerrar">×</button>
+        </header>
+        <label class="pr-dialog-search">
+          <span aria-hidden="true">⌕</span>
+          <input id="prProductSearch" type="search" autocomplete="off" aria-label="Buscar producto" placeholder="Buscar producto por nombre…">
+        </label>
+        <div id="prProductGrid" class="pr-product-grid" aria-live="polite"></div>
+      </section>
+    </dialog>
+
+    <dialog id="prQuickSettingsDialog" class="pr-dialog pr-quick-settings-dialog" aria-labelledby="prQuickSettingsTitle">
+      <section>
+        <header class="pr-dialog-head">
+          <div><p>Acceso rápido para recepción</p><h2 id="prQuickSettingsTitle">Configurar 4 productos</h2></div>
+          <button type="button" data-pr-close="prQuickSettingsDialog" aria-label="Cerrar">×</button>
+        </header>
+        <p class="pr-dialog-intro">Elige cuatro productos activos. Aparecerán con su imagen en el cuadro principal.</p>
+        <div id="prQuickSelection" class="pr-quick-selection" aria-label="Productos principales seleccionados"></div>
+        <label class="pr-dialog-search">
+          <span aria-hidden="true">⌕</span>
+          <input id="prQuickSearch" type="search" autocomplete="off" aria-label="Filtrar productos para accesos rápidos" placeholder="Filtrar productos…">
+        </label>
+        <div id="prQuickResults" class="pr-quick-results" aria-live="polite"></div>
+        <small id="prQuickStatus" class="pr-quick-status" role="status" aria-live="polite"></small>
+        <footer class="pr-dialog-actions">
+          <button class="pr-dialog-cancel" type="button" data-pr-close="prQuickSettingsDialog">Cancelar</button>
+          <button id="prSaveQuickProducts" class="pr-dialog-save" type="button" disabled>Guardar selección</button>
+        </footer>
+      </section>
+    </dialog>
 
     @include('partials.system-credit')
   </main>

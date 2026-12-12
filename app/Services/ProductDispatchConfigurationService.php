@@ -21,6 +21,8 @@ class ProductDispatchConfigurationService
      *     waste_presets: list<int>,
      *     quick_product_ids: list<int>,
      *     quick_products_configured: bool,
+     *     reception_quick_product_ids: list<int>,
+     *     reception_quick_products_configured: bool,
      *     customer_display_title: string,
      *     customer_display_image_url: ?string,
      *     product_ticket_title: string
@@ -39,11 +41,13 @@ class ProductDispatchConfigurationService
     }
 
     /**
-     * @param  array{waste_presets?: list<int>, quick_product_ids?: list<int>, customer_display_title?: string, product_ticket_title?: string}  $changes
+     * @param  array{waste_presets?: list<int>, quick_product_ids?: list<int>, reception_quick_product_ids?: list<int>, customer_display_title?: string, product_ticket_title?: string}  $changes
      * @return array{
      *     waste_presets: list<int>,
      *     quick_product_ids: list<int>,
      *     quick_products_configured: bool,
+     *     reception_quick_product_ids: list<int>,
+     *     reception_quick_products_configured: bool,
      *     customer_display_title: string,
      *     customer_display_image_url: ?string,
      *     product_ticket_title: string
@@ -53,6 +57,7 @@ class ProductDispatchConfigurationService
     {
         if (! array_key_exists('waste_presets', $changes)
             && ! array_key_exists('quick_product_ids', $changes)
+            && ! array_key_exists('reception_quick_product_ids', $changes)
             && ! array_key_exists('customer_display_title', $changes)
             && ! array_key_exists('product_ticket_title', $changes)) {
             throw ValidationException::withMessages([
@@ -125,6 +130,48 @@ class ProductDispatchConfigurationService
             ];
         }
 
+        if (array_key_exists('reception_quick_product_ids', $changes)) {
+            $receptionProductIds = array_values(array_map(
+                static fn (mixed $value): int => (int) $value,
+                $changes['reception_quick_product_ids'],
+            ));
+
+            if (count($receptionProductIds) !== 4) {
+                throw ValidationException::withMessages([
+                    'reception_quick_product_ids' => 'Debes seleccionar exactamente cuatro productos principales para recepción.',
+                ]);
+            }
+
+            if (count(array_unique($receptionProductIds, SORT_REGULAR)) !== count($receptionProductIds)) {
+                throw ValidationException::withMessages([
+                    'reception_quick_product_ids' => 'No puedes repetir un producto principal de recepción.',
+                ]);
+            }
+
+            $activeCompanyProductIds = ProductoDespacho::query()
+                ->where('empresa_id', $companyId)
+                ->where('estado', ProductoDespacho::STATUS_ACTIVE)
+                ->whereIn('id', $receptionProductIds)
+                ->pluck('id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->all();
+
+            if (count($activeCompanyProductIds) !== count($receptionProductIds)) {
+                throw ValidationException::withMessages([
+                    'reception_quick_product_ids' => 'Todos los productos principales de recepción deben estar activos y pertenecer a tu empresa.',
+                ]);
+            }
+
+            $updates = [
+                ...$updates,
+                'productos_recepcion_rapidos_configurados' => true,
+                'producto_recepcion_rapido_1_id' => $receptionProductIds[0],
+                'producto_recepcion_rapido_2_id' => $receptionProductIds[1],
+                'producto_recepcion_rapido_3_id' => $receptionProductIds[2],
+                'producto_recepcion_rapido_4_id' => $receptionProductIds[3],
+            ];
+        }
+
         if (array_key_exists('customer_display_title', $changes)) {
             $updates['titulo_pantalla_cliente'] = trim((string) $changes['customer_display_title']);
         }
@@ -159,6 +206,8 @@ class ProductDispatchConfigurationService
      *     waste_presets: list<int>,
      *     quick_product_ids: list<int>,
      *     quick_products_configured: bool,
+     *     reception_quick_product_ids: list<int>,
+     *     reception_quick_products_configured: bool,
      *     customer_display_title: string,
      *     customer_display_image_url: ?string,
      *     product_ticket_title: string
@@ -284,6 +333,11 @@ class ProductDispatchConfigurationService
             ],
             'quick_product_ids' => $this->effectiveQuickProductIds($configuration, $companyId),
             'quick_products_configured' => (bool) $configuration->productos_rapidos_configurados,
+            'reception_quick_product_ids' => $this->effectiveReceptionQuickProductIds(
+                $configuration,
+                $companyId,
+            ),
+            'reception_quick_products_configured' => (bool) $configuration->productos_recepcion_rapidos_configurados,
             'customer_display_title' => $this->effectiveCustomerDisplayTitle(
                 $configuration,
                 $companyId,
@@ -372,6 +426,47 @@ class ProductDispatchConfigurationService
                 if ($productId !== null && isset($activeLookup[(int) $productId])) {
                     $selected[] = (int) $productId;
                 }
+            }
+        }
+
+        foreach ($activeProductIds as $productId) {
+            if (count($selected) >= 4) {
+                break;
+            }
+
+            if (! in_array($productId, $selected, true)) {
+                $selected[] = $productId;
+            }
+        }
+
+        return $selected;
+    }
+
+    /** @return list<int> */
+    private function effectiveReceptionQuickProductIds(
+        ConfiguracionDespachoProducto $configuration,
+        int $companyId,
+    ): array {
+        if (! $configuration->productos_recepcion_rapidos_configurados) {
+            return $this->effectiveQuickProductIds($configuration, $companyId);
+        }
+
+        $activeProductIds = ProductoDespacho::query()
+            ->where('empresa_id', $companyId)
+            ->where('estado', ProductoDespacho::STATUS_ACTIVE)
+            ->orderBy('nombre')
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->all();
+        $activeLookup = array_fill_keys($activeProductIds, true);
+        $selected = [];
+
+        for ($position = 1; $position <= 4; $position++) {
+            $productId = $configuration->{"producto_recepcion_rapido_{$position}_id"};
+
+            if ($productId !== null && isset($activeLookup[(int) $productId])) {
+                $selected[] = (int) $productId;
             }
         }
 

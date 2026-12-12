@@ -18,6 +18,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'producto_rapido_2_id',
     'producto_rapido_3_id',
     'producto_rapido_4_id',
+    'productos_recepcion_rapidos_configurados',
+    'producto_recepcion_rapido_1_id',
+    'producto_recepcion_rapido_2_id',
+    'producto_recepcion_rapido_3_id',
+    'producto_recepcion_rapido_4_id',
     'titulo_pantalla_cliente',
     'imagen_pantalla_cliente_path',
     'titulo_ticket_despacho',
@@ -50,6 +55,11 @@ class ConfiguracionDespachoProducto extends Model
             'producto_rapido_2_id' => 'integer',
             'producto_rapido_3_id' => 'integer',
             'producto_rapido_4_id' => 'integer',
+            'productos_recepcion_rapidos_configurados' => 'boolean',
+            'producto_recepcion_rapido_1_id' => 'integer',
+            'producto_recepcion_rapido_2_id' => 'integer',
+            'producto_recepcion_rapido_3_id' => 'integer',
+            'producto_recepcion_rapido_4_id' => 'integer',
         ];
     }
 }

@@ -34,6 +34,18 @@ class UpdateProductDispatchConfigurationRequest extends FormRequest
                         ->where('estado', ProductoDespacho::STATUS_ACTIVE),
                 ),
             ],
+            'reception_quick_product_ids' => ['sometimes', 'array', 'size:4'],
+            'reception_quick_product_ids.*' => [
+                'bail',
+                'required',
+                'integer',
+                'distinct:strict',
+                Rule::exists('productos_despacho', 'id')->where(
+                    fn ($query) => $query
+                        ->where('empresa_id', $companyId)
+                        ->where('estado', ProductoDespacho::STATUS_ACTIVE),
+                ),
+            ],
             'customer_display_title' => ['sometimes', 'required', 'string', 'max:120'],
             'product_ticket_title' => ['sometimes', 'required', 'string', 'max:180'],
         ];
@@ -65,6 +77,7 @@ class UpdateProductDispatchConfigurationRequest extends FormRequest
 
                 if (! array_key_exists('waste_presets', $input)
                     && ! array_key_exists('quick_product_ids', $input)
+                    && ! array_key_exists('reception_quick_product_ids', $input)
                     && ! array_key_exists('customer_display_title', $input)
                     && ! array_key_exists('product_ticket_title', $input)) {
                     $validator->errors()->add(
@@ -93,6 +106,12 @@ class UpdateProductDispatchConfigurationRequest extends FormRequest
             'quick_product_ids.*.integer' => 'Cada producto rápido debe tener un identificador válido.',
             'quick_product_ids.*.distinct' => 'No puedes repetir un producto en la selección rápida.',
             'quick_product_ids.*.exists' => 'El producto rápido debe estar activo y pertenecer a tu empresa.',
+            'reception_quick_product_ids.array' => 'Los productos principales de recepción deben enviarse como una lista.',
+            'reception_quick_product_ids.size' => 'Debes seleccionar exactamente cuatro productos principales para recepción.',
+            'reception_quick_product_ids.*.required' => 'Cada producto principal de recepción debe tener un identificador.',
+            'reception_quick_product_ids.*.integer' => 'Cada producto principal de recepción debe tener un identificador válido.',
+            'reception_quick_product_ids.*.distinct' => 'No puedes repetir un producto principal de recepción.',
+            'reception_quick_product_ids.*.exists' => 'El producto principal de recepción debe estar activo y pertenecer a tu empresa.',
             'customer_display_title.required' => 'Indica el título de la pantalla cliente.',
             'customer_display_title.string' => 'El título de la pantalla cliente debe ser texto.',
             'customer_display_title.max' => 'El título de la pantalla cliente puede tener hasta 120 caracteres.',

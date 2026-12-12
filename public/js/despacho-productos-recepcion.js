@@ -1,6 +1,10 @@
 import { apiRequest } from "./api-client.js";
 import { RetailScaleController } from "./despacho-minorista-balanza.js?v=20261207-2";
-import { productDispatchStation } from "./despacho-productos-despacho-utils.js?v=20261207-3";
+import {
+  normalizeQuickProductIds,
+  productDispatchStation,
+  productInitial
+} from "./despacho-productos-despacho-utils.js?v=20261207-3";
 import { printProductReceptionSticker } from "./product-dispatch-reception-printer.js?v=20261212-1";
 
 const root = document.querySelector("#productReception");
@@ -13,8 +17,19 @@ const elements = {
   connectBle: document.querySelector("#prConnectBle"),
   connectSerial: document.querySelector("#prConnectSerial"),
   disconnectScale: document.querySelector("#prDisconnectScale"),
-  product: document.querySelector("#prProduct"),
-  productHelp: document.querySelector("#prProductHelp"),
+  quickProducts: document.querySelector("#prQuickProducts"),
+  configureProducts: document.querySelector("#prConfigureProducts"),
+  chooseAllProducts: document.querySelector("#prChooseAllProducts"),
+  selectedProduct: document.querySelector("#prSelectedProduct"),
+  productDialog: document.querySelector("#prProductDialog"),
+  productSearch: document.querySelector("#prProductSearch"),
+  productGrid: document.querySelector("#prProductGrid"),
+  quickSettingsDialog: document.querySelector("#prQuickSettingsDialog"),
+  quickSelection: document.querySelector("#prQuickSelection"),
+  quickSearch: document.querySelector("#prQuickSearch"),
+  quickResults: document.querySelector("#prQuickResults"),
+  quickStatus: document.querySelector("#prQuickStatus"),
+  saveQuickProducts: document.querySelector("#prSaveQuickProducts"),
   modeScale: document.querySelector("#prModeScale"),
   modeManual: document.querySelector("#prModeManual"),
   scalePanel: document.querySelector("#prScalePanel"),
@@ -34,7 +49,12 @@ const elements = {
 
 const state = {
   branch: null,
+  catalog: {},
   products: [],
+  quickProductIds: [],
+  quickProductSelection: [],
+  selectedProductId: null,
+  quickProductSaving: false,
   tickets: [],
   scale: null,
   mode: "scale",
@@ -103,7 +123,7 @@ function currentManualWeight() {
 }
 
 function selectedProductId() {
-  return Number(elements.product.value) || null;
+  return Number(state.selectedProductId) || null;
 }
 
 function updateScaleZeroGate(reading) {
@@ -174,7 +194,11 @@ function renderHistory() {
 function render() {
   renderScale();
   const locked = state.saving || Boolean(state.pendingSubmission);
-  elements.product.disabled = state.loading || state.products.length === 0 || locked;
+  elements.configureProducts.disabled = state.loading || state.products.length < 4 || locked || state.quickProductSaving;
+  elements.chooseAllProducts.disabled = state.loading || state.products.length === 0 || locked;
+  elements.quickProducts.querySelectorAll("button").forEach((button) => {
+    button.disabled = locked;
+  });
   elements.modeScale.disabled = locked;
   elements.modeManual.disabled = locked;
   elements.modeScale.setAttribute("aria-pressed", String(state.mode === "scale"));
@@ -200,16 +224,197 @@ function render() {
   renderHistory();
 }
 
-function renderProducts() {
-  if (!state.products.length) {
-    elements.product.innerHTML = '<option value="">No hay productos activos</option>';
-    elements.productHelp.textContent = "Activa o crea productos en Administrar productos.";
+function productVisualMarkup(product, alt = "") {
+  if (product?.image_url) {
+    return `<img src="${escapeHtml(product.image_url)}" alt="${escapeHtml(alt || product.name)}" loading="lazy" data-pr-product-image data-pr-initial="${escapeHtml(productInitial(product.name))}">`;
+  }
+  return `<span class="pr-product-placeholder" aria-hidden="true">${escapeHtml(productInitial(product?.name))}</span>`;
+}
+
+function renderQuickProducts() {
+  const productsById = new Map(state.products.map((product) => [Number(product.id), product]));
+  const products = normalizeQuickProductIds(state.quickProductIds, state.products)
+    .map((id) => productsById.get(id))
+    .filter(Boolean);
+
+  if (!products.length) {
+    elements.quickProducts.innerHTML = '<div class="pr-product-empty">Agrega productos activos al catálogo para comenzar la recepción.</div>';
     return;
   }
-  elements.product.innerHTML = '<option value="">Selecciona un producto</option>' + state.products.map((product) => `
-    <option value="${Number(product.id)}">${escapeHtml(product.name)}</option>
-  `).join("");
+
+  elements.quickProducts.innerHTML = products.map((product) => {
+    const active = Number(product.id) === selectedProductId();
+    return `<button class="pr-quick-product${active ? " is-active" : ""}" type="button" data-pr-quick-product="${Number(product.id)}" aria-pressed="${active}" aria-label="Seleccionar ${escapeHtml(product.name)}"${state.saving || state.pendingSubmission ? " disabled" : ""}>
+      <span class="pr-quick-product-media">${productVisualMarkup(product)}</span>
+      <strong title="${escapeHtml(product.name)}">${escapeHtml(product.name)}</strong>
+    </button>`;
+  }).join("");
 }
+
+function renderSelectedProduct() {
+  const product = state.products.find((item) => Number(item.id) === selectedProductId());
+  if (!product) {
+    elements.selectedProduct.innerHTML = '<span class="pr-selected-product-placeholder" aria-hidden="true">?</span><span><small>Producto seleccionado</small><strong>Selecciona uno para recibir</strong></span>';
+    return;
+  }
+
+  elements.selectedProduct.innerHTML = `<span class="pr-selected-product-media">${productVisualMarkup(product, `Imagen de ${product.name}`)}</span>
+    <span><small>Producto seleccionado</small><strong>${escapeHtml(product.name)}</strong></span>`;
+}
+
+function renderProducts() {
+  renderQuickProducts();
+  renderSelectedProduct();
+}
+
+function setSelectedProduct(productId) {
+  if (state.saving || state.pendingSubmission) return;
+  const product = state.products.find((item) => Number(item.id) === Number(productId));
+  if (!product) return;
+  state.selectedProductId = Number(product.id);
+  renderProducts();
+  render();
+  if (elements.productDialog.open) elements.productDialog.close();
+  setMessage(`${product.name} seleccionado. Ingresa o captura el peso recibido.`);
+}
+
+function renderProductGrid(query = elements.productSearch.value) {
+  const needle = String(query || "").trim().toLocaleLowerCase("es");
+  const products = state.products.filter((product) => !needle || [
+    product.name,
+    product.description
+  ].some((value) => String(value || "").toLocaleLowerCase("es").includes(needle)));
+
+  if (!products.length) {
+    elements.productGrid.innerHTML = '<div class="pr-dialog-empty"><strong>No encontramos productos</strong><span>Prueba con otro nombre o revisa el catálogo de productos.</span></div>';
+    return;
+  }
+
+  elements.productGrid.innerHTML = products.map((product) => {
+    const active = Number(product.id) === selectedProductId();
+    return `<button class="pr-product-option${active ? " is-active" : ""}" type="button" data-pr-product="${Number(product.id)}" aria-pressed="${active}">
+      <span class="pr-product-option-media">${productVisualMarkup(product, `Imagen de ${product.name}`)}</span>
+      <span class="pr-product-option-copy"><b title="${escapeHtml(product.name)}">${escapeHtml(product.name)}</b><small>${escapeHtml(product.description || "Producto disponible para recepción")}</small></span>
+    </button>`;
+  }).join("");
+}
+
+function openProductDialog() {
+  if (state.saving || state.pendingSubmission || !state.products.length) return;
+  elements.productSearch.value = "";
+  renderProductGrid();
+  elements.productDialog.showModal();
+  elements.productSearch.focus();
+}
+
+function quickProductSettingVisual(product) {
+  return `<span class="pr-quick-setting-media">${productVisualMarkup(product)}</span>`;
+}
+
+function renderQuickProductSettings(query = elements.quickSearch.value) {
+  const selectedProducts = state.quickProductSelection
+    .map((id) => state.products.find((product) => Number(product.id) === Number(id)))
+    .filter(Boolean);
+  const selectedIds = new Set(selectedProducts.map((product) => Number(product.id)));
+  const selectedCards = selectedProducts.map((product, index) => `
+    <button type="button" data-pr-quick-remove="${Number(product.id)}" aria-label="Quitar ${escapeHtml(product.name)} de la posición ${index + 1}"${state.quickProductSaving ? " disabled" : ""}>
+      <i>${index + 1}</i>${quickProductSettingVisual(product)}<b title="${escapeHtml(product.name)}">${escapeHtml(product.name)}</b>
+    </button>`);
+
+  while (selectedCards.length < 4) {
+    selectedCards.push(`<span class="is-empty"><i>${selectedCards.length + 1}</i><b>Libre</b></span>`);
+  }
+
+  elements.quickSelection.innerHTML = selectedCards.join("");
+  const needle = String(query || "").trim().toLocaleLowerCase("es");
+  const products = state.products.filter((product) => !needle || [
+    product.name,
+    product.description
+  ].some((value) => String(value || "").toLocaleLowerCase("es").includes(needle)));
+
+  if (!products.length) {
+    elements.quickResults.innerHTML = '<div class="pr-dialog-empty">No hay productos con ese nombre.</div>';
+  } else {
+    elements.quickResults.innerHTML = products.map((product) => {
+      const selectedIndex = state.quickProductSelection.findIndex((id) => Number(id) === Number(product.id));
+      const selected = selectedIds.has(Number(product.id));
+      return `<button class="${selected ? "is-selected" : ""}" type="button" data-pr-quick-toggle="${Number(product.id)}" aria-pressed="${selected}"${state.quickProductSaving ? " disabled" : ""}>
+        ${quickProductSettingVisual(product)}<b title="${escapeHtml(product.name)}">${escapeHtml(product.name)}</b><i>${selected ? selectedIndex + 1 : "+"}</i>
+      </button>`;
+    }).join("");
+  }
+
+  elements.saveQuickProducts.disabled = state.quickProductSaving || selectedProducts.length !== 4;
+}
+
+function openQuickProductSettings() {
+  if (state.saving || state.pendingSubmission || state.products.length < 4) {
+    if (state.products.length < 4) setMessage("Necesitas al menos cuatro productos activos para configurar los accesos principales.", "error");
+    return;
+  }
+  state.quickProductSelection = normalizeQuickProductIds(state.quickProductIds, state.products);
+  elements.quickSearch.value = "";
+  elements.quickStatus.textContent = "";
+  renderQuickProductSettings();
+  elements.quickSettingsDialog.showModal();
+  elements.quickSearch.focus();
+}
+
+function toggleQuickProductSetting(productId) {
+  if (state.quickProductSaving) return;
+  const id = Number(productId);
+  if (!state.products.some((product) => Number(product.id) === id)) return;
+  const selectedIndex = state.quickProductSelection.findIndex((selectedId) => Number(selectedId) === id);
+  if (selectedIndex >= 0) {
+    state.quickProductSelection.splice(selectedIndex, 1);
+    elements.quickStatus.textContent = "";
+  } else if (state.quickProductSelection.length < 4) {
+    state.quickProductSelection.push(id);
+    elements.quickStatus.textContent = "";
+  } else {
+    elements.quickStatus.textContent = "Quita un producto para agregar otro.";
+    return;
+  }
+  renderQuickProductSettings();
+}
+
+async function saveQuickProductSettings() {
+  if (state.quickProductSaving || state.quickProductSelection.length !== 4) return;
+  state.quickProductSaving = true;
+  elements.quickStatus.textContent = "Guardando…";
+  renderQuickProductSettings();
+  try {
+    const response = await apiRequest(`${apiBase}/configuracion`, {
+      method: "PUT",
+      body: JSON.stringify({ reception_quick_product_ids: [...state.quickProductSelection] })
+    });
+    state.quickProductIds = normalizeQuickProductIds(
+      response?.data?.reception_quick_product_ids ?? state.quickProductSelection,
+      state.products
+    );
+    state.quickProductSelection = [...state.quickProductIds];
+    state.catalog.reception_quick_product_ids = [...state.quickProductIds];
+    renderProducts();
+    elements.quickSettingsDialog.close();
+    setMessage("Los cuatro productos principales quedaron guardados.", "success");
+  } catch (error) {
+    elements.quickStatus.textContent = error.message || "No se pudo guardar la selección.";
+  } finally {
+    state.quickProductSaving = false;
+    renderQuickProductSettings();
+    render();
+  }
+}
+
+root.addEventListener("error", (event) => {
+  const image = event.target;
+  if (!(image instanceof HTMLImageElement) || !image.matches("[data-pr-product-image]")) return;
+  const fallback = document.createElement("span");
+  fallback.className = "pr-product-placeholder";
+  fallback.setAttribute("aria-hidden", "true");
+  fallback.textContent = image.dataset.prInitial || "?";
+  image.replaceWith(fallback);
+}, true);
 
 async function loadHistory() {
   const response = await apiRequest(`${apiBase}/recepciones`);
@@ -242,8 +447,11 @@ async function load() {
       apiRequest(`${apiBase}/recepciones`)
     ]);
     const catalog = catalogResponse?.data || {};
+    state.catalog = catalog;
     state.branch = catalog.branch || null;
     state.products = (catalog.products || []).filter((product) => product?.id && product?.name);
+    state.quickProductIds = normalizeQuickProductIds(catalog.reception_quick_product_ids, state.products);
+    state.quickProductSelection = [...state.quickProductIds];
     state.tickets = historyResponse?.data?.tickets || [];
     elements.branch.textContent = state.branch?.name || "Sucursal actual";
     renderProducts();
@@ -256,7 +464,7 @@ async function load() {
     void controller.restoreAuthorizedConnection().catch(() => {});
   } catch (error) {
     state.loading = false;
-    elements.product.innerHTML = '<option value="">No se pudo cargar el catálogo</option>';
+    renderProducts();
     elements.history.innerHTML = `<div class="pr-empty-state pr-history-error">${escapeHtml(error.message || "No se pudo cargar la recepción.")}</div>`;
     setMessage(error.message || "No se pudo cargar el catálogo de productos.", "error");
     render();
@@ -394,8 +602,32 @@ elements.manualWeight.addEventListener("input", () => {
   if (!state.pendingSubmission) render();
 });
 
-elements.product.addEventListener("change", () => {
-  if (!state.pendingSubmission) render();
+elements.quickProducts.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-pr-quick-product]");
+  if (button) setSelectedProduct(button.dataset.prQuickProduct);
+});
+elements.chooseAllProducts.addEventListener("click", openProductDialog);
+elements.configureProducts.addEventListener("click", openQuickProductSettings);
+elements.productSearch.addEventListener("input", () => renderProductGrid(elements.productSearch.value));
+elements.productGrid.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-pr-product]");
+  if (button) setSelectedProduct(button.dataset.prProduct);
+});
+elements.quickSearch.addEventListener("input", () => renderQuickProductSettings(elements.quickSearch.value));
+elements.quickSelection.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-pr-quick-remove]");
+  if (button) toggleQuickProductSetting(button.dataset.prQuickRemove);
+});
+elements.quickResults.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-pr-quick-toggle]");
+  if (button) toggleQuickProductSetting(button.dataset.prQuickToggle);
+});
+elements.saveQuickProducts.addEventListener("click", () => void saveQuickProductSettings());
+root.addEventListener("click", (event) => {
+  const closeButton = event.target.closest("[data-pr-close]");
+  if (!closeButton) return;
+  const dialog = document.getElementById(closeButton.dataset.prClose);
+  if (dialog?.open) dialog.close();
 });
 
 elements.connectBle.addEventListener("click", () => void connectScale("ble"));
