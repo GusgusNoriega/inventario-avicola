@@ -114,6 +114,11 @@ body.product-catalog-page {
   background: linear-gradient(160deg, #101c2a, #080d14);
 }
 
+.product-dispatch-menu-card.is-reception {
+  border-color: #4f8958;
+  background: linear-gradient(160deg, #172719, #080e0b);
+}
+
 .product-dispatch-menu-card.is-clients {
   border-color: #2d7185;
   background: linear-gradient(160deg, #0d2730, #071116);
@@ -166,6 +171,12 @@ a.product-dispatch-menu-card:focus-visible {
   border-color: #315d8f;
   color: #79b9ff;
   background: #0a192b;
+}
+
+.is-reception .product-dispatch-menu-icon {
+  border-color: #679c50;
+  color: #ceef8b;
+  background: #172515;
 }
 
 .is-clients .product-dispatch-menu-icon {
@@ -227,6 +238,10 @@ a.product-dispatch-menu-card:focus-visible {
   color: #79b9ff;
 }
 
+.is-reception .product-dispatch-menu-copy small {
+  color: #ceef8b;
+}
+
 .is-clients .product-dispatch-menu-copy small {
   color: #8ee4f7;
 }
@@ -275,6 +290,12 @@ a.product-dispatch-menu-card:focus-visible {
   border-color: #315d8f;
   color: #a9d4ff;
   background: rgba(10, 25, 43, 0.8);
+}
+
+.is-reception .product-dispatch-menu-action {
+  border-color: #679c50;
+  color: #d8f4a6;
+  background: rgba(23, 37, 21, 0.88);
 }
 
 .is-clients .product-dispatch-menu-action {

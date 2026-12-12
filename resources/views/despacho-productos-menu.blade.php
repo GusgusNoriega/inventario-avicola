@@ -56,6 +56,22 @@
           <span class="product-dispatch-menu-action">Administrar <span aria-hidden="true">→</span></span>
         </a>
 
+        <a class="product-dispatch-menu-card card is-reception" href="{{ route('despacho-productos.recepcion') }}">
+          <span class="product-dispatch-menu-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false">
+              <path d="M4 5h16v14H4z"></path>
+              <path d="M8 8h8M8 12h5"></path>
+              <path d="M12 15v5M9 18h6"></path>
+            </svg>
+          </span>
+          <span class="product-dispatch-menu-copy">
+            <small>Recepción mayorista · Una pesada por producto</small>
+            <strong>Recibir productos</strong>
+            <span>Registra el peso desde la balanza o manualmente, guarda cada ticket y reimprime su etiqueta QR de 50 × 50 mm.</span>
+          </span>
+          <span class="product-dispatch-menu-action">Abrir recepción <span aria-hidden="true">→</span></span>
+        </a>
+
         @foreach ($twoStations ? [1, 2] : [1] as $station)
         <a class="product-dispatch-menu-card card is-dispatch" href="{{ $station === 2 ? route('despacho-productos.despacho-2') : route('despacho-productos.despacho') }}">
           <span class="product-dispatch-menu-icon" aria-hidden="true">
