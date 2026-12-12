@@ -73,6 +73,7 @@ const state = {
   tickets: [],
   lookupTicket: null,
   lookingUpBarcode: false,
+  barcodeLookupTimer: null,
   scale: null,
   mode: "scale",
   loading: true,
@@ -630,7 +631,8 @@ async function saveReceipt() {
 }
 
 async function lookupTicketByBarcode(event) {
-  event.preventDefault();
+  event?.preventDefault?.();
+  window.clearTimeout(state.barcodeLookupTimer);
   if (state.lookingUpBarcode) return;
 
   const barcode = elements.barcodeLookupInput.value.trim();
@@ -656,17 +658,17 @@ async function lookupTicketByBarcode(event) {
 
     state.lookupTicket = ticket;
     renderBarcodeLookupResult(ticket);
-    elements.barcodeLookupStatus.textContent = "Pesada encontrada. Puedes revisar sus datos o reimprimir la etiqueta.";
+    elements.barcodeLookupStatus.textContent = `Código ${barcode} reconocido. Pesada encontrada; puedes revisar sus datos o reimprimir la etiqueta.`;
     elements.barcodeLookupStatus.className = "pr-barcode-lookup-status is-success";
   } catch (error) {
-    elements.barcodeLookupStatus.textContent = error.message || "No se encontró una pesada con ese código.";
+    elements.barcodeLookupStatus.textContent = `Código ${barcode} recibido. ${error.message || "No se encontró una pesada con ese código."}`;
     elements.barcodeLookupStatus.className = "pr-barcode-lookup-status is-error";
   } finally {
     state.lookingUpBarcode = false;
-    elements.barcodeLookupInput.value = "";
     elements.barcodeLookupButton.disabled = false;
     elements.barcodeLookupInput.disabled = false;
     elements.barcodeLookupInput.focus();
+    elements.barcodeLookupInput.select();
   }
 }
 
@@ -754,6 +756,15 @@ elements.refreshHistory.addEventListener("click", async () => {
     elements.refreshHistory.disabled = false;
   }
 });
+elements.barcodeLookupInput.addEventListener("input", () => {
+  window.clearTimeout(state.barcodeLookupTimer);
+  if (!/^\d{13}$/.test(elements.barcodeLookupInput.value.trim())) return;
+
+  // Los lectores USB suelen escribir cada dígito como teclado, aunque no envíen Enter.
+  state.barcodeLookupTimer = window.setTimeout(() => {
+    void lookupTicketByBarcode();
+  }, 250);
+});
 elements.barcodeLookupForm.addEventListener("submit", (event) => void lookupTicketByBarcode(event));
 elements.barcodeLookupResult.addEventListener("click", (event) => {
   if (event.target.closest("[data-pr-lookup-reprint]") && state.lookupTicket) {
@@ -778,4 +789,5 @@ const updateClock = () => {
 updateClock();
 window.setInterval(updateClock, 15000);
 window.addEventListener("beforeunload", () => state.scale?.destroy?.(), { once: true });
+window.requestAnimationFrame(() => elements.barcodeLookupInput.focus({ preventScroll: true }));
 void load();

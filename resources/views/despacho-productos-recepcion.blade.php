@@ -102,7 +102,7 @@
             <input id="prBarcodeLookupInput" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="13" pattern="[0-9]{13}" placeholder="Escanea aquí" aria-describedby="prBarcodeLookupHelp">
             <button id="prBarcodeLookupButton" type="submit">Buscar</button>
           </div>
-          <small id="prBarcodeLookupHelp">El lector USB debe escribir los 13 números y enviar Enter; también puedes tocar Buscar.</small>
+          <small id="prBarcodeLookupHelp">Escanea aquí: al recibir los 13 números, el sistema buscará automáticamente. El código queda visible y seleccionado para el siguiente escaneo.</small>
           <p id="prBarcodeLookupStatus" class="pr-barcode-lookup-status" role="status" aria-live="polite"></p>
           <div id="prBarcodeLookupResult" aria-live="polite"></div>
         </form>
