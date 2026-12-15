@@ -15,7 +15,7 @@
       <div class="pr-brand">
         <span class="pr-brand-mark" aria-hidden="true">DP</span>
         <div>
-          <p>Despacho de productos · Recepción mayorista</p>
+          <p>Despacho de productos</p>
           <h1>Recibir productos</h1>
         </div>
       </div>
@@ -25,9 +25,15 @@
       </div>
       <div class="pr-header-actions">
         <span id="prScaleStatus" class="pr-status-chip is-offline"><i aria-hidden="true"></i><span>Balanza sin conectar</span></span>
-        <button id="prConnectBle" class="pr-action-button" type="button">ᛒ <span>Conectar Bluetooth</span></button>
-        <button id="prConnectSerial" class="pr-action-button is-secondary" type="button">USB <span>Conectar serial</span></button>
-        <button id="prDisconnectScale" class="pr-action-button is-secondary" type="button" hidden>Desconectar</button>
+        <button id="prConnectBle" class="pr-action-button" type="button" aria-label="Conectar balanza por Bluetooth">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12-6 4V2l6 4L6 18"/></svg>
+          Bluetooth
+        </button>
+        <button id="prConnectSerial" class="pr-action-button" type="button" aria-label="Conectar balanza por puerto serial USB">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18V2m-3 3 3-3 3 3M6 10v3l6 4m6-8v2l-6 4"/><circle cx="12" cy="20" r="2"/><circle cx="6" cy="9" r="1.5"/><path d="M16.5 6h3v3h-3z"/></svg>
+          USB serial
+        </button>
+        <button id="prDisconnectScale" class="pr-action-button" type="button" hidden>Desconectar</button>
         <a class="pr-module-link" href="{{ route('despacho-productos.menu') }}" aria-label="Volver al módulo Despacho de productos">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v7H4zM13 5h7v7h-7zM4 14h7v5H4zM13 14h7v5h-7z"></path></svg>
           <span>Módulo</span>
@@ -36,77 +42,89 @@
     </header>
 
     <section class="pr-main-grid" aria-label="Registro de recepción">
-      <article class="pr-weigh-panel card">
+      <article class="pr-weigh-panel card" aria-labelledby="prProductSelectorTitle">
         <div class="pr-section-heading">
-          <div>
-            <p class="eyebrow">Una pesada a la vez</p>
-            <h2>Registrar producto recibido</h2>
+          <h2 id="prProductSelectorTitle">Productos principales</h2>
+          <div class="pr-product-picker-actions">
+            <button id="prConfigureProducts" type="button" aria-label="Configurar los cuatro productos principales" aria-haspopup="dialog" aria-controls="prQuickSettingsDialog" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 18h10m4 0h4"/><circle cx="9" cy="6" r="2.5"/><circle cx="15" cy="18" r="2.5"/></svg>
+              Configurar
+            </button>
+            <button id="prChooseAllProducts" type="button" aria-haspopup="dialog" aria-controls="prProductDialog" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+              Todos los productos
+            </button>
           </div>
-          <span class="pr-single-badge">Recepción</span>
         </div>
 
-        <section class="pr-product-selector" aria-labelledby="prProductSelectorTitle">
-          <div class="pr-product-selector-head">
-            <div><span>Catálogo de recepción</span><h3 id="prProductSelectorTitle">Productos principales</h3></div>
-            <button id="prConfigureProducts" class="pr-configure-products" type="button" disabled>⚙ Configurar 4</button>
-          </div>
-          <div id="prQuickProducts" class="pr-quick-products" aria-label="Productos principales para recibir">
-            <span class="pr-product-loading">Cargando productos…</span>
-          </div>
-          <div class="pr-product-picker-actions">
-            <small>Selecciona un producto para iniciar una pesada.</small>
-            <button id="prChooseAllProducts" type="button" aria-haspopup="dialog" aria-controls="prProductDialog">Todos los productos <span aria-hidden="true">⌕</span></button>
-          </div>
+        <div id="prQuickProducts" class="pr-quick-products" role="group" aria-labelledby="prProductSelectorTitle">
+          <span class="pr-product-loading">Cargando productos…</span>
+        </div>
+
+        <div class="pr-weigh-controls">
           <div id="prSelectedProduct" class="pr-selected-product" aria-live="polite">
             <span class="pr-selected-product-placeholder" aria-hidden="true">?</span>
-            <span><small>Producto seleccionado</small><strong>Selecciona uno para recibir</strong></span>
+            <span><small>Producto seleccionado</small><strong>Elige un producto</strong></span>
           </div>
-        </section>
-
-        <div class="pr-mode-switch" role="group" aria-label="Origen del peso">
-          <button id="prModeScale" type="button" aria-pressed="true">Balanza</button>
-          <button id="prModeManual" type="button" aria-pressed="false">Peso manual</button>
+          <div class="pr-mode-switch" role="group" aria-label="Origen del peso">
+            <button id="prModeScale" type="button" aria-pressed="true">Balanza</button>
+            <button id="prModeManual" type="button" aria-pressed="false">Peso manual</button>
+          </div>
         </div>
 
         <section id="prScalePanel" class="pr-weight-panel" aria-label="Lectura de balanza">
-          <div class="pr-weight-caption"><span id="prWeightOrigin">Peso en vivo · Bluetooth</span><span id="prReadingState">Esperando balanza</span></div>
+          <div class="pr-weight-caption"><span id="prWeightOrigin">Peso en vivo</span><span id="prReadingState">Esperando balanza</span></div>
           <output id="prScaleWeight" class="pr-weight-value" aria-label="Peso estable de la balanza">—<small>kg</small></output>
           <p id="prDeviceName" class="pr-device-name">Conecta la balanza para recibir una lectura estable.</p>
         </section>
 
         <section id="prManualPanel" class="pr-manual-panel" aria-label="Ingreso manual de peso" hidden>
-          <label for="prManualWeight"><span>Peso recibido</span><span class="pr-manual-input-wrap"><input id="prManualWeight" type="number" inputmode="none" autocomplete="off" min="0.001" max="999999999.999" step="0.001" placeholder="0.000" aria-describedby="prManualHelp" required data-pdd-keypad-label="Peso recibido" data-pdd-keypad-value-label="Peso en kilogramos" data-pdd-keypad-hint="Ingresa un peso mayor a cero con hasta tres decimales." data-pdd-keypad-confirm-label="Usar peso" data-pdd-keypad-value-name="peso" data-pdd-keypad-value-article="un"><b>kg</b></span></label>
-          <small id="prManualHelp">Toca el campo para abrir el teclado numérico e ingresar el peso en kilogramos.</small>
+          <label for="prManualWeight">
+            <span>Peso recibido</span>
+            <span class="pr-manual-input-wrap">
+              <input id="prManualWeight" type="number" inputmode="none" autocomplete="off" min="0.001" max="999999999.999" step="0.001" placeholder="0.000" aria-describedby="prManualHelp" required readonly data-pdd-keyboard="numeric" virtualkeyboardpolicy="manual"
+                data-pdd-keypad-label="Peso recibido" data-pdd-keypad-value-label="Peso en kilogramos" data-pdd-keypad-hint="Ingresa un peso mayor a cero con hasta tres decimales." data-pdd-keypad-confirm-label="Usar peso" data-pdd-keypad-value-name="peso" data-pdd-keypad-value-article="un">
+              <b>kg</b>
+            </span>
+          </label>
+          <small id="prManualHelp">Toca el peso para abrir el teclado numérico.</small>
         </section>
 
-        <div class="pr-registration-note"><span aria-hidden="true">ⓘ</span><p>Cada registro guarda un producto y una pesada con un código de barras para identificar ese ticket.</p></div>
-        <button id="prSaveReceipt" class="pr-save-button" type="button" disabled>
-          <span aria-hidden="true">▣</span><span id="prSaveLabel">Registrar recepción e imprimir etiqueta</span>
-        </button>
-        <div id="prMessage" class="pr-message" role="status" aria-live="polite">Cargando catálogo…</div>
-        <button id="prRetryPrint" class="pr-retry-print" type="button" hidden>Reimprimir última etiqueta</button>
+        <div class="pr-registration">
+          <button id="prSaveReceipt" class="pr-save-button" type="button" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 12h1"/></svg>
+            <span id="prSaveLabel">Registrar recepción e imprimir etiqueta</span>
+          </button>
+          <button id="prRetryPrint" class="pr-retry-print" type="button" hidden>Reimprimir última etiqueta</button>
+          <div id="prMessage" class="pr-message" role="status" aria-live="polite">Cargando catálogo…</div>
+        </div>
       </article>
 
       <aside class="pr-history-panel card">
         <div class="pr-section-heading">
-          <div>
-            <p class="eyebrow">Tickets guardados</p>
-            <h2>Recepciones recientes</h2>
-          </div>
-          <button id="prRefreshHistory" class="pr-refresh-button" type="button" aria-label="Actualizar recepciones recientes">↻</button>
+          <h2>Recepciones recientes</h2>
+          <button id="prRefreshHistory" class="pr-refresh-button" type="button" aria-label="Actualizar recepciones recientes">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 16-1l1 2M3 14l1 2a8.5 8.5 0 0 0 16-1"/></svg>
+          </button>
         </div>
-        <p class="pr-history-intro">Escanea el código de barras de la etiqueta para consultar esa pesada o volver a imprimirla.</p>
         <form id="prBarcodeLookupForm" class="pr-barcode-lookup">
-          <label for="prBarcodeLookupInput">Buscar pesada por código de barras</label>
+          <label for="prBarcodeLookupInput">Código de barras</label>
+          <small id="prBarcodeLookupHelp">Búsqueda automática con 13 dígitos</small>
           <div class="pr-barcode-lookup-control">
-            <input id="prBarcodeLookupInput" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="13" pattern="[0-9]{13}" placeholder="Escanea aquí" aria-describedby="prBarcodeLookupHelp">
+            {{-- El lector USB escribe directamente en este campo, incluso si no envía Enter. --}}
+            <input id="prBarcodeLookupInput" type="text" inputmode="none" virtualkeyboardpolicy="manual" data-pdd-keyboard="off" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="13" pattern="[0-9]{13}" placeholder="Escanea el código" aria-describedby="prBarcodeLookupHelp">
+            <button id="prEnterBarcode" type="button" aria-label="Escribir código con el teclado numérico" aria-haspopup="dialog" aria-controls="pddNumericKeypad">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8"/></svg>
+            </button>
+            <input id="prBarcodeDigits" type="text" data-pdd-keyboard="digits" readonly hidden inputmode="none" virtualkeyboardpolicy="manual" maxlength="13" pattern="[0-9]{13}"
+              data-pdd-keypad-label="Código de barras" data-pdd-keypad-value-label="Código de la etiqueta" data-pdd-keypad-confirm-label="Buscar" data-pdd-keypad-hint="Ingresa los 13 dígitos de la etiqueta.">
             <button id="prBarcodeLookupButton" type="submit">Buscar</button>
           </div>
-          <small id="prBarcodeLookupHelp">Escanea aquí: al recibir los 13 números, el sistema buscará automáticamente. El código queda visible y seleccionado para el siguiente escaneo.</small>
           <p id="prBarcodeLookupStatus" class="pr-barcode-lookup-status" role="status" aria-live="polite"></p>
           <div id="prBarcodeLookupResult" aria-live="polite"></div>
         </form>
         <div id="prHistoryList" class="pr-history-list" aria-live="polite"><div class="pr-empty-state">Cargando tickets…</div></div>
+        <x-product-reception-pager target="prHistoryList" label="Páginas de recepciones recientes" />
       </aside>
     </section>
 
@@ -114,11 +132,12 @@
       <section>
         <header class="pr-dialog-head">
           <div><p>Catálogo disponible</p><h2 id="prProductDialogTitle">Elegir producto</h2></div>
+          <x-product-reception-pager target="prProductGrid" label="Páginas del catálogo" />
           <button type="button" data-pr-close="prProductDialog" aria-label="Cerrar">×</button>
         </header>
         <label class="pr-dialog-search">
           <span aria-hidden="true">⌕</span>
-          <input id="prProductSearch" type="search" autocomplete="off" aria-label="Buscar producto" placeholder="Buscar producto por nombre…">
+          <input id="prProductSearch" type="search" autocomplete="off" aria-label="Buscar producto" placeholder="Buscar producto por nombre…" data-pdd-keyboard="text" readonly inputmode="none" virtualkeyboardpolicy="manual">
         </label>
         <div id="prProductGrid" class="pr-product-grid" aria-live="polite"></div>
       </section>
@@ -128,13 +147,14 @@
       <section>
         <header class="pr-dialog-head">
           <div><p>Acceso rápido para recepción</p><h2 id="prQuickSettingsTitle">Configurar 4 productos</h2></div>
+          <x-product-reception-pager target="prQuickResults" label="Páginas de productos para accesos rápidos" />
           <button type="button" data-pr-close="prQuickSettingsDialog" aria-label="Cerrar">×</button>
         </header>
         <p class="pr-dialog-intro">Elige cuatro productos activos. Aparecerán con su imagen en el cuadro principal.</p>
         <div id="prQuickSelection" class="pr-quick-selection" aria-label="Productos principales seleccionados"></div>
         <label class="pr-dialog-search">
           <span aria-hidden="true">⌕</span>
-          <input id="prQuickSearch" type="search" autocomplete="off" aria-label="Filtrar productos para accesos rápidos" placeholder="Filtrar productos…">
+          <input id="prQuickSearch" type="search" autocomplete="off" aria-label="Filtrar productos para accesos rápidos" placeholder="Filtrar productos…" data-pdd-keyboard="text" readonly inputmode="none" virtualkeyboardpolicy="manual">
         </label>
         <div id="prQuickResults" class="pr-quick-results" aria-live="polite"></div>
         <small id="prQuickStatus" class="pr-quick-status" role="status" aria-live="polite"></small>
@@ -145,7 +165,7 @@
       </section>
     </dialog>
 
-    <x-product-dispatch-numeric-keypad />
+    @include('partials.product-dispatch-keyboards')
     @include('partials.system-credit')
   </main>
   <script type="module" src="{{ asset('js/despacho-productos-recepcion.js') }}?v={{ filemtime(public_path('js/despacho-productos-recepcion.js')) }}"></script>

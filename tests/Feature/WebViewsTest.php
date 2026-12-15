@@ -93,6 +93,28 @@ class WebViewsTest extends TestCase
         $this->assertStringContainsString('@media (max-width: 760px)', $stylesheet);
     }
 
+    public function test_product_reception_renders_touch_controls_and_independent_pagers(): void
+    {
+        $view = $this->get('/despacho-productos/recepcion')
+            ->assertOk()
+            ->assertSee('Recibir productos')
+            ->assertSee('id="prQuickProducts"', false)
+            ->assertSee('id="prModeScale"', false)
+            ->assertSee('id="prModeManual"', false)
+            ->assertSee('id="pddNumericKeypad"', false)
+            ->assertSee('id="pddTextKeyboard"', false)
+            ->assertSee('id="prSaveReceipt"', false)
+            ->assertSee('id="prBarcodeLookupForm"', false)
+            ->assertSee('id="prEnterBarcode"', false)
+            ->assertSee('id="prRetryPrint"', false);
+
+        foreach (['prHistoryList', 'prProductGrid', 'prQuickResults'] as $list) {
+            $view->assertSee('id="'.$list.'"', false)
+                ->assertSee('id="'.$list.'Pages"', false);
+            $this->assertSame(2, substr_count($view->getContent(), 'aria-controls="'.$list.'"'));
+        }
+    }
+
     public function test_product_dispatch_menu_and_catalog_expose_the_new_workflow(): void
     {
         $menu = $this->get('/despacho-productos');

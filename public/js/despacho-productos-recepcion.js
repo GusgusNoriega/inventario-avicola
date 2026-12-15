@@ -1,5 +1,6 @@
 import { apiRequest } from "./api-client.js";
-import { bindIntegerKeypad } from "./despacho-productos-numeric-keypad.js";
+import { bindProductDispatchNumericKeypad } from "./despacho-productos-keyboards.js";
+import { bindReceptionPager } from "./product-dispatch-reception-pager.js";
 import { RetailScaleController } from "./despacho-minorista-balanza.js?v=20261207-2";
 import {
   normalizeQuickProductIds,
@@ -31,14 +32,6 @@ const elements = {
   quickResults: document.querySelector("#prQuickResults"),
   quickStatus: document.querySelector("#prQuickStatus"),
   saveQuickProducts: document.querySelector("#prSaveQuickProducts"),
-  numericKeypad: document.querySelector("#pddNumericKeypad"),
-  numericKeypadTitle: document.querySelector("#pddNumericKeypadTitle"),
-  numericKeypadValueLabel: document.querySelector("#pddNumericKeypadValueLabel"),
-  numericKeypadHint: document.querySelector("#pddNumericKeypadHint"),
-  numericKeypadValue: document.querySelector("#pddNumericKeypadValue"),
-  numericKeypadMessage: document.querySelector("#pddNumericKeypadMessage"),
-  numericKeypadClear: document.querySelector("#pddNumericKeypadClear"),
-  numericKeypadConfirm: document.querySelector("#pddNumericKeypadConfirm"),
   modeScale: document.querySelector("#prModeScale"),
   modeManual: document.querySelector("#prModeManual"),
   scalePanel: document.querySelector("#prScalePanel"),
@@ -55,6 +48,8 @@ const elements = {
   history: document.querySelector("#prHistoryList"),
   barcodeLookupForm: document.querySelector("#prBarcodeLookupForm"),
   barcodeLookupInput: document.querySelector("#prBarcodeLookupInput"),
+  enterBarcode: document.querySelector("#prEnterBarcode"),
+  barcodeDigits: document.querySelector("#prBarcodeDigits"),
   barcodeLookupButton: document.querySelector("#prBarcodeLookupButton"),
   barcodeLookupStatus: document.querySelector("#prBarcodeLookupStatus"),
   barcodeLookupResult: document.querySelector("#prBarcodeLookupResult"),
@@ -69,7 +64,6 @@ const state = {
   quickProductSelection: [],
   selectedProductId: null,
   quickProductSaving: false,
-  numericKeypad: null,
   tickets: [],
   lookupTicket: null,
   lookingUpBarcode: false,
@@ -84,23 +78,18 @@ const state = {
   needsZeroAfterReceipt: false
 };
 
-state.numericKeypad = bindIntegerKeypad({
+const numericKeypad = bindProductDispatchNumericKeypad({
   inputs: [{
     input: elements.manualWeight,
-    mode: "decimal",
-    decimalPlaces: 3,
-    maxLength: 9,
     valueName: "peso",
     valueArticle: "un"
-  }],
-  dialog: elements.numericKeypad,
-  titleOutput: elements.numericKeypadTitle,
-  valueLabelOutput: elements.numericKeypadValueLabel,
-  hintOutput: elements.numericKeypadHint,
-  valueOutput: elements.numericKeypadValue,
-  messageOutput: elements.numericKeypadMessage,
-  clearButton: elements.numericKeypadClear,
-  confirmButton: elements.numericKeypadConfirm
+  }, {
+    input: elements.barcodeDigits,
+    onCommit: (digits) => {
+      elements.barcodeLookupInput.value = digits;
+      void lookupTicketByBarcode();
+    }
+  }]
 });
 
 function escapeHtml(value) {
@@ -185,9 +174,7 @@ function renderScale() {
         ? "Error de balanza"
         : "Balanza sin conectar";
   elements.scaleStatus.querySelector("span").textContent = statusText;
-  elements.weightOrigin.textContent = reading.connectionMode === "serial"
-    ? "Peso en vivo · Puerto serial"
-    : "Peso en vivo · Bluetooth";
+  elements.weightOrigin.textContent = reading.isConnected ? `Peso en vivo · ${modeLabel}` : "Peso en vivo";
   elements.readingState.textContent = state.needsZeroAfterReceipt
     ? "Retira el producto y espera cero"
     : reading.isCaptureReady
@@ -200,6 +187,7 @@ function renderScale() {
             ? "Esperando peso estable"
             : "Esperando balanza";
   elements.scaleWeight.innerHTML = `${reading.isFresh ? formatWeight(reading.currentWeightKg) : "—"}<small>kg</small>`;
+  elements.connectBle.hidden = elements.connectSerial.hidden = Boolean(reading.isConnected);
   elements.deviceName.textContent = state.needsZeroAfterReceipt
     ? "Retira el producto recibido y coloca la balanza en cero para habilitar otra pesada."
     : reading.deviceName || reading.statusMessage || "Conecta la balanza para recibir una lectura estable.";
@@ -209,41 +197,27 @@ function renderScale() {
   elements.disconnectScale.disabled = reading.isConnecting || Boolean(state.pendingSubmission);
 }
 
-function renderHistory() {
-  if (!state.tickets.length) {
-    elements.history.innerHTML = '<div class="pr-empty-state">Todavía no hay recepciones guardadas en esta sucursal.</div>';
-    return;
-  }
-
-  elements.history.innerHTML = state.tickets.map((ticket) => `
-    <article class="pr-history-item">
+function ticketMarkup(ticket, lookup = false) {
+  const action = lookup ? "data-pr-lookup-reprint" : `data-pr-reprint="${Number(ticket.id)}"`;
+  return `
+    <article class="${lookup ? "pr-barcode-result" : "pr-history-item"}">
       <div class="pr-history-copy">
         <strong title="${escapeHtml(ticket.product_name)}">${escapeHtml(ticket.product_name)}</strong>
         <span>${escapeHtml(ticket.code || "Recepción")}</span>
         <small>${escapeHtml(formatDate(ticket.received_at))}</small>
       </div>
       <strong class="pr-history-weight">${escapeHtml(formatWeight(ticket.weight_kg))}<small>kg</small></strong>
-      <button class="pr-reprint-button" type="button" data-pr-reprint="${Number(ticket.id)}">Imprimir etiqueta</button>
+      <button class="pr-reprint-button" type="button" ${action} aria-label="Imprimir etiqueta ${escapeHtml(ticket.code)}">Imprimir</button>
     </article>
-  `).join("");
+  `;
 }
 
-function renderBarcodeLookupResult(ticket) {
-  if (!ticket) {
-    elements.barcodeLookupResult.innerHTML = "";
-    return;
-  }
+const showTickets = bindReceptionPager(elements.history, ticketMarkup);
+const showProducts = bindReceptionPager(elements.productGrid, productOptionMarkup);
+const showQuickOptions = bindReceptionPager(elements.quickResults, quickOptionMarkup);
 
-  elements.barcodeLookupResult.innerHTML = `
-    <article class="pr-barcode-result">
-      <div class="pr-barcode-result-copy">
-        <small>Ticket ${escapeHtml(ticket.code || "de recepción")}</small>
-        <strong>${escapeHtml(ticket.product_name || "Producto")}</strong>
-        <span>${escapeHtml(formatDate(ticket.received_at))}</span>
-      </div>
-      <strong class="pr-barcode-result-weight">${escapeHtml(formatWeight(ticket.weight_kg))}<small>kg</small></strong>
-      <button class="pr-reprint-button" type="button" data-pr-lookup-reprint>Imprimir etiqueta</button>
-    </article>`;
+function renderHistory() {
+  showTickets(state.tickets, '<div class="pr-empty-state">Todavía no hay recepciones guardadas en esta sucursal.</div>');
 }
 
 function render() {
@@ -276,7 +250,6 @@ function render() {
     ? "Reintentar guardado"
     : "Registrar recepción e imprimir etiqueta";
   elements.retryPrint.hidden = !state.pendingPrintTicket;
-  renderHistory();
 }
 
 function productVisualMarkup(product, alt = "") {
@@ -309,7 +282,7 @@ function renderQuickProducts() {
 function renderSelectedProduct() {
   const product = state.products.find((item) => Number(item.id) === selectedProductId());
   if (!product) {
-    elements.selectedProduct.innerHTML = '<span class="pr-selected-product-placeholder" aria-hidden="true">?</span><span><small>Producto seleccionado</small><strong>Selecciona uno para recibir</strong></span>';
+    elements.selectedProduct.innerHTML = '<span class="pr-selected-product-placeholder" aria-hidden="true">?</span><span><small>Producto seleccionado</small><strong>Elige un producto</strong></span>';
     return;
   }
 
@@ -330,35 +303,35 @@ function setSelectedProduct(productId) {
   renderProducts();
   render();
   if (elements.productDialog.open) elements.productDialog.close();
-  setMessage(`${product.name} seleccionado. Ingresa o captura el peso recibido.`);
+  setMessage("Cada pesada genera una etiqueta con su propio código de barras.");
 }
 
-function renderProductGrid(query = elements.productSearch.value) {
+function filteredProducts(query) {
   const needle = String(query || "").trim().toLocaleLowerCase("es");
-  const products = state.products.filter((product) => !needle || [
+  return state.products.filter((product) => !needle || [
     product.name,
     product.description
   ].some((value) => String(value || "").toLocaleLowerCase("es").includes(needle)));
+}
 
-  if (!products.length) {
-    elements.productGrid.innerHTML = '<div class="pr-dialog-empty"><strong>No encontramos productos</strong><span>Prueba con otro nombre o revisa el catálogo de productos.</span></div>';
-    return;
-  }
+function productOptionMarkup(product) {
+  const active = Number(product.id) === selectedProductId();
+  return `<button class="pr-product-option${active ? " is-active" : ""}" type="button" data-pr-product="${Number(product.id)}" aria-pressed="${active}">
+    <span class="pr-product-option-media">${productVisualMarkup(product, `Imagen de ${product.name}`)}</span>
+    <span class="pr-product-option-copy"><b title="${escapeHtml(product.name)}">${escapeHtml(product.name)}</b><small>${escapeHtml(product.description || "Producto disponible para recepción")}</small></span>
+  </button>`;
+}
 
-  elements.productGrid.innerHTML = products.map((product) => {
-    const active = Number(product.id) === selectedProductId();
-    return `<button class="pr-product-option${active ? " is-active" : ""}" type="button" data-pr-product="${Number(product.id)}" aria-pressed="${active}">
-      <span class="pr-product-option-media">${productVisualMarkup(product, `Imagen de ${product.name}`)}</span>
-      <span class="pr-product-option-copy"><b title="${escapeHtml(product.name)}">${escapeHtml(product.name)}</b><small>${escapeHtml(product.description || "Producto disponible para recepción")}</small></span>
-    </button>`;
-  }).join("");
+function renderProductGrid() {
+  showProducts(filteredProducts(elements.productSearch.value),
+    '<div class="pr-dialog-empty"><strong>No encontramos productos</strong><span>Prueba con otro nombre o revisa el catálogo de productos.</span></div>');
 }
 
 function openProductDialog() {
   if (state.saving || state.pendingSubmission || !state.products.length) return;
   elements.productSearch.value = "";
-  renderProductGrid();
   elements.productDialog.showModal();
+  renderProductGrid();
   elements.productSearch.focus();
 }
 
@@ -366,11 +339,18 @@ function quickProductSettingVisual(product) {
   return `<span class="pr-quick-setting-media">${productVisualMarkup(product)}</span>`;
 }
 
-function renderQuickProductSettings(query = elements.quickSearch.value) {
+function quickOptionMarkup(product) {
+  const selectedIndex = state.quickProductSelection.findIndex((id) => Number(id) === Number(product.id));
+  const selected = selectedIndex >= 0;
+  return `<button class="${selected ? "is-selected" : ""}" type="button" data-pr-quick-toggle="${Number(product.id)}" aria-pressed="${selected}"${state.quickProductSaving ? " disabled" : ""}>
+    ${quickProductSettingVisual(product)}<b title="${escapeHtml(product.name)}">${escapeHtml(product.name)}</b><i>${selected ? selectedIndex + 1 : "+"}</i>
+  </button>`;
+}
+
+function renderQuickProductSettings(reset = false) {
   const selectedProducts = state.quickProductSelection
     .map((id) => state.products.find((product) => Number(product.id) === Number(id)))
     .filter(Boolean);
-  const selectedIds = new Set(selectedProducts.map((product) => Number(product.id)));
   const selectedCards = selectedProducts.map((product, index) => `
     <button type="button" data-pr-quick-remove="${Number(product.id)}" aria-label="Quitar ${escapeHtml(product.name)} de la posición ${index + 1}"${state.quickProductSaving ? " disabled" : ""}>
       <i>${index + 1}</i>${quickProductSettingVisual(product)}<b title="${escapeHtml(product.name)}">${escapeHtml(product.name)}</b>
@@ -381,23 +361,8 @@ function renderQuickProductSettings(query = elements.quickSearch.value) {
   }
 
   elements.quickSelection.innerHTML = selectedCards.join("");
-  const needle = String(query || "").trim().toLocaleLowerCase("es");
-  const products = state.products.filter((product) => !needle || [
-    product.name,
-    product.description
-  ].some((value) => String(value || "").toLocaleLowerCase("es").includes(needle)));
-
-  if (!products.length) {
-    elements.quickResults.innerHTML = '<div class="pr-dialog-empty">No hay productos con ese nombre.</div>';
-  } else {
-    elements.quickResults.innerHTML = products.map((product) => {
-      const selectedIndex = state.quickProductSelection.findIndex((id) => Number(id) === Number(product.id));
-      const selected = selectedIds.has(Number(product.id));
-      return `<button class="${selected ? "is-selected" : ""}" type="button" data-pr-quick-toggle="${Number(product.id)}" aria-pressed="${selected}"${state.quickProductSaving ? " disabled" : ""}>
-        ${quickProductSettingVisual(product)}<b title="${escapeHtml(product.name)}">${escapeHtml(product.name)}</b><i>${selected ? selectedIndex + 1 : "+"}</i>
-      </button>`;
-    }).join("");
-  }
+  showQuickOptions(filteredProducts(elements.quickSearch.value),
+    '<div class="pr-dialog-empty">No hay productos con ese nombre.</div>', { reset });
 
   elements.saveQuickProducts.disabled = state.quickProductSaving || selectedProducts.length !== 4;
 }
@@ -410,8 +375,8 @@ function openQuickProductSettings() {
   state.quickProductSelection = normalizeQuickProductIds(state.quickProductIds, state.products);
   elements.quickSearch.value = "";
   elements.quickStatus.textContent = "";
-  renderQuickProductSettings();
   elements.quickSettingsDialog.showModal();
+  renderQuickProductSettings(true);
   elements.quickSearch.focus();
 }
 
@@ -456,7 +421,7 @@ async function saveQuickProductSettings() {
     elements.quickStatus.textContent = error.message || "No se pudo guardar la selección.";
   } finally {
     state.quickProductSaving = false;
-    renderQuickProductSettings();
+    if (elements.quickSettingsDialog.open) renderQuickProductSettings();
     render();
   }
 }
@@ -510,6 +475,7 @@ async function load() {
     state.tickets = historyResponse?.data?.tickets || [];
     elements.branch.textContent = state.branch?.name || "Sucursal actual";
     renderProducts();
+    renderHistory();
     const controller = createScaleController(catalog.scales?.[0] || catalog.scale || {});
     state.loading = false;
     render();
@@ -615,7 +581,7 @@ async function saveReceipt() {
     if (submitted.weight_source === "BALANZA_DESPACHO_PRODUCTOS") state.needsZeroAfterReceipt = true;
     if (state.mode === "manual") {
       elements.manualWeight.value = "";
-      state.numericKeypad?.refreshLabel(elements.manualWeight);
+      numericKeypad.refreshLabel(elements.manualWeight);
     }
     registerTicket(ticket);
     setMessage(`Ticket ${ticket.code} guardado. Preparando su etiqueta…`, "success");
@@ -636,6 +602,8 @@ async function lookupTicketByBarcode(event) {
   if (state.lookingUpBarcode) return;
 
   const barcode = elements.barcodeLookupInput.value.trim();
+  state.lookupTicket = null;
+  elements.barcodeLookupResult.replaceChildren();
   if (!/^\d{13}$/.test(barcode)) {
     elements.barcodeLookupStatus.textContent = "Escanea un código de barras EAN-13 de recepción.";
     elements.barcodeLookupStatus.className = "pr-barcode-lookup-status is-error";
@@ -644,9 +612,8 @@ async function lookupTicketByBarcode(event) {
   }
 
   state.lookingUpBarcode = true;
-  state.lookupTicket = null;
-  renderBarcodeLookupResult(null);
   elements.barcodeLookupButton.disabled = true;
+  elements.enterBarcode.disabled = true;
   elements.barcodeLookupInput.disabled = true;
   elements.barcodeLookupStatus.textContent = "Buscando la pesada…";
   elements.barcodeLookupStatus.className = "pr-barcode-lookup-status";
@@ -657,8 +624,8 @@ async function lookupTicketByBarcode(event) {
     if (!ticket?.id) throw new Error("No se recibió información del ticket.");
 
     state.lookupTicket = ticket;
-    renderBarcodeLookupResult(ticket);
-    elements.barcodeLookupStatus.textContent = `Código ${barcode} reconocido. Pesada encontrada; puedes revisar sus datos o reimprimir la etiqueta.`;
+    elements.barcodeLookupResult.innerHTML = ticketMarkup(ticket, true);
+    elements.barcodeLookupStatus.textContent = `Pesada encontrada para el código ${barcode}.`;
     elements.barcodeLookupStatus.className = "pr-barcode-lookup-status is-success";
   } catch (error) {
     elements.barcodeLookupStatus.textContent = `Código ${barcode} recibido. ${error.message || "No se encontró una pesada con ese código."}`;
@@ -666,6 +633,7 @@ async function lookupTicketByBarcode(event) {
   } finally {
     state.lookingUpBarcode = false;
     elements.barcodeLookupButton.disabled = false;
+    elements.enterBarcode.disabled = false;
     elements.barcodeLookupInput.disabled = false;
     elements.barcodeLookupInput.focus();
     elements.barcodeLookupInput.select();
@@ -679,7 +647,7 @@ async function connectScale(mode) {
     if (mode === "ble") await state.scale.connectBle();
     else await state.scale.connectSerial();
     render();
-    setMessage("Balanza conectada. Esperando una lectura estable.", "success");
+    setMessage("Balanza conectada.", "success");
   } catch (error) {
     render();
     setMessage(error.message || "No se pudo conectar la balanza.", "error");
@@ -708,12 +676,12 @@ elements.quickProducts.addEventListener("click", (event) => {
 });
 elements.chooseAllProducts.addEventListener("click", openProductDialog);
 elements.configureProducts.addEventListener("click", openQuickProductSettings);
-elements.productSearch.addEventListener("input", () => renderProductGrid(elements.productSearch.value));
+elements.productSearch.addEventListener("input", renderProductGrid);
 elements.productGrid.addEventListener("click", (event) => {
   const button = event.target.closest("[data-pr-product]");
   if (button) setSelectedProduct(button.dataset.prProduct);
 });
-elements.quickSearch.addEventListener("input", () => renderQuickProductSettings(elements.quickSearch.value));
+elements.quickSearch.addEventListener("input", () => renderQuickProductSettings(true));
 elements.quickSelection.addEventListener("click", (event) => {
   const button = event.target.closest("[data-pr-quick-remove]");
   if (button) toggleQuickProductSetting(button.dataset.prQuickRemove);
@@ -756,8 +724,16 @@ elements.refreshHistory.addEventListener("click", async () => {
     elements.refreshHistory.disabled = false;
   }
 });
+elements.enterBarcode.addEventListener("click", () => {
+  window.clearTimeout(state.barcodeLookupTimer);
+  elements.barcodeDigits.value = elements.barcodeLookupInput.value;
+  numericKeypad.open(elements.barcodeDigits);
+});
 elements.barcodeLookupInput.addEventListener("input", () => {
   window.clearTimeout(state.barcodeLookupTimer);
+  state.lookupTicket = null;
+  elements.barcodeLookupResult.replaceChildren();
+  elements.barcodeLookupStatus.textContent = "";
   if (!/^\d{13}$/.test(elements.barcodeLookupInput.value.trim())) return;
 
   // Los lectores USB suelen escribir cada dígito como teclado, aunque no envíen Enter.
