@@ -95,6 +95,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 12h1"/></svg>
             <span id="prSaveLabel">Registrar recepción e imprimir etiqueta</span>
           </button>
+          <button id="prConfigureSticker" class="pr-action-button" type="button" aria-haspopup="dialog" aria-controls="prStickerDialog" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h9l10 10-9 9L3 12Z"/><circle cx="8" cy="8" r="1.5"/></svg>
+            Configurar etiqueta
+          </button>
           <button id="prRetryPrint" class="pr-retry-print" type="button" hidden>Reimprimir última etiqueta</button>
           <div id="prMessage" class="pr-message" role="status" aria-live="polite">Cargando catálogo…</div>
         </div>
@@ -127,6 +131,56 @@
         <x-product-reception-pager target="prHistoryList" label="Páginas de recepciones recientes" />
       </aside>
     </section>
+
+    <dialog id="prStickerDialog" class="pr-dialog pr-sticker-dialog" aria-labelledby="prStickerTitle">
+      <form id="prStickerForm">
+        <fieldset>
+          <header class="pr-dialog-head">
+            <div><p>Recepción de productos</p><h2 id="prStickerTitle">Configurar etiqueta</h2></div>
+            <button type="button" data-pr-close="prStickerDialog" aria-label="Cerrar">×</button>
+          </header>
+          <p class="pr-dialog-intro">Los cambios se aplican a las etiquetas nuevas y a las reimpresiones de esta sucursal.</p>
+          <div class="pr-sticker-editor">
+            <div class="pr-sticker-fields">
+              <div>
+                <div class="pr-sticker-label">
+                  <label for="prStickerName">Nombre en la etiqueta</label>
+                  <small id="prStickerNameHint">Opcional · 32 caracteres</small>
+                </div>
+                <input id="prStickerName" name="name" type="text" maxlength="32" autocomplete="off" placeholder="Ej. Avícola San José"
+                  aria-describedby="prStickerNameHint" data-pdd-keyboard="text" readonly inputmode="none" virtualkeyboardpolicy="manual">
+              </div>
+              <div>
+                <div class="pr-sticker-label">
+                  <label for="prBarcodeHeight">Alto del código de barras</label>
+                  <output for="prBarcodeHeight"></output>
+                </div>
+                <input id="prBarcodeHeight" name="barcode_height_mm" type="range" min="10" max="30.7" step="0.1">
+              </div>
+              <div>
+                <div class="pr-sticker-label">
+                  <label for="prLogoHeight">Alto del logo</label>
+                  <output for="prLogoHeight"></output>
+                </div>
+                <input id="prLogoHeight" name="logo_height_mm" type="range" min="8" max="28.7" step="0.1">
+              </div>
+              <small>Si falta espacio, se reduce la otra altura para que todo quepa en la etiqueta.</small>
+            </div>
+            <figure class="pr-sticker-preview">
+              <figcaption>Vista previa · 50 × 50 mm</figcaption>
+              <div id="prStickerPreview"></div>
+              <small>Peso y código de ejemplo</small>
+            </figure>
+          </div>
+          <p id="prStickerStatus" class="pr-message" role="status" aria-live="polite"></p>
+          <footer class="pr-dialog-actions">
+            <button id="prResetSticker" class="pr-dialog-cancel" type="button">Restablecer</button>
+            <button class="pr-dialog-cancel" type="button" data-pr-close="prStickerDialog">Cancelar</button>
+            <button class="pr-dialog-save" type="submit">Guardar etiqueta</button>
+          </footer>
+        </fieldset>
+      </form>
+    </dialog>
 
     <dialog id="prProductDialog" class="pr-dialog pr-product-dialog" aria-labelledby="prProductDialogTitle">
       <section>

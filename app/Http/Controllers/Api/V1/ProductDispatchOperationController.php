@@ -128,6 +128,7 @@ class ProductDispatchOperationController extends Controller
                 'quick_products_configured' => $dispatchConfiguration['quick_products_configured'],
                 'reception_quick_product_ids' => $dispatchConfiguration['reception_quick_product_ids'],
                 'reception_quick_products_configured' => $dispatchConfiguration['reception_quick_products_configured'],
+                'reception_sticker' => $dispatchConfiguration['reception_sticker'],
                 'customer_display_title' => $dispatchConfiguration['customer_display_title'],
                 'customer_display_image_url' => (int) $request->route('product_station', 1) === 2
                     ? $dispatchConfiguration['customer_display_image_url']

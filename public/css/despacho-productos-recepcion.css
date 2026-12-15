@@ -265,6 +265,38 @@ body.product-reception-page {
 .pr-dialog-save { border: 0; color: #102015; background: linear-gradient(135deg, var(--pr-lime), var(--pr-green)); }
 .pr-dialog-save:disabled { opacity: .42; cursor: not-allowed; }
 
+.pr-sticker-dialog { width: min(730px, calc(100vw - 28px)); max-height: 94dvh; overflow-y: auto; }
+.pr-sticker-dialog fieldset { min-width: 0; margin: 0; padding: clamp(14px, 2.5vw, 22px); border: 0; }
+.pr-sticker-dialog fieldset:disabled button { opacity: .5; cursor: wait; }
+.pr-sticker-editor { display: grid; grid-template-columns: minmax(0, 1fr) 268px; align-items: center; gap: 24px; margin-top: 18px; }
+.pr-sticker-fields { display: grid; gap: 16px; min-width: 0; }
+.pr-sticker-label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; font-size: 14px; font-weight: 750; }
+.pr-sticker-editor small { color: var(--pr-muted); font-size: 12px; font-weight: 500; line-height: 1.4; }
+.pr-sticker-fields output { color: var(--pr-lime); font-size: 17px; font-variant-numeric: tabular-nums; }
+.pr-sticker-fields input:focus-visible { outline-color: var(--pr-lime); }
+.pr-sticker-fields input[type="range"] { display: block; margin: 0; padding: 0; min-height: 40px; accent-color: var(--pr-green); cursor: pointer; }
+#prStickerName { margin-top: 8px; border-color: var(--pr-line); background: #06130c; color: var(--pr-ink); font: inherit; cursor: text; }
+#prStickerName::placeholder { color: var(--pr-muted); }
+.pr-sticker-preview { display: grid; justify-items: center; gap: 14px; margin: 0; padding: 16px 8px; border-radius: 14px; background: var(--pr-panel); }
+.pr-sticker-preview figcaption { font-size: 14px; font-weight: 700; }
+#prStickerPreview { width: 50mm; height: 50mm; margin-block: 19px; transform: scale(1.2); box-shadow: 0 5px 16px #0005; }
+#prStickerStatus { margin: 10px 0 0; }
+#prStickerStatus:empty { display: none; }
+.pr-sticker-dialog .pr-dialog-actions { flex-wrap: wrap; margin-top: 18px; }
+#prResetSticker { margin-right: auto; background: transparent; }
+
+@media (max-width: 675px) {
+  .pr-sticker-editor { grid-template-columns: minmax(0, 1fr) 210px; gap: 14px; }
+  .pr-sticker-preview { gap: 9px; padding: 12px 0; }
+  #prStickerPreview { margin: 0; transform: none; }
+}
+
+@media (max-width: 570px) {
+  .pr-sticker-editor { grid-template-columns: minmax(0, 1fr); }
+  .pr-sticker-fields { gap: 8px; }
+  .pr-sticker-dialog .pr-dialog-actions button { padding-inline: 9px; }
+}
+
 @keyframes pr-pulse { from { opacity: .5; } to { opacity: 1; box-shadow: 0 0 0 6px rgba(206, 239, 139, .14); } }
 
 .pr-shell .pdk-numeric-dialog .pdk-key { line-height: 1.1; }

@@ -46,6 +46,15 @@ class UpdateProductDispatchConfigurationRequest extends FormRequest
                         ->where('estado', ProductoDespacho::STATUS_ACTIVE),
                 ),
             ],
+            'reception_sticker' => [
+                'sometimes',
+                'bail',
+                'array:name,logo_height_mm,barcode_height_mm',
+                'required_array_keys:name,logo_height_mm,barcode_height_mm',
+            ],
+            'reception_sticker.name' => ['nullable', 'string', 'max:32', 'not_regex:/[\r\n]/'],
+            'reception_sticker.logo_height_mm' => ['bail', 'numeric', 'decimal:0,1', 'between:8,28.7'],
+            'reception_sticker.barcode_height_mm' => ['bail', 'numeric', 'decimal:0,1', 'between:10,30.7'],
             'customer_display_title' => ['sometimes', 'required', 'string', 'max:120'],
             'product_ticket_title' => ['sometimes', 'required', 'string', 'max:180'],
         ];
@@ -78,12 +87,24 @@ class UpdateProductDispatchConfigurationRequest extends FormRequest
                 if (! array_key_exists('waste_presets', $input)
                     && ! array_key_exists('quick_product_ids', $input)
                     && ! array_key_exists('reception_quick_product_ids', $input)
+                    && ! array_key_exists('reception_sticker', $input)
                     && ! array_key_exists('customer_display_title', $input)
                     && ! array_key_exists('product_ticket_title', $input)) {
                     $validator->errors()->add(
                         'configuration',
-                        'Indica la configuración de mermas, productos rápidos, pantalla cliente o ticket que deseas guardar.',
+                        'Indica la configuración de mermas, productos rápidos, etiqueta, pantalla cliente o ticket que deseas guardar.',
                     );
+                }
+
+                if (isset($input['reception_sticker']) && $validator->errors()->isEmpty()) {
+                    $sticker = $input['reception_sticker'];
+                    // De los 50 mm se reservan 2 para márgenes, 8,5 para producto y peso y 0,8 para separaciones.
+                    if (round($sticker['logo_height_mm'] + $sticker['barcode_height_mm'], 1) > 38.7) {
+                        $validator->errors()->add(
+                            'reception_sticker',
+                            'El logo y el código de barras juntos pueden medir hasta 38,7 mm de alto.',
+                        );
+                    }
                 }
             },
         ];
@@ -112,6 +133,15 @@ class UpdateProductDispatchConfigurationRequest extends FormRequest
             'reception_quick_product_ids.*.integer' => 'Cada producto principal de recepción debe tener un identificador válido.',
             'reception_quick_product_ids.*.distinct' => 'No puedes repetir un producto principal de recepción.',
             'reception_quick_product_ids.*.exists' => 'El producto principal de recepción debe estar activo y pertenecer a tu empresa.',
+            'reception_sticker.array' => 'La configuración de la etiqueta no es válida.',
+            'reception_sticker.required_array_keys' => 'Envía el nombre y ambas alturas de la etiqueta.',
+            'reception_sticker.name.string' => 'El nombre de la etiqueta debe ser texto.',
+            'reception_sticker.name.max' => 'El nombre de la etiqueta puede tener hasta 32 caracteres.',
+            'reception_sticker.name.not_regex' => 'Escribe el nombre sin saltos de línea.',
+            'reception_sticker.*.numeric' => 'Indica la altura en milímetros.',
+            'reception_sticker.*.decimal' => 'Usa un decimal como máximo para la altura en milímetros.',
+            'reception_sticker.logo_height_mm.between' => 'El alto del logo debe estar entre 8 y 28,7 mm.',
+            'reception_sticker.barcode_height_mm.between' => 'El alto del código de barras debe estar entre 10 y 30,7 mm.',
             'customer_display_title.required' => 'Indica el título de la pantalla cliente.',
             'customer_display_title.string' => 'El título de la pantalla cliente debe ser texto.',
             'customer_display_title.max' => 'El título de la pantalla cliente puede tener hasta 120 caracteres.',

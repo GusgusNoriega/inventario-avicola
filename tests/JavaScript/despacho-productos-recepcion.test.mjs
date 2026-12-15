@@ -1,6 +1,100 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindReceptionPager } from "../../public/js/product-dispatch-reception-pager.js";
+import {
+  buildProductReceptionStickerHtml,
+  previewProductReceptionSticker,
+  printProductReceptionSticker,
+  receptionStickerSettings
+} from "../../public/js/product-dispatch-reception-printer.js";
+
+const ticket = { product_name: "Pollo & alas", weight_kg: "2.350", barcode_value: "9900000000011" };
+
+test("la etiqueta sin configurar conserva sus medidas y valida el EAN-13", () => {
+  const html = buildProductReceptionStickerHtml(ticket);
+  assert.match(html, /@page { size: 50mm 50mm; margin: 0;/);
+  assert.match(html, /grid-template-rows: 18mm 8\.5mm 20\.7mm/);
+  assert.match(html, /product-reception-sticker-logo\.png/);
+  assert.doesNotMatch(html, /<strong class="sticker-name"/);
+  assert.throws(() => buildProductReceptionStickerHtml({ ...ticket, barcode_value: "9900000000012" }), /validación/);
+});
+
+test("el nombre se imprime como texto y los cambios de altura mantienen el ancho y las barras", () => {
+  const settings = { name: '  Avícola <Sur> & "Sol"  ', logo_height_mm: 22.5, barcode_height_mm: 12 };
+  const html = buildProductReceptionStickerHtml(ticket, settings);
+  assert.match(html, /<strong class="sticker-name">Avícola &lt;Sur&gt; &amp; &quot;Sol&quot;<\/strong>/);
+  assert.match(html, /Pollo &amp; alas/);
+  assert.match(html, /2,35<small>kg<\/small>/);
+  assert.match(html, /grid-template-rows: 22\.5mm 8\.5mm 12mm/);
+  assert.match(html, /\.barcode {[^}]*width: 34mm; height: 100%/);
+  assert.match(html, /preserveAspectRatio="none"/);
+  const svg = source => source.match(/<svg .*?<\/svg>/)[0];
+  assert.equal(svg(html), svg(buildProductReceptionStickerHtml(ticket)));
+  assert.doesNotMatch(buildProductReceptionStickerHtml(ticket, { ...settings, name: "  " }), /<strong/);
+});
+
+test("se respeta la altura elegida y se reduce la otra solo cuando hace falta espacio", () => {
+  const defaults = receptionStickerSettings();
+  assert.deepEqual(receptionStickerSettings({ ...defaults, barcode_height_mm: 30.7 }, "barcode_height_mm"),
+    { name: "", logo_height_mm: 8, barcode_height_mm: 30.7 });
+  assert.deepEqual(receptionStickerSettings({ ...defaults, logo_height_mm: 28.7 }, "logo_height_mm"),
+    { name: "", logo_height_mm: 28.7, barcode_height_mm: 10 });
+  const small = { name: "Sur", logo_height_mm: 12.3, barcode_height_mm: 15.6 };
+  assert.deepEqual(receptionStickerSettings(small), small);
+  assert.deepEqual(receptionStickerSettings({ logo_height_mm: NaN, barcode_height_mm: "10; color:red" }), defaults);
+});
+
+test("la vista previa utiliza el contenido de impresión y ajusta el nombre al alto del logo", () => {
+  const settings = { name: "Avícola San José", logo_height_mm: 8, barcode_height_mm: 20 };
+  const name = {
+    style: {},
+    clientWidth: 120,
+    scrollWidth: 120,
+    parentElement: { getBoundingClientRect: () => ({ height: 30 }) },
+    getBoundingClientRect() { return { height: (parseFloat(this.style.fontSize) || 18) * 2 }; }
+  };
+  const shadowRoot = { querySelector: () => name };
+  previewProductReceptionSticker({ shadowRoot }, ticket, settings);
+  assert.ok(buildProductReceptionStickerHtml(ticket, settings).includes(shadowRoot.innerHTML));
+  assert.equal(name.style.fontSize, "15px");
+});
+
+test("la impresión usa los ajustes guardados y reduce la letra antes de partir una palabra", t => {
+  const name = {
+    style: {},
+    clientWidth: 100,
+    get scrollWidth() { return 8 * parseFloat(this.style.fontSize); },
+    parentElement: { getBoundingClientRect: () => ({ height: 60 }) },
+    getBoundingClientRect: () => ({ height: 24 })
+  };
+  const print = t.mock.fn();
+  const frame = {
+    setAttribute() {},
+    addEventListener(type, callback) { this.load = callback; },
+    contentWindow: {
+      document: { querySelector: selector => selector === ".sticker-name" ? name : null },
+      addEventListener() {},
+      focus() {},
+      print
+    }
+  };
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  t.after(() => {
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+  });
+  globalThis.document = { createElement: () => frame, body: { appendChild() {} } };
+  globalThis.window = { setTimeout(callback, delay) { if (delay === 150) callback(); } };
+
+  const settings = { name: "Distribuidora", logo_height_mm: 19, barcode_height_mm: 17 };
+  printProductReceptionSticker(ticket, { settings });
+  frame.load();
+  assert.equal(frame.srcdoc, buildProductReceptionStickerHtml(ticket, settings));
+  assert.equal(name.style.fontSize, "12px");
+  assert.equal(name.style.overflowWrap, "normal");
+  assert.equal(print.mock.callCount(), 1);
+});
 
 function fixture(t, { height = 368, row = 68, columns = 1 } = {}) {
   const grid = {

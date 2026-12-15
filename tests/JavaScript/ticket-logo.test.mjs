@@ -35,7 +35,7 @@ function mockSettings(t, data) {
 test("consulta la configuración vigente en cada reimpresión y espera la imagen", async (t) => {
   const settings = { png: "YWJj", width_mm: 38 };
   const request = mockSettings(t, settings);
-  const image = { style: {}, decode: t.mock.fn(async () => {}) };
+  const image = { style: {}, removeAttribute() {}, decode: t.mock.fn(async () => {}) };
   await prepareTicketLogo(image);
   assert.equal(image.src, "data:image/png;base64,YWJj");
   assert.equal(image.style.width, "38mm");
@@ -50,7 +50,7 @@ test("consulta la configuración vigente en cada reimpresión y espera la imagen
 
 test("un logo ilegible cierra el marco y permite reintentar sin imprimir el ticket incompleto", async (t) => {
   mockSettings(t, { png: "mal", width_mm: 20 });
-  const image = { style: {}, async decode() { throw new Error("PNG ilegible"); } };
+  const image = { style: {}, removeAttribute() {}, async decode() { throw new Error("PNG ilegible"); } };
   const frame = {
     setAttribute() {}, addEventListener(type, callback) { this.load = callback; },
     contentWindow: { document: { querySelector: () => image } }, remove: t.mock.fn()

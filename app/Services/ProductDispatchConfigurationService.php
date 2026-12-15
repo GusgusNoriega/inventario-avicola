@@ -23,6 +23,7 @@ class ProductDispatchConfigurationService
      *     quick_products_configured: bool,
      *     reception_quick_product_ids: list<int>,
      *     reception_quick_products_configured: bool,
+     *     reception_sticker: array{name: string, logo_height_mm: float, barcode_height_mm: float},
      *     customer_display_title: string,
      *     customer_display_image_url: ?string,
      *     product_ticket_title: string
@@ -41,13 +42,21 @@ class ProductDispatchConfigurationService
     }
 
     /**
-     * @param  array{waste_presets?: list<int>, quick_product_ids?: list<int>, reception_quick_product_ids?: list<int>, customer_display_title?: string, product_ticket_title?: string}  $changes
+     * @param  array{
+     *     waste_presets?: list<int>,
+     *     quick_product_ids?: list<int>,
+     *     reception_quick_product_ids?: list<int>,
+     *     reception_sticker?: array{name: ?string, logo_height_mm: numeric, barcode_height_mm: numeric},
+     *     customer_display_title?: string,
+     *     product_ticket_title?: string
+     * }  $changes
      * @return array{
      *     waste_presets: list<int>,
      *     quick_product_ids: list<int>,
      *     quick_products_configured: bool,
      *     reception_quick_product_ids: list<int>,
      *     reception_quick_products_configured: bool,
+     *     reception_sticker: array{name: string, logo_height_mm: float, barcode_height_mm: float},
      *     customer_display_title: string,
      *     customer_display_image_url: ?string,
      *     product_ticket_title: string
@@ -58,6 +67,7 @@ class ProductDispatchConfigurationService
         if (! array_key_exists('waste_presets', $changes)
             && ! array_key_exists('quick_product_ids', $changes)
             && ! array_key_exists('reception_quick_product_ids', $changes)
+            && ! array_key_exists('reception_sticker', $changes)
             && ! array_key_exists('customer_display_title', $changes)
             && ! array_key_exists('product_ticket_title', $changes)) {
             throw ValidationException::withMessages([
@@ -172,6 +182,14 @@ class ProductDispatchConfigurationService
             ];
         }
 
+        if (isset($changes['reception_sticker'])) {
+            $sticker = $changes['reception_sticker'];
+            $name = trim((string) $sticker['name']);
+            $updates['etiqueta_recepcion_nombre'] = $name === '' ? null : $name;
+            $updates['etiqueta_recepcion_alto_logo_mm'] = $sticker['logo_height_mm'];
+            $updates['etiqueta_recepcion_alto_codigo_mm'] = $sticker['barcode_height_mm'];
+        }
+
         if (array_key_exists('customer_display_title', $changes)) {
             $updates['titulo_pantalla_cliente'] = trim((string) $changes['customer_display_title']);
         }
@@ -208,6 +226,7 @@ class ProductDispatchConfigurationService
      *     quick_products_configured: bool,
      *     reception_quick_product_ids: list<int>,
      *     reception_quick_products_configured: bool,
+     *     reception_sticker: array{name: string, logo_height_mm: float, barcode_height_mm: float},
      *     customer_display_title: string,
      *     customer_display_image_url: ?string,
      *     product_ticket_title: string
@@ -315,6 +334,9 @@ class ProductDispatchConfigurationService
      *     waste_presets: list<int>,
      *     quick_product_ids: list<int>,
      *     quick_products_configured: bool,
+     *     reception_quick_product_ids: list<int>,
+     *     reception_quick_products_configured: bool,
+     *     reception_sticker: array{name: string, logo_height_mm: float, barcode_height_mm: float},
      *     customer_display_title: string,
      *     customer_display_image_url: ?string,
      *     product_ticket_title: string
@@ -338,6 +360,11 @@ class ProductDispatchConfigurationService
                 $companyId,
             ),
             'reception_quick_products_configured' => (bool) $configuration->productos_recepcion_rapidos_configurados,
+            'reception_sticker' => [
+                'name' => (string) $configuration->etiqueta_recepcion_nombre,
+                'logo_height_mm' => $configuration->etiqueta_recepcion_alto_logo_mm,
+                'barcode_height_mm' => $configuration->etiqueta_recepcion_alto_codigo_mm,
+            ],
             'customer_display_title' => $this->effectiveCustomerDisplayTitle(
                 $configuration,
                 $companyId,

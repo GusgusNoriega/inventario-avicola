@@ -102,6 +102,20 @@ despacho mayorista también conserva borradores y preferencias en el navegador.
 La API de recepción offline permite descargar catálogos y sincronizar registros;
 la aplicación externa que trabaja sin conexión se implementa por separado.
 
+## Etiquetas de recepción
+
+En **Despacho de productos → Recibir productos → Configurar etiqueta** puedes
+escribir un nombre de hasta 32 caracteres junto al logo y ajustar las alturas
+del logo y del código de barras en milímetros. Deja el nombre vacío para
+ocultarlo. La vista previa usa el producto seleccionado y datos de ejemplo.
+
+En el papel de 50 × 50 mm hay 38,7 mm para el logo y las barras. Al aumentar
+una altura, la otra se reduce solo si hace falta. **Restablecer** recupera
+el diseño original sin nombre, con el logo de 18 mm y el código de 20,7 mm.
+Pulsa **Guardar etiqueta** para aplicar el diseño a las impresiones y
+reimpresiones de la sucursal. Si hay otros puestos abiertos, recarga la página
+de recepción en ellos. El código EAN-13 de cada pesada se conserva.
+
 ## Segundo puesto de Despacho de productos
 
 Después de ejecutar `php artisan migrate`, el segundo puesto queda activo por

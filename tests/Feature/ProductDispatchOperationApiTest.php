@@ -191,6 +191,70 @@ class ProductDispatchOperationApiTest extends TestCase
             ]);
     }
 
+    public function test_reception_sticker_is_optional_and_saved_per_branch_independently_of_sale_tickets(): void
+    {
+        $defaults = ['name' => '', 'logo_height_mm' => 18, 'barcode_height_mm' => 20.7];
+        $sticker = ['name' => 'Avícola San José', 'logo_height_mm' => 22.5, 'barcode_height_mm' => 16.2];
+        $catalog = '/api/v1/despacho-productos/catalogo';
+        $configuration = '/api/v1/despacho-productos/configuracion';
+
+        $this->getJson($catalog)->assertOk()->assertJsonPath('data.reception_sticker', $defaults);
+        $this->putJson($configuration, ['product_ticket_title' => 'Ventas'])->assertOk();
+        $this->putJson($configuration, [
+            'reception_sticker' => [...$sticker, 'name' => '  Avícola San José  '],
+        ])->assertOk()
+            ->assertJsonPath('data.reception_sticker', $sticker)
+            ->assertJsonPath('data.product_ticket_title', 'Ventas');
+
+        $this->putJson($configuration, ['waste_presets' => [5, 10, 15, 20]])->assertOk();
+        $this->getJson($catalog)->assertOk()->assertJsonPath('data.reception_sticker', $sticker);
+
+        $otherBranchId = DB::table('sucursales')->insertGetId([
+            'empresa_id' => $this->user->empresa_id,
+            'codigo' => 'SECUNDARIA',
+            'nombre' => 'Sucursal secundaria',
+            'zona_horaria' => 'America/Lima',
+            'estado' => 'ACTIVO',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->user->update(['sucursal_id' => $otherBranchId]);
+        $this->getJson($catalog)->assertOk()->assertJsonPath('data.reception_sticker', $defaults);
+
+        $this->user->update(['sucursal_id' => $this->branchId]);
+        $this->putJson($configuration, ['reception_sticker' => $defaults])
+            ->assertOk()->assertJsonPath('data.reception_sticker', $defaults);
+        $this->assertDatabaseHas('configuraciones_despacho_productos', [
+            'sucursal_id' => $this->branchId,
+            'etiqueta_recepcion_nombre' => null,
+            'titulo_ticket_despacho' => 'Ventas',
+        ]);
+    }
+
+    public function test_reception_sticker_rejects_invalid_or_oversized_settings_without_changing_the_label(): void
+    {
+        $sticker = ['name' => 'Norte', 'logo_height_mm' => 8, 'barcode_height_mm' => 30.7];
+        $configuration = '/api/v1/despacho-productos/configuracion';
+        $this->putJson($configuration, ['reception_sticker' => $sticker])->assertOk();
+
+        foreach ([
+            [[], 'reception_sticker'],
+            [['name' => 'Sur'], 'reception_sticker'],
+            [[...$sticker, 'name' => str_repeat('Á', 33)], 'reception_sticker.name'],
+            [[...$sticker, 'name' => "Dos\nlíneas"], 'reception_sticker.name'],
+            [[...$sticker, 'logo_height_mm' => 7.9], 'reception_sticker.logo_height_mm'],
+            [[...$sticker, 'barcode_height_mm' => 9.9], 'reception_sticker.barcode_height_mm'],
+            [[...$sticker, 'barcode_height_mm' => 12.34], 'reception_sticker.barcode_height_mm'],
+            [[...$sticker, 'logo_height_mm' => 8.1], 'reception_sticker'],
+        ] as [$invalid, $error]) {
+            $this->putJson($configuration, ['reception_sticker' => $invalid])
+                ->assertUnprocessable()->assertJsonValidationErrors($error);
+        }
+
+        $this->getJson('/api/v1/despacho-productos/catalogo')
+            ->assertOk()->assertJsonPath('data.reception_sticker', $sticker);
+    }
+
     public function test_customer_display_title_uses_company_fallback_and_is_configurable_per_branch(): void
     {
         DB::table('empresas')

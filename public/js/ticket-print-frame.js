@@ -43,7 +43,7 @@ export function printTicketHtml(html, title, options) {
     cleanupTimer = window.setTimeout(cleanup, 60000);
     window.setTimeout(() => {
       try {
-        options.onBeforePrint?.();
+        options.onBeforePrint?.(printWindow.document);
         if (options.focus !== false) printWindow.focus();
         printWindow.print();
         options.onSuccess?.();

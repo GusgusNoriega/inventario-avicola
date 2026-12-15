@@ -104,6 +104,12 @@ class WebViewsTest extends TestCase
             ->assertSee('id="pddNumericKeypad"', false)
             ->assertSee('id="pddTextKeyboard"', false)
             ->assertSee('id="prSaveReceipt"', false)
+            ->assertSee('id="prConfigureSticker"', false)
+            ->assertSee('id="prStickerDialog"', false)
+            ->assertSee('id="prStickerName"', false)
+            ->assertSee('id="prBarcodeHeight"', false)
+            ->assertSee('id="prLogoHeight"', false)
+            ->assertSee('id="prStickerPreview"', false)
             ->assertSee('id="prBarcodeLookupForm"', false)
             ->assertSee('id="prEnterBarcode"', false)
             ->assertSee('id="prRetryPrint"', false);

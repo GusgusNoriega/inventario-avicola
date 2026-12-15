@@ -7,7 +7,11 @@ import {
   productDispatchStation,
   productInitial
 } from "./despacho-productos-despacho-utils.js?v=20261207-3";
-import { printProductReceptionSticker } from "./product-dispatch-reception-printer.js?v=20261212-5";
+import {
+  previewProductReceptionSticker,
+  printProductReceptionSticker,
+  receptionStickerSettings
+} from "./product-dispatch-reception-printer.js?v=20261215-1";
 
 const root = document.querySelector("#productReception");
 const apiBase = root?.dataset.apiBase || "/despacho-productos";
@@ -43,6 +47,15 @@ const elements = {
   manualWeight: document.querySelector("#prManualWeight"),
   save: document.querySelector("#prSaveReceipt"),
   saveLabel: document.querySelector("#prSaveLabel"),
+  configureSticker: document.querySelector("#prConfigureSticker"),
+  stickerDialog: document.querySelector("#prStickerDialog"),
+  stickerForm: document.querySelector("#prStickerForm"),
+  stickerName: document.querySelector("#prStickerName"),
+  logoHeight: document.querySelector("#prLogoHeight"),
+  barcodeHeight: document.querySelector("#prBarcodeHeight"),
+  stickerPreview: document.querySelector("#prStickerPreview"),
+  stickerStatus: document.querySelector("#prStickerStatus"),
+  resetSticker: document.querySelector("#prResetSticker"),
   message: document.querySelector("#prMessage"),
   retryPrint: document.querySelector("#prRetryPrint"),
   history: document.querySelector("#prHistoryList"),
@@ -224,6 +237,7 @@ function render() {
   renderScale();
   const locked = state.saving || Boolean(state.pendingSubmission);
   elements.configureProducts.disabled = state.loading || state.products.length < 4 || locked || state.quickProductSaving;
+  elements.configureSticker.disabled = state.loading || !state.branch || locked;
   elements.chooseAllProducts.disabled = state.loading || state.products.length === 0 || locked;
   elements.quickProducts.querySelectorAll("button").forEach((button) => {
     button.disabled = locked;
@@ -250,6 +264,61 @@ function render() {
     ? "Reintentar guardado"
     : "Registrar recepción e imprimir etiqueta";
   elements.retryPrint.hidden = !state.pendingPrintTicket;
+}
+
+function stickerFormSettings(changedField) {
+  return receptionStickerSettings({
+    name: elements.stickerName.value,
+    logo_height_mm: elements.logoHeight.valueAsNumber,
+    barcode_height_mm: elements.barcodeHeight.valueAsNumber
+  }, changedField);
+}
+
+function renderStickerSettings(settings) {
+  for (const input of [elements.barcodeHeight, elements.logoHeight]) {
+    input.value = settings[input.name];
+    const value = `${input.valueAsNumber.toLocaleString("es-CO")} mm`;
+    input.setAttribute("aria-valuetext", value);
+    elements.stickerForm.querySelector(`output[for="${input.id}"]`).value = value;
+  }
+  const product = state.products.find(item => Number(item.id) === selectedProductId());
+  previewProductReceptionSticker(elements.stickerPreview, {
+    product_name: product?.name || "Pollo",
+    weight_kg: "2.350",
+    barcode_value: "4006381333931"
+  }, settings);
+  elements.stickerStatus.textContent = "";
+}
+
+function loadStickerSettings(saved) {
+  const settings = receptionStickerSettings(saved);
+  elements.stickerName.value = settings.name;
+  renderStickerSettings(settings);
+}
+
+async function saveStickerSettings(event) {
+  event.preventDefault();
+  const fields = elements.stickerForm.querySelector("fieldset");
+  if (fields.disabled) return;
+  const settings = stickerFormSettings();
+  fields.disabled = true;
+  elements.stickerStatus.className = "pr-message";
+  elements.stickerStatus.textContent = "Guardando…";
+  try {
+    const response = await apiRequest(`${apiBase}/configuracion`, {
+      method: "PUT",
+      body: JSON.stringify({ reception_sticker: settings })
+    });
+    state.catalog.reception_sticker = response.data.reception_sticker;
+    elements.stickerDialog.close();
+    setMessage("Configuración de etiqueta guardada para esta sucursal.", "success");
+  } catch (error) {
+    const firstError = Object.values(error.data?.errors || {}).flat()[0];
+    elements.stickerStatus.className = "pr-message is-error";
+    elements.stickerStatus.textContent = firstError || error.message || "No se pudo guardar la etiqueta.";
+  } finally {
+    fields.disabled = false;
+  }
 }
 
 function productVisualMarkup(product, alt = "") {
@@ -536,6 +605,7 @@ function printTicket(ticket) {
   render();
   try {
     printProductReceptionSticker(ticket, {
+      settings: state.catalog.reception_sticker,
       onSuccess: () => {
         state.pendingPrintTicket = null;
         render();
@@ -710,6 +780,16 @@ elements.disconnectScale.addEventListener("click", async () => {
   render();
 });
 elements.save.addEventListener("click", () => void saveReceipt());
+elements.configureSticker.addEventListener("click", () => {
+  elements.stickerDialog.showModal();
+  loadStickerSettings(state.catalog.reception_sticker);
+});
+elements.stickerForm.addEventListener("input", event => renderStickerSettings(stickerFormSettings(event.target.name)));
+elements.resetSticker.addEventListener("click", () => loadStickerSettings());
+elements.stickerForm.addEventListener("submit", saveStickerSettings);
+elements.stickerDialog.addEventListener("cancel", event => {
+  if (elements.stickerForm.querySelector("fieldset").disabled) event.preventDefault();
+});
 elements.retryPrint.addEventListener("click", () => {
   if (state.pendingPrintTicket) printTicket(state.pendingPrintTicket);
 });

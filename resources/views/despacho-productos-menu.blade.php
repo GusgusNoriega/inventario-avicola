@@ -67,7 +67,7 @@
           <span class="product-dispatch-menu-copy">
             <small>Recepción mayorista · Una pesada por producto</small>
             <strong>Recibir productos</strong>
-            <span>Registra el peso desde la balanza o manualmente, guarda cada ticket y reimprime su etiqueta con código de barras.</span>
+            <span>Registra el peso por balanza o a mano. Configura, imprime y reimprime etiquetas con código de barras.</span>
           </span>
           <span class="product-dispatch-menu-action">Abrir recepción <span aria-hidden="true">→</span></span>
         </a>
