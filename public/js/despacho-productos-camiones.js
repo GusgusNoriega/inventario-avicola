@@ -1,4 +1,5 @@
 import { apiRequest } from "./api-client.js";
+import { createUuid, escapeHtml, formatMoney as dispatchMoney } from "./despacho-productos-despacho-utils.js";
 import { bindProductDispatchNumericKeypad } from "./despacho-productos-keyboards.js";
 import { claimDispatchStation } from "./dispatch-integrity.js";
 import { bindReceptionPager } from "./product-dispatch-reception-pager.js";
@@ -6,8 +7,11 @@ import { printProductDispatchTicket } from "./despacho-productos-ticket-printer.
 
 const root = document.querySelector("#truckDispatch");
 const apiBase = "/despacho-productos";
+const MAX_LABELS = 100;
 const elements = {
   branch: document.querySelector("#truckBranch"),
+  clock: document.querySelector("#truckClock"),
+  textSize: document.querySelector("#truckTextSize"),
   scanner: document.querySelector("#truckScanner"),
   keyboard: document.querySelector("#truckKeyboard"),
   digits: document.querySelector("#truckDigits"),
@@ -16,6 +20,7 @@ const elements = {
   reload: document.querySelector("#truckReload"),
   reprint: document.querySelector("#truckReprint"),
   destination: document.querySelector("#truckDestination"),
+  destinationTitle: document.querySelector("#truckDestinationTitle"),
   reference: document.querySelector("#truckReference"),
   search: document.querySelector("#truckSearch"),
   public: document.querySelector("#truckPublic"),
@@ -44,11 +49,11 @@ const state = {
   activeLoad: 0,
   loading: true,
   saving: false,
-  processing: false,
+  printing: false,
   queue: [],
   destinationLoad: null,
   destinationClient: null,
-  pendingSave: null,
+  pendingAction: null,
   lastTicket: null,
   stationOwner: null,
   storageKey: "",
@@ -66,49 +71,27 @@ const numericKeypad = bindProductDispatchNumericKeypad({
   }]
 });
 
-function createUuid() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (character) => {
-    const random = Math.floor(Math.random() * 16);
-    const value = character === "x" ? random : (random & 0x3) | 0x8;
-    return value.toString(16);
-  });
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
+const weightFormatter = new Intl.NumberFormat("es-PE", {
+  minimumFractionDigits: 3,
+  maximumFractionDigits: 3,
+  useGrouping: false
+});
 
 function formatWeight(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return "0,000 kg";
-  return `${new Intl.NumberFormat("es-CO", {
-    minimumFractionDigits: 3,
-    maximumFractionDigits: 3,
-    useGrouping: false
-  }).format(number)} kg`;
+  return `${weightFormatter.format(value)} kg`;
 }
 
 function formatMoney(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return "—";
-  return new Intl.NumberFormat("es-CO", {
-    style: "currency",
-    currency: state.currency || "PEN",
-    currencyDisplay: "narrowSymbol",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  }).format(number);
+  return dispatchMoney(value, state.currency);
 }
 
 function setMessage(message, tone = "") {
   elements.message.textContent = String(message || "");
   elements.message.className = `truck-message${tone ? ` is-${tone}` : ""}`;
+}
+
+function errorMessage(error, fallback) {
+  return Object.values(error.data?.errors || {}).flat().find(Boolean) || error.message || fallback;
 }
 
 function createLoad(number, saved = {}) {
@@ -143,13 +126,64 @@ function ownsStation() {
   return typeof state.stationOwner === "function" && state.stationOwner();
 }
 
+function canScan() {
+  return state.restored && !state.loading && !state.saving && !state.pendingAction
+    && !elements.destination.open && ownsStation();
+}
+
+function focusScanner() {
+  if (!elements.scanner.disabled && !document.querySelector("dialog[open]")) {
+    elements.scanner.focus({ preventScroll: true });
+  }
+}
+
+function startClock(timeZone) {
+  const options = { hour: "2-digit", minute: "2-digit", hour12: true };
+  let formatter;
+  try {
+    formatter = new Intl.DateTimeFormat("es-CO", { ...options, timeZone: timeZone || undefined });
+  } catch {
+    formatter = new Intl.DateTimeFormat("es-CO", options);
+  }
+  const update = () => { elements.clock.textContent = formatter.format(new Date()); };
+  update();
+  window.setInterval(update, 15000);
+}
+
+function bindTextSize() {
+  const key = `sistema-pollos-product-truck-large-${root.dataset.userId || "guest"}`;
+  function apply(large) {
+    root.classList.toggle("is-large", large);
+    elements.textSize.setAttribute("aria-pressed", String(large));
+  }
+  try {
+    apply(localStorage.getItem(key) === "true");
+  } catch {
+    apply(false);
+  }
+  elements.textSize.addEventListener("click", () => {
+    const large = !root.classList.contains("is-large");
+    apply(large);
+    try {
+      localStorage.setItem(key, String(large));
+    } catch {
+      // La preferencia sigue activa en esta pantalla.
+    }
+    // El tamaño de fila puede cambiar aunque la altura de la lista se mantenga.
+    state.loads.forEach((load, index) => {
+      if (load.items.length) renderLoadItems(index);
+    });
+    focusScanner();
+  });
+}
+
 function selectedClient(load) {
   if (!load?.clientId) return null;
   return state.clients.find((client) => Number(client.id) === Number(load.clientId)) || null;
 }
 
 function destinationLabel(load) {
-  return selectedClient(load)?.name || "Venta al público";
+  return load.clientId ? selectedClient(load)?.name || "Cliente no disponible" : "Venta al público";
 }
 
 function itemAmount(item) {
@@ -175,31 +209,34 @@ function persist() {
 
 function loadItemMarkup(item) {
   return `<article class="truck-item">
-    <span class="truck-item-index" aria-hidden="true">#</span>
-    <span class="truck-item-copy"><strong>${escapeHtml(item.product_name)}</strong><small>${escapeHtml(item.code)} · ${escapeHtml(item.barcode)}</small></span>
+    <span class="truck-item-index" aria-hidden="true">${item.position}</span>
+    <span class="truck-item-copy"><strong>${escapeHtml(item.product_name)}</strong><small title="${escapeHtml(item.code)}">${escapeHtml(item.barcode)}</small></span>
     <span class="truck-item-weight">${escapeHtml(formatWeight(item.weight_kg))}</span>
     <span class="truck-item-price">${escapeHtml(formatMoney(itemAmount(item)))}</span>
-    <button type="button" data-action="remove-item" data-barcode="${escapeHtml(item.barcode)}" aria-label="Quitar ${escapeHtml(item.product_name)}"><span aria-hidden="true">×</span></button>
+    <button type="button" data-action="remove-item" data-barcode="${escapeHtml(item.barcode)}" aria-label="Quitar ${escapeHtml(item.product_name)}, etiqueta ${item.position}"><span aria-hidden="true">×</span></button>
   </article>`;
 }
 
-function renderLoadItems(index) {
+function renderLoadItems(index, reset = false) {
   const load = state.loads[index];
   if (!load) return;
+  const hint = index === state.activeLoad ? "Escanea la primera etiqueta" : "Toca para seleccionar";
   showLoadPages[index](
-    load.items,
-    '<p class="truck-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#scanIcon"/></svg><span>Escanea una etiqueta para agregar producto.</span></p>'
+    load.items.map((item, i) => ({ ...item, position: i + 1 })).reverse(),
+    `<p class="truck-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#scanIcon"/></svg><span>${hint}</span></p>`,
+    { reset }
   );
 }
 
-function renderClients() {
+function renderClients(reset = true) {
   if (!showClientPages) return;
   const query = String(elements.search.value || "").trim().toLocaleLowerCase("es");
   const clients = state.clients.filter((client) => !query || [client.name, client.document, client.phone]
     .some((value) => String(value || "").toLocaleLowerCase("es").includes(query)));
   showClientPages(
     clients,
-    '<p class="truck-client-empty">No encontramos clientes activos.</p>'
+    '<p class="truck-client-empty">No encontramos clientes activos.</p>',
+    { reset }
   );
 }
 
@@ -212,7 +249,7 @@ function clientMarkup(client) {
   </button>`;
 }
 
-function renderLoad(index) {
+function renderLoad(index, ready) {
   const load = state.loads[index];
   const card = loadCards[index];
   if (!load || !card) return;
@@ -225,14 +262,13 @@ function renderLoad(index) {
   const save = card.querySelector("[data-action=save]");
   const select = card.querySelector("[data-action=select]");
   const selected = state.activeLoad === index;
-  // Mientras el lector termina una cola, no permitimos vaciar, reasignar o
-  // imprimir una carga a medias. El campo del lector permanece disponible
-  // para que el siguiente código pueda seguir entrando en la cola.
-  const busy = state.loading || state.saving || state.processing || state.pendingSave !== null || !ownsStation();
-  select.disabled = busy;
+  // Se puede cambiar de columna mientras el servidor verifica las lecturas anteriores.
+  const busy = !ready || state.queue.length > 0;
+  select.disabled = !ready;
   destinationButton.disabled = busy;
   clear.disabled = busy || !load.items.length;
-  save.disabled = busy || !load.items.length;
+  save.disabled = clear.disabled || state.printing;
+  loadItems[index].querySelectorAll("button").forEach(button => { button.disabled = busy; });
   select.setAttribute("aria-pressed", String(selected));
   card.classList.toggle("is-active", selected);
   count.textContent = `${load.items.length} ${load.items.length === 1 ? "etiqueta" : "etiquetas"}`;
@@ -240,79 +276,100 @@ function renderLoad(index) {
   destinationButton.querySelector("small").textContent = load.truckReference || "Asignar cliente o placa";
   weight.textContent = formatWeight(totals.weight);
   amount.textContent = load.items.length ? formatMoney(totals.amount) : "—";
-  renderLoadItems(index);
+  if (!load.items.length) renderLoadItems(index);
 }
 
 function render() {
   const load = currentLoad();
+  const ready = canScan();
   elements.target.textContent = load ? `Carga ${load.number}` : "una carga";
-  elements.scanner.disabled = state.loading || state.saving || state.pendingSave !== null || !ownsStation();
-  elements.keyboard.disabled = elements.scanner.disabled;
-  elements.reprint.disabled = !state.lastTicket || state.saving;
-  loadCards.forEach((_, index) => renderLoad(index));
+  elements.scanner.disabled = !ready;
+  elements.keyboard.disabled = !ready;
+  elements.reprint.disabled = !ready || !state.lastTicket || state.printing || state.queue.length > 0;
+  loadCards.forEach((_, index) => renderLoad(index, ready));
   if (elements.destination.open) {
-    elements.chosen.textContent = state.destinationClient
-      ? `Destino seleccionado: ${destinationLabel({ clientId: state.destinationClient })}`
-      : "Destino seleccionado: Venta al público";
-    elements.applyDestination.disabled = state.saving;
+    const selected = { clientId: state.destinationClient };
+    elements.chosen.textContent = `Destino · ${destinationLabel(selected)}`;
+    elements.applyDestination.disabled = Boolean(selected.clientId && !selectedClient(selected));
+  }
+  if (elements.confirm.open) {
+    elements.confirm.querySelectorAll("button").forEach(button => { button.disabled = state.saving; });
   }
 }
 
-function hasBarcode(barcode) {
-  return state.loads.some((load) => load.items.some((item) => item.barcode === barcode))
-    || state.queue.some((entry) => entry.barcode === barcode);
+function selectLoad(index, productName = "") {
+  if (state.activeLoad !== index) elements.scanner.value = "";
+  state.activeLoad = index;
+  render();
+  focusScanner();
+  setMessage(productName
+    ? `Carga ${index + 1} · ${productName}`
+    : `Escanea para la carga ${index + 1}.`);
 }
 
 function enqueueBarcode(rawBarcode) {
-  const barcode = String(rawBarcode || "").replace(/\D/g, "").slice(0, 13);
-  if (!/^\d{13}$/.test(barcode)) return;
-  if (hasBarcode(barcode)) {
-    setMessage(`La etiqueta ${barcode} ya está en una carga.`, "error");
-    elements.scanner.focus({ preventScroll: true });
+  elements.scanner.value = "";
+  if (!canScan()) return;
+  const barcode = String(rawBarcode).trim();
+  if (!/^\d{13}$/.test(barcode)) {
+    setMessage("Código incompleto. Vuelve a escanear la etiqueta.", "error");
     return;
   }
-  if (state.loading || state.saving || !ownsStation()) return;
+  const duplicate = state.loads.findIndex(load => load.items.some(item => item.barcode === barcode));
+  const pending = state.queue.find(entry => entry.barcode === barcode);
+  if (duplicate >= 0 || pending) {
+    const index = pending?.loadIndex ?? duplicate;
+    setMessage(`Etiqueta repetida. Ya está en la carga ${index + 1}.`, "error");
+    return;
+  }
+  const queued = state.queue.filter(entry => entry.loadIndex === state.activeLoad).length;
+  if (currentLoad().items.length + queued >= MAX_LABELS) {
+    setMessage(`La carga ${currentLoad().number} admite hasta ${MAX_LABELS} etiquetas.`, "error");
+    return;
+  }
+
+  // La primera etiqueta permanece en la cola hasta recibir la respuesta.
   state.queue.push({ barcode, loadIndex: state.activeLoad });
-  elements.scanner.value = "";
-  void processQueue();
+  if (state.queue.length === 1) void processQueue();
 }
 
 async function processQueue() {
-  if (state.processing || !state.queue.length) return;
-  state.processing = true;
+  let failure = "";
+  setMessage("Verificando etiqueta…");
   render();
-  const entry = state.queue.shift();
-  try {
-    const response = await apiRequest(`${apiBase}/camiones/etiquetas/${encodeURIComponent(entry.barcode)}`);
-    const item = response?.data;
-    if (!item?.barcode) throw new Error("La etiqueta no devolvió datos de recepción.");
-    if (hasBarcode(item.barcode)) {
-      setMessage(`La etiqueta ${item.barcode} ya está en una carga.`, "error");
-    } else {
-      state.loads[entry.loadIndex].items.push(normalizeItem(item));
+  while (state.queue.length) {
+    const { barcode, loadIndex } = state.queue[0];
+    try {
+      const response = await apiRequest(`${apiBase}/camiones/etiquetas/${barcode}`);
+      if (!ownsStation()) return;
+      const item = response?.data;
+      if (item?.barcode !== barcode) throw new Error("El código recibido no coincide con la etiqueta.");
+      state.loads[loadIndex].items.push(normalizeItem(item));
       persist();
-      setMessage(`${item.product_name} agregado a la Carga ${entry.loadIndex + 1}.`, "success");
+      renderLoadItems(loadIndex, true);
+      if (!failure) setMessage(`${item.product_name} · Carga ${loadIndex + 1}`, "success");
+    } catch (error) {
+      failure = `Carga ${loadIndex + 1} · ${errorMessage(error, `No se pudo leer ${barcode}.`)}`;
+      setMessage(failure, "error");
+    } finally {
+      state.queue.shift();
+      render();
     }
-  } catch (error) {
-    setMessage(error.message || `No se pudo leer la etiqueta ${entry.barcode}.`, "error");
-  } finally {
-    state.processing = false;
-    render();
-    elements.scanner.focus({ preventScroll: true });
-    if (state.queue.length) void processQueue();
   }
+  focusScanner();
 }
 
 function openDestination(index) {
-  if (state.saving || state.processing || !state.loads[index]) return;
   const load = state.loads[index];
+  elements.scanner.value = "";
   state.destinationLoad = index;
   state.destinationClient = load.clientId;
+  elements.destinationTitle.textContent = `Destino de la carga ${load.number}`;
   elements.reference.value = load.truckReference || "";
   elements.search.value = "";
   elements.public.setAttribute("aria-pressed", String(!state.destinationClient));
-  renderClients();
   elements.destination.showModal();
+  renderClients();
   render();
 }
 
@@ -324,22 +381,29 @@ function applyDestination() {
   load.truckReference = String(elements.reference.value || "").trim();
   persist();
   elements.destination.close();
-  state.destinationLoad = null;
-  render();
-  setMessage(`Destino actualizado para la Carga ${index + 1}.`, "success");
+  selectLoad(index);
+  setMessage(`Carga ${load.number} · ${destinationLabel(load)}`, "success");
 }
 
-function openSave(index) {
+function openConfirmation(index, action) {
   const load = state.loads[index];
-  if (!load?.items.length || state.saving || state.processing) return;
+  if (!load.items.length || (action === "save" && state.printing)) return;
   const totals = loadTotals(load);
-  state.pendingSave = index;
-  elements.confirmTitle.textContent = `Confirmar Carga ${load.number}`;
+  const clearing = action === "clear";
+  state.pendingAction = { index, action };
+  elements.scanner.value = "";
+  elements.confirmTitle.textContent = `${clearing ? "Vaciar" : "Confirmar"} carga ${load.number}`;
   elements.recipient.textContent = destinationLabel(load);
-  elements.plate.textContent = load.truckReference ? `Camión / referencia: ${load.truckReference}` : "Sin placa o referencia";
-  elements.summary.innerHTML = `<span><b>${load.items.length}</b> etiquetas</span><span><b>${escapeHtml(formatWeight(totals.weight))}</b></span><span><b>${escapeHtml(formatMoney(totals.amount))}</b></span>`;
-  elements.prompt.textContent = "Al confirmar, las etiquetas quedarán marcadas como despachadas y se imprimirá el ticket mayorista.";
-  elements.proceed.textContent = "Confirmar e imprimir";
+  elements.plate.textContent = load.truckReference || "Sin placa o referencia";
+  elements.summary.innerHTML = `<span><b>${load.items.length}</b>${load.items.length === 1 ? "Etiqueta" : "Etiquetas"}</span>
+    <span><b>${escapeHtml(formatWeight(totals.weight))}</b>Peso</span>
+    <span><b>${escapeHtml(formatMoney(totals.amount))}</b>Importe</span>`;
+  elements.prompt.classList.remove("is-error");
+  elements.prompt.textContent = clearing
+    ? "Se quitarán las etiquetas y el destino de esta carga. Podrás volver a escanearlas."
+    : "Se registrará el despacho y se imprimirá el ticket mayorista.";
+  elements.proceed.classList.toggle("is-danger", clearing);
+  elements.proceed.textContent = clearing ? "Vaciar carga" : "Confirmar e imprimir";
   elements.confirm.showModal();
   render();
 }
@@ -350,27 +414,49 @@ function resetLoad(index) {
 }
 
 function printTicket(ticket) {
+  if (state.printing || !ownsStation()) return;
   state.lastTicket = ticket;
+  state.printing = true;
   render();
+  function finish(error) {
+    state.printing = false;
+    render();
+    focusScanner();
+    if (error) {
+      setMessage(`Ticket ${ticket.code} guardado. ${error.message || "Vuelve a imprimirlo."}`, "error");
+    } else {
+      setMessage(`Ticket ${ticket.code} listo para el camión.`, "success");
+    }
+  }
   try {
     printProductDispatchTicket(ticket, {
+      focus: false,
       timezone: state.branch?.timezone,
       currency: state.currency,
-      onSuccess: () => setMessage(`Ticket ${ticket.code} listo para el camión.`, "success"),
-      onError: (error) => setMessage(`El ticket ${ticket.code} quedó guardado. ${error.message || "No se pudo abrir la impresión."}`, "error")
+      onAfterPrint: focusScanner,
+      onSuccess: () => finish(),
+      onError: finish
     });
   } catch (error) {
-    setMessage(`El ticket ${ticket.code} quedó guardado. ${error.message || "No se pudo preparar la impresión."}`, "error");
+    finish(error);
   }
 }
 
-async function saveLoad() {
-  const index = state.pendingSave;
+async function confirmAction() {
+  if (!state.pendingAction || state.saving || state.queue.length || !ownsStation()) return;
+  const { index, action } = state.pendingAction;
   const load = state.loads[index];
-  if (!load?.items.length || state.saving || state.processing || !ownsStation()) return;
+  if (!load.items.length) return;
+  if (action === "clear") {
+    resetLoad(index);
+    elements.confirm.close();
+    setMessage(`Carga ${load.number} vaciada.`);
+    return;
+  }
   state.saving = true;
+  elements.prompt.classList.remove("is-error");
+  elements.prompt.textContent = `Guardando la carga ${load.number}…`;
   render();
-  setMessage(`Guardando la Carga ${load.number}…`);
   const payload = {
     draft_id: load.draftId,
     list_number: load.number,
@@ -387,32 +473,28 @@ async function saveLoad() {
       method: "POST",
       body: JSON.stringify(payload)
     });
+    if (!ownsStation()) return;
     const ticket = response?.data;
-    if (!ticket?.id || ticket.station !== 3 || ticket.dispatch_type !== "CAMIONES") {
-      throw new Error("El servidor no devolvió un ticket mayorista válido.");
+    if (!ticket?.id || ticket.station !== 3 || ticket.dispatch_type !== "CAMIONES"
+        || ticket.draft_id !== payload.draft_id || ticket.list_number !== payload.list_number
+        || (ticket.client?.id ?? null) !== payload.client_id
+        || ticket.weighings?.length !== payload.items.length
+        || !payload.items.every((item, i) => item.barcode === ticket.weighings[i]?.barcode)) {
+      throw new Error("El ticket recibido no coincide con la carga. Verifica el historial antes de reintentar.");
     }
-    if (elements.confirm.open) elements.confirm.close();
-    state.pendingSave = null;
     resetLoad(index);
-    render();
+    elements.confirm.close();
     setMessage(`Carga ${load.number} guardada como ${ticket.code}. Preparando ticket…`, "success");
     printTicket(ticket);
   } catch (error) {
-    setMessage(error.message || "No se pudo guardar la carga.", "error");
+    const message = errorMessage(error, "No se pudo guardar la carga.");
+    elements.prompt.classList.add("is-error");
+    elements.prompt.textContent = message;
+    setMessage(message, "error");
   } finally {
     state.saving = false;
     render();
   }
-}
-
-function clearLoad(index) {
-  const load = state.loads[index];
-  if (!load?.items.length || state.saving || state.processing || !ownsStation()) return;
-  if (!window.confirm(`¿Vaciar las ${load.items.length} etiquetas de la Carga ${load.number}?`)) return;
-  state.loads[index] = createLoad(index + 1);
-  persist();
-  render();
-  setMessage(`Carga ${index + 1} vaciada.`);
 }
 
 function restoreDrafts() {
@@ -428,68 +510,84 @@ function restoreDrafts() {
   state.restored = true;
 }
 
+function bindScanner() {
+  let lastDigitAt = 0;
+  elements.scanner.addEventListener("input", () => {
+    const digits = elements.scanner.value.replace(/\D/g, "");
+    elements.scanner.value = digits;
+    lastDigitAt = Date.now();
+    if (digits.length >= 13) enqueueBarcode(digits);
+  });
+
+  // Un lector USB emula un teclado. También se reciben dígitos si el último
+  // toque dejó el foco en un botón. Los diálogos usan sus propios teclados.
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey
+        || elements.scanner.disabled || document.querySelector("dialog[open]")) return;
+    const scanner = elements.scanner;
+    if (/^\d$/.test(event.key)) {
+      event.preventDefault();
+      focusScanner();
+      lastDigitAt = Date.now();
+      scanner.value += event.key;
+      if (scanner.value.length === 13) enqueueBarcode(scanner.value);
+    } else if (event.key === "Enter" || event.key === "Tab") {
+      // Consumir el sufijo inmediato del lector sin impedir la navegación por Tab.
+      if (!scanner.value && Date.now() - lastDigitAt > 500) return;
+      event.preventDefault();
+      if (scanner.value) enqueueBarcode(scanner.value);
+    } else if (event.target === scanner && ["Backspace", "Delete", "Escape"].includes(event.key)) {
+      event.preventDefault();
+      scanner.value = event.key === "Backspace" ? scanner.value.slice(0, -1) : "";
+    }
+  });
+  elements.keyboard.addEventListener("click", () => {
+    elements.digits.value = elements.scanner.value;
+    elements.scanner.value = "";
+    numericKeypad.open(elements.digits);
+  });
+  document.querySelector("#pddNumericKeypad").addEventListener("close", focusScanner);
+}
+
 function bindEvents() {
   loadCards.forEach((card, index) => {
     card.addEventListener("click", (event) => {
-      const select = event.target.closest("[data-action=select]");
-      if (select) {
-        state.activeLoad = index;
-        render();
-        elements.scanner.focus({ preventScroll: true });
-        setMessage(`Escanea para la Carga ${index + 1}.`);
+      if (!canScan()) return;
+      const button = event.target.closest("button");
+      if (event.target.closest(".pr-pages")) {
+        if (event.detail) focusScanner();
         return;
       }
-      const destination = event.target.closest("[data-action=destination]");
-      if (destination) {
+      const action = button?.dataset.action;
+      if (!button || action === "select") {
+        const row = event.target.closest(".truck-item");
+        selectLoad(index, row?.querySelector(".truck-item-copy strong")?.textContent);
+        return;
+      }
+      if (button.disabled || state.queue.length) return;
+      if (action === "destination") {
         openDestination(index);
-        return;
-      }
-      const clear = event.target.closest("[data-action=clear]");
-      if (clear) {
-        clearLoad(index);
-        return;
-      }
-      const save = event.target.closest("[data-action=save]");
-      if (save) openSave(index);
-      const remove = event.target.closest("[data-action=remove-item]");
-      if (remove) {
-        if (!ownsStation()) return;
-        state.loads[index].items = state.loads[index].items.filter((item) => item.barcode !== remove.dataset.barcode);
+      } else if (action === "save" || action === "clear") {
+        openConfirmation(index, action);
+      } else if (action === "remove-item") {
+        const load = state.loads[index];
+        load.items = load.items.filter(item => item.barcode !== button.dataset.barcode);
         persist();
+        renderLoadItems(index);
         render();
-        setMessage("Etiqueta retirada de la carga.");
+        focusScanner();
+        setMessage(`Etiqueta retirada de la carga ${load.number}.`);
       }
     });
   });
 
-  elements.scanner.addEventListener("input", () => {
-    const digits = elements.scanner.value.replace(/\D/g, "").slice(0, 13);
-    elements.scanner.value = digits;
-    if (digits.length === 13) enqueueBarcode(digits);
-  });
-  elements.scanner.addEventListener("keydown", (event) => {
-    if (/^\d$/.test(event.key)) {
-      event.preventDefault();
-      if (elements.scanner.value.length < 13) {
-        elements.scanner.value += event.key;
-        if (elements.scanner.value.length === 13) enqueueBarcode(elements.scanner.value);
-      }
-      return;
-    }
-    if (event.key === "Enter") {
-      event.preventDefault();
-      enqueueBarcode(elements.scanner.value);
-    }
-  });
-  elements.keyboard.addEventListener("click", () => {
-    elements.digits.value = "";
-    numericKeypad.open(elements.digits);
-  });
-  elements.search.addEventListener("input", renderClients);
+  bindScanner();
+  bindTextSize();
+  elements.search.addEventListener("input", () => renderClients());
   elements.public.addEventListener("click", () => {
     state.destinationClient = null;
     elements.public.setAttribute("aria-pressed", "true");
-    renderClients();
+    renderClients(false);
     render();
   });
   elements.clients.addEventListener("click", (event) => {
@@ -497,18 +595,27 @@ function bindEvents() {
     if (!button) return;
     state.destinationClient = Number(button.dataset.clientId);
     elements.public.setAttribute("aria-pressed", "false");
-    renderClients();
+    renderClients(false);
     render();
   });
   elements.applyDestination.addEventListener("click", applyDestination);
-  elements.proceed.addEventListener("click", () => void saveLoad());
+  elements.proceed.addEventListener("click", () => void confirmAction());
   root.addEventListener("click", (event) => {
     const close = event.target.closest("[data-close]");
-    if (close) close.closest("dialog")?.close();
+    if (close && !state.saving) close.closest("dialog")?.close();
+  });
+  elements.destination.addEventListener("close", () => {
+    state.destinationLoad = null;
+    render();
+    focusScanner();
+  });
+  elements.confirm.addEventListener("cancel", (event) => {
+    if (state.saving) event.preventDefault();
   });
   elements.confirm.addEventListener("close", () => {
-    state.pendingSave = null;
+    state.pendingAction = null;
     render();
+    focusScanner();
   });
   elements.reprint.addEventListener("click", () => {
     if (state.lastTicket) printTicket(state.lastTicket);
@@ -523,16 +630,21 @@ async function load() {
   try {
     const response = await apiRequest(`${apiBase}/catalogo`);
     const catalog = response?.data || {};
-    state.branch = catalog.branch || null;
+    if (!catalog.branch?.id) throw new Error("No se pudo identificar la sucursal.");
+    state.branch = catalog.branch;
     state.currency = String(catalog.currency || "PEN").toUpperCase();
     state.clients = Array.isArray(catalog.clients) ? catalog.clients : [];
     elements.branch.textContent = state.branch?.name || "Sucursal actual";
-    state.storageKey = `sistema-pollos-product-truck-v1-${root.dataset.userId || "guest"}-${state.branch?.id || "default"}`;
+    state.storageKey = `sistema-pollos-product-truck-v1-${root.dataset.userId || "guest"}-${state.branch.id}`;
     restoreDrafts();
     state.loading = false;
     render();
-    setMessage("Selecciona una carga y pasa las etiquetas por el lector.", "success");
-    elements.scanner.focus({ preventScroll: true });
+    state.loads.forEach((load, index) => {
+      if (load.items.length) renderLoadItems(index, true);
+    });
+    startClock(state.branch.timezone);
+    setMessage("Toca una carga y escanea las etiquetas.", "success");
+    focusScanner();
   } catch (error) {
     state.loading = false;
     elements.reload.hidden = false;

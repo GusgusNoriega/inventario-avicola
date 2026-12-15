@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { setImmediate as settle } from "node:timers/promises";
+import vm from "node:vm";
+import { createUuid, escapeHtml, formatMoney as dispatchMoney } from "../../public/js/despacho-productos-despacho-utils.js";
+
+const source = readFileSync(new URL("../../public/js/despacho-productos-camiones.js", import.meta.url), "utf8");
+const [first, second, third] = ["9900000000011", "9900000000028", "9900000000035"];
+const item = barcode => ({ barcode, product_name: "Pavo", weight_kg: 1.125, unit_price: 2, amount: 2.25 });
+
+// Ejercita los controladores de la vista con respuestas de red diferidas y sin impresora real.
+async function fixture(saved = [], preferences = new Map(), userId = "42") {
+  let focused;
+  function element() {
+    const children = new Map();
+    const handlers = new Map();
+    const classes = new Set();
+    return {
+      value: "", dataset: {},
+      classList: {
+        toggle: (name, value) => value ? classes.add(name) : classes.delete(name),
+        contains: name => classes.has(name),
+        add: name => classes.add(name),
+        remove: name => classes.delete(name)
+      },
+      querySelector(selector) {
+        if (!children.has(selector)) children.set(selector, element());
+        return children.get(selector);
+      },
+      querySelectorAll: () => [],
+      setAttribute(name, value) { this[name] = value; },
+      focus() { focused = this; },
+      showModal() { this.open = true; },
+      close() { this.open = false; this.emit("close"); },
+      addEventListener(type, handler) { handlers.set(type, handler); },
+      emit(type, event = {}) { handlers.get(type)({ target: this, ...event }); }
+    };
+  }
+  const document = element();
+  const get = id => document.querySelector("#" + id);
+  const cards = [element(), element(), element()];
+  get("truckDispatch").dataset.userId = userId;
+  get("truckDispatch").querySelectorAll = () => cards;
+  const query = document.querySelector;
+  document.querySelector = selector => selector === "dialog[open]"
+    ? ["truckDestination", "truckConfirm", "pddNumericKeypad"].some(id => get(id).open)
+    : query(selector);
+  const requests = [];
+  const printed = [];
+  let commit;
+  const context = {
+    document, window: { setInterval() {} }, createUuid, escapeHtml, dispatchMoney,
+    claimDispatchStation: async () => () => true,
+    localStorage: {
+      getItem: key => key.includes("truck-v1-") ? JSON.stringify(saved) : preferences.get(key),
+      setItem(key, value) {
+        if (key.includes("truck-v1-")) saved = JSON.parse(value);
+        else preferences.set(key, value);
+      }
+    },
+    bindProductDispatchNumericKeypad({ inputs }) {
+      commit = inputs[0].onCommit;
+      return { open: () => get("pddNumericKeypad").showModal() };
+    },
+    bindReceptionPager: (grid, render) => (items, empty) => {
+      grid.innerHTML = items.length ? items.map(render).join("") : empty;
+    },
+    apiRequest(path, options) {
+      if (path.endsWith("/catalogo")) {
+        return Promise.resolve({ data: { branch: { id: 1, timezone: "America/Lima" }, clients: [{ id: 7, name: "Mercado" }] } });
+      }
+      return new Promise((resolve, reject) => {
+        requests.push({ path, body: options && JSON.parse(options.body), resolve, reject });
+      });
+    },
+    printProductDispatchTicket(ticket, options) {
+      printed.push(ticket);
+      options.onSuccess();
+      options.onAfterPrint();
+    }
+  };
+  await vm.runInNewContext(`(async () => { ${source.replace(/^import .*$/gm, "")} })()`, context);
+  await settle();
+  function key(key) {
+    let prevented = false;
+    document.emit("keydown", { key, preventDefault() { prevented = true; } });
+    return prevented;
+  }
+  function tap(index, action, barcode, row = null) {
+    const button = action && cards[index].querySelector(`[data-action=${action}]`);
+    if (button) button.dataset = { action, barcode };
+    const targets = { button, ".truck-item": row };
+    cards[index].emit("click", { target: { closest: selector => targets[selector] ?? null } });
+  }
+  return {
+    get, cards, requests, printed, commit, tap, key, scan: value => [...value].forEach(key),
+    focused: () => focused, drafts: () => saved
+  };
+}
+
+test("la letra grande conserva las cargas, se recuerda solo para el usuario y devuelve el foco al lector", async () => {
+  const saved = [{ items: [item(first)] }];
+  const preferences = new Map();
+  const { get, drafts, focused } = await fixture(saved, preferences);
+  assert.match(get("truckClock").textContent, /\d{1,2}:\d{2}/);
+  assert.equal(get("truckTextSize")["aria-pressed"], "false");
+  get("truckTextSize").emit("click");
+  assert.equal(get("truckTextSize")["aria-pressed"], "true");
+  assert.equal(get("truckDispatch").classList.contains("is-large"), true);
+  assert.equal(focused(), get("truckScanner"));
+  assert.deepEqual(drafts(), saved);
+  const restored = await fixture(saved, preferences);
+  const other = await fixture([], preferences, "83");
+  assert.equal(restored.get("truckTextSize")["aria-pressed"], "true");
+  assert.equal(other.get("truckTextSize")["aria-pressed"], "false");
+  restored.get("truckTextSize").emit("click");
+  assert.equal(restored.get("truckDispatch").classList.contains("is-large"), false);
+});
+
+test("cada escaneo conserva su carga y una repetición en vuelo no desvía ni bloquea el siguiente código", async () => {
+  const { scan, key, tap, requests, cards, get, drafts } = await fixture();
+  scan(first);
+  assert.equal(key("Tab"), true);
+  tap(1);
+  scan(first);
+  assert.match(get("truckMessage").textContent, /carga 1/);
+  assert.equal(get("truckScanner").value, "");
+  scan(second);
+  assert.equal(key("Enter"), true);
+  scan(third);
+  assert.equal(requests.length, 1);
+  requests[0].resolve({ data: item(first) });
+  await settle();
+  assert.equal(cards[0].querySelector("[data-action=save]").disabled, true);
+  assert.equal(cards[0].querySelector("[data-action=clear]").disabled, true);
+  requests[1].resolve({ data: item(second) });
+  await settle();
+  requests[2].resolve({ data: item(third) });
+  await settle();
+  assert.deepEqual(requests.map(r => r.path.split("/").at(-1)), [first, second, third]);
+  assert.deepEqual(drafts().map(load => load.items.map(i => i.barcode)), [[first], [second, third], []]);
+  const html = cards[1].querySelector(".load-items").innerHTML;
+  assert.ok(html.indexOf(third) < html.indexOf(second));
+  assert.equal(cards[0].querySelector("[data-action=save]").disabled, false);
+  scan(first);
+  assert.equal(requests.length, 3);
+  assert.equal(get("truckScanner").value, "");
+});
+
+test("tocar un producto selecciona su carga y muestra su nombre completo sin retirarlo", async () => {
+  const name = "Pechuga de pollo deshuesada sin piel";
+  const saved = [{}, { items: [{ ...item(first), product_name: name }] }];
+  const { tap, get, focused, drafts } = await fixture(saved);
+  tap(1, null, null, { querySelector: () => ({ textContent: name }) });
+  assert.equal(get("truckTarget").textContent, "Carga 2");
+  assert.equal(get("truckMessage").textContent, `Carga 2 · ${name}`);
+  assert.equal(focused(), get("truckScanner"));
+  assert.deepEqual(drafts(), saved);
+});
+
+test("asignar cliente selecciona la columna y el teclado manual devuelve el foco al lector", async () => {
+  const { tap, key, get, requests, drafts, focused, commit } = await fixture();
+  tap(2, "destination");
+  assert.match(get("truckDestinationTitle").textContent, /3/);
+  assert.equal(key("9"), false);
+  get("truckClients").emit("click", { target: { closest: () => ({ dataset: { clientId: "7" } }) } });
+  get("truckReference").value = "ABC-123";
+  get("truckApply").emit("click");
+  assert.equal(get("truckTarget").textContent, "Carga 3");
+  assert.equal(focused(), get("truckScanner"));
+  get("truckKeyboard").emit("click");
+  assert.equal(key("9"), false);
+  commit(first);
+  get("pddNumericKeypad").close();
+  requests[0].resolve({ data: item(first) });
+  await settle();
+  assert.equal(drafts()[2].clientId, 7);
+  assert.equal(drafts()[2].truckReference, "ABC-123");
+  assert.equal(drafts()[2].items[0].barcode, first);
+  assert.equal(focused(), get("truckScanner"));
+});
+
+test("cancelar el vaciado conserva la carga y confirmarlo solo vacía la elegida", async () => {
+  const { tap, get, drafts, requests, focused } = await fixture([{ items: [item(first)] }, { items: [item(second)] }]);
+  tap(1, "clear");
+  assert.equal(get("truckConfirm").open, true);
+  assert.equal(get("truckProceed").textContent, "Vaciar carga");
+  get("truckConfirm").close();
+  assert.equal(drafts()[1].items.length, 1);
+  tap(1, "clear");
+  get("truckProceed").emit("click");
+  assert.deepEqual(drafts().map(load => load.items.length), [1, 0, 0]);
+  assert.equal(get("truckTarget").textContent, "Carga 1");
+  assert.equal(focused(), get("truckScanner"));
+  assert.equal(requests.length, 0);
+});
+
+test("un fallo de guardado permite reintentar el mismo borrador y reimprimir sin registrar otra venta", async () => {
+  const { tap, get, drafts, requests, printed, focused } = await fixture([{ items: [item(first)] }]);
+  tap(0, "save");
+  get("truckProceed").emit("click");
+  get("truckProceed").emit("click");
+  assert.equal(requests.length, 1);
+  requests[0].reject({ data: { errors: { "items.0.barcode": ["Revisa la etiqueta."] } } });
+  await settle();
+  assert.equal(get("truckConfirm").open, true);
+  assert.equal(get("truckPrompt").textContent, "Revisa la etiqueta.");
+  assert.equal(drafts()[0].items.length, 1);
+  get("truckProceed").emit("click");
+  assert.deepEqual(requests[1].body, requests[0].body);
+  requests[1].resolve({ data: {
+    id: 18, code: "CM-18", station: 3, dispatch_type: "CAMIONES", draft_id: requests[1].body.draft_id,
+    list_number: 1, weighings: [{ barcode: first }]
+  } });
+  await settle();
+  assert.equal(drafts()[0].items.length, 0);
+  get("truckReprint").emit("click");
+  assert.equal(requests.length, 2);
+  assert.deepEqual(printed.map(ticket => ticket.id), [18, 18]);
+  assert.equal(focused(), get("truckScanner"));
+});
+
+test("el máximo de 100 etiquetas incluye las que aún está verificando el servidor", async () => {
+  const items = Array.from({ length: 99 }, (_, i) => item(String(9900000010000 + i)));
+  const { scan, requests, get, drafts } = await fixture([{ items }]);
+  scan(first);
+  scan(second);
+  assert.match(get("truckMessage").textContent, /100 etiquetas/);
+  requests[0].resolve({ data: item(first) });
+  await settle();
+  assert.equal(requests.length, 1);
+  assert.equal(drafts()[0].items.length, 100);
+});

@@ -120,9 +120,17 @@ class WebViewsTest extends TestCase
         $view = $this->get('/despacho-productos/camiones')
             ->assertOk()
             ->assertSee('Despacho en camiones')
+            ->assertSee(asset('css/despacho-productos-recepcion.css'), false)
+            ->assertSee(asset('css/despacho-productos-camiones.css'), false)
+            ->assertSee('id="truckClock"', false)
+            ->assertSee('id="truckTextSize"', false)
             ->assertSee('id="truckScanner"', false)
+            ->assertSee('id="truckKeyboard"', false)
             ->assertSee('id="truckDestination"', false)
             ->assertSee('id="truckReference"', false)
+            ->assertSee('id="truckClientsPages"', false)
+            ->assertSee('id="truckConfirm"', false)
+            ->assertSee('id="truckProceed"', false)
             ->assertSee('id="pddNumericKeypad"', false)
             ->assertSee('id="pddTextKeyboard"', false)
             ->assertSee(asset('js/despacho-productos-camiones.js'), false)
@@ -130,7 +138,12 @@ class WebViewsTest extends TestCase
 
         foreach ([1, 2, 3] as $number) {
             $view->assertSee('data-load="'.$number.'"', false)
-                ->assertSee('id="loadItems'.$number.'"', false);
+                ->assertSee('aria-controls="loadBody'.$number.'"', false)
+                ->assertSee('id="loadBody'.$number.'"', false)
+                ->assertSee('id="loadItems'.$number.'"', false)
+                ->assertSee('id="loadItems'.$number.'Pages"', false)
+                ->assertSee('aria-label="Vaciar carga '.$number.'"', false)
+                ->assertSee('aria-label="Imprimir ticket de la carga '.$number.'"', false);
         }
     }
 
