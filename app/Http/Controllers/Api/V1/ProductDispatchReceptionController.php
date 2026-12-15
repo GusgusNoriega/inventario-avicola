@@ -4,13 +4,14 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ProductDispatch\StoreProductDispatchReceptionRequest;
-use App\Models\Balanza;
 use App\Models\ProductDispatchReception;
 use App\Models\ProductoDespacho;
+use App\Services\AccessAuditService;
 use App\Services\OperationContextService;
 use App\Services\ScaleReadingService;
 use App\Support\ProductReceptionBarcode;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,13 +24,19 @@ class ProductDispatchReceptionController extends Controller
         private readonly ScaleReadingService $scaleReadings,
     ) {}
 
+    /** @return Builder<ProductDispatchReception> */
+    private function receipts(Request $request): Builder
+    {
+        return ProductDispatchReception::query()
+            ->select('recepciones_despacho_productos.*')
+            ->selectSub(ProductDispatchReception::dispatchCodeQuery(), 'dispatch_code')
+            ->where('empresa_id', $this->context->companyId($request))
+            ->where('sucursal_id', $this->context->branch($request)->id);
+    }
+
     public function index(Request $request): JsonResponse
     {
-        $companyId = $this->context->companyId($request);
-        $branch = $this->context->branch($request);
-        $tickets = ProductDispatchReception::query()
-            ->where('empresa_id', $companyId)
-            ->where('sucursal_id', $branch->id)
+        $tickets = $this->receipts($request)
             ->orderByDesc('recibido_at')
             ->orderByDesc('id')
             ->limit(20)
@@ -39,7 +46,7 @@ class ProductDispatchReceptionController extends Controller
             'data' => [
                 'tickets' => $tickets->map(fn (ProductDispatchReception $ticket): array => $this->ticketData($ticket)),
             ],
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function showByBarcode(Request $request, string $barcode): JsonResponse
@@ -51,12 +58,7 @@ class ProductDispatchReceptionController extends Controller
             ], 422);
         }
 
-        $companyId = $this->context->companyId($request);
-        $branch = $this->context->branch($request);
-        $ticket = ProductDispatchReception::query()
-            ->where('empresa_id', $companyId)
-            ->where('sucursal_id', $branch->id)
-            ->find($ticketId);
+        $ticket = $this->receipts($request)->find($ticketId);
 
         if (! $ticket) {
             return response()->json([
@@ -68,7 +70,51 @@ class ProductDispatchReceptionController extends Controller
             'data' => [
                 'ticket' => $this->ticketData($ticket),
             ],
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function destroy(Request $request, string $barcode, AccessAuditService $audit): JsonResponse
+    {
+        $ticketId = ProductReceptionBarcode::ticketId($barcode);
+        abort_if($ticketId === null, 422, 'El código no es una etiqueta de recepción válida.');
+        $companyId = $this->context->companyId($request);
+        $branch = $this->context->branch($request);
+
+        return DB::transaction(function () use ($companyId, $branch, $ticketId, $request, $audit): JsonResponse {
+            // Camiones bloquea esta misma recepción antes de confirmar una carga.
+            $ticket = ProductDispatchReception::withTrashed()
+                ->where('empresa_id', $companyId)
+                ->where('sucursal_id', $branch->id)
+                ->lockForUpdate()
+                ->find($ticketId);
+            abort_unless($ticket, 404, 'No se encontró la etiqueta en esta sucursal.');
+
+            if ($ticket->trashed()) {
+                return response()->json(['message' => "La recepción {$ticket->codigo} ya estaba eliminada."]);
+            }
+
+            $dispatch = ProductDispatchReception::activeDispatches()
+                ->where('pesada.recepcion_id', $ticket->id)
+                ->lockForUpdate()
+                ->first(['ticket.codigo']);
+            if ($dispatch) {
+                return response()->json([
+                    'message' => "Esta etiqueta ya salió en el ticket {$dispatch->codigo}. No se puede eliminar mientras el despacho esté vigente.",
+                    'dispatch_code' => $dispatch->codigo,
+                ], 409);
+            }
+
+            $before = $this->ticketData($ticket);
+            $ticket->delete();
+            $audit->record(
+                $companyId, (int) $request->user()->id, $ticket->getTable(), $ticket->id, 'ELIMINAR',
+                ['sucursal_id' => $branch->id, ...$before],
+                ['deleted_at' => $ticket->deleted_at->toIso8601String()],
+                $request->ip(),
+            );
+
+            return response()->json(['message' => "Recepción {$ticket->codigo} eliminada."]);
+        }, 3);
     }
 
     public function store(StoreProductDispatchReceptionRequest $request): JsonResponse
@@ -79,7 +125,7 @@ class ProductDispatchReceptionController extends Controller
         $actor = $this->context->actor($request, (int) $branch->id);
 
         $result = DB::transaction(function () use ($data, $companyId, $branch, $actor): array {
-            $existing = ProductDispatchReception::query()
+            $existing = ProductDispatchReception::withTrashed()
                 ->where('empresa_id', $companyId)
                 ->where('referencia_externa', $data['reference_id'])
                 ->lockForUpdate()
@@ -89,6 +135,8 @@ class ProductDispatchReceptionController extends Controller
                 if ((int) $existing->sucursal_id !== (int) $branch->id) {
                     abort(409, 'Este identificador ya pertenece a otra sucursal.');
                 }
+
+                abort_if($existing->trashed(), 409, 'Esta recepción ya se eliminó. Registra una nueva pesada para generar otra etiqueta.');
 
                 if ((int) $existing->producto_despacho_id !== (int) $data['product_id']
                     || (float) $existing->peso_kg !== (float) $data['weight_kg']
@@ -161,6 +209,7 @@ class ProductDispatchReceptionController extends Controller
             'id' => (int) $ticket->id,
             'code' => (string) $ticket->codigo,
             'barcode_value' => ProductReceptionBarcode::forId((int) $ticket->id),
+            'dispatch_code' => $ticket->dispatch_code ?? null,
             'product_id' => (int) $ticket->producto_despacho_id,
             'product_name' => $ticket->producto_nombre_snapshot,
             'weight_kg' => (string) $ticket->peso_kg,

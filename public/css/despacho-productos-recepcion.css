@@ -180,7 +180,7 @@ body.product-reception-page {
 .pr-message.is-success, .pr-barcode-lookup-status.is-success { color: #a8efba; }
 .pr-message.is-error, .pr-barcode-lookup-status.is-error, .pr-history-error { color: var(--pr-red); }
 
-.pr-history-panel { display: flex; flex-direction: column; gap: var(--pr-gap); }
+.pr-history-panel { display: flex; flex-direction: column; gap: var(--pr-gap); container-type: inline-size; }
 .pr-refresh-button { width: 44px; padding: 0; color: var(--pr-green); }
 .pr-barcode-lookup { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; padding: var(--pr-gap); border: 1px solid var(--pr-line); border-radius: 14px; background: #0a1d13; }
 .pr-barcode-lookup > label { font-size: 13px; font-weight: 700; }
@@ -213,6 +213,18 @@ body.product-reception-page {
 .pr-history-copy span, .pr-history-copy small { color: var(--pr-muted); font-size: 12px; white-space: nowrap; }
 .pr-history-weight { color: var(--pr-green); font-size: clamp(16px, 1.45vw, 22px); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pr-history-weight small { margin-left: 4px; color: var(--pr-muted); font-size: 13px; }
+.pr-ticket-actions { display: flex; align-items: center; gap: 6px; }
+.pr-ticket-actions .prd-button { min-width: 44px; }
+.pr-history-copy span, .pr-history-copy small { overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 470px) {
+  .pr-ticket-actions .prd-button { padding-inline: 8px; }
+  .pr-ticket-actions .prd-button span { display: none; }
+}
+@container (max-width: 360px) {
+  .pr-history-list { --pr-row-height: 86px; }
+  .pr-history-item, .pr-barcode-result { grid-template-columns: minmax(0, 1fr) auto; gap: 2px; }
+  .pr-ticket-actions { grid-column: 2; grid-row: 1 / 3; }
+}
 .pr-pages { display: flex; justify-content: space-between; align-items: center; color: var(--pr-muted); font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .pr-pages button { min-width: 44px; padding-inline: 10px; gap: 3px; }
 .pr-dialog-head .pr-pages { margin-left: auto; gap: 12px; }
@@ -401,7 +413,7 @@ body.product-reception-page {
 @media (max-width: 380px) {
   .pr-history-list { --pr-row-height: 86px; }
   .pr-history-item, .pr-barcode-result { grid-template-columns: minmax(0, 1fr) auto; gap: 2px; }
-  .pr-reprint-button { grid-column: 2; grid-row: 1 / 3; }
+  .pr-ticket-actions { grid-column: 2; grid-row: 1 / 3; }
   .pr-pages button span { display: none; }
   .pr-dialog-head p { display: none; }
 }

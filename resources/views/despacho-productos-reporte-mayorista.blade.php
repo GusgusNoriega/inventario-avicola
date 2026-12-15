@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="{{ asset('css/style.css') }}">
   <link rel="stylesheet" href="{{ asset('css/despacho-productos-reporte-general.css') }}?v={{ filemtime(public_path('css/despacho-productos-reporte-general.css')) }}">
   <link rel="stylesheet" href="{{ asset('css/despacho-productos-reporte-mayorista.css') }}?v={{ filemtime(public_path('css/despacho-productos-reporte-mayorista.css')) }}">
+  <link rel="stylesheet" href="{{ asset('css/product-reception-delete.css') }}?v={{ filemtime(public_path('css/product-reception-delete.css')) }}">
   @include('partials.product-dispatch-keyboards-styles')
 </head>
 <body class="product-dispatch-general-page">
@@ -45,6 +46,7 @@
       </div>
       @include('partials.product-dispatch-report-heading', ['title' => 'Resumen por producto'])
 
+      <div id="pdwrActionStatus" class="pdgr-message" role="status" hidden></div>
       <div id="pdgrSummary" class="pdgr-summary" aria-label="Totales del periodo" hidden></div>
       <div class="pdgr-detail-heading">
         <h3 id="pdwrDetailTitle">Movimientos por producto</h3>
@@ -67,6 +69,7 @@
         <p id="pdgrGeneratedAt"></p>
       </footer>
     </section>
+    @include('partials.product-reception-delete-dialog')
     @include('partials.system-credit')
   </main>
   @include('partials.product-dispatch-keyboards')

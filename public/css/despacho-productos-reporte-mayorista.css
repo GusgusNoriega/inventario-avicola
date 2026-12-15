@@ -22,9 +22,16 @@
 .pdwr-shell .pdgr-table td { max-width: 260px; overflow-wrap: anywhere; }
 .pdwr-shell .pdgr-table td small { display: block; margin-top: 4px; color: #a0b4c7; font-size: .75rem; white-space: normal; }
 .pdwr-shell .pdgr-table .pdwr-code { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pdwr-shell .pdgr-table .pdwr-action { text-align: center; width: 1%; padding-block: 8px; }
+.pdwr-shell #pdwrActionStatus { margin: 0 0 16px; }
 .pdwr-product { display: inline-block; padding: 0; border: 0; color: #c5e3ff; background: transparent; font: inherit; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: #5485af; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .pdwr-product:hover, .pdwr-product:focus-visible { color: #9be4b7; text-decoration-color: currentColor; }
 .pdwr-pager { display: flex; justify-content: center; align-items: center; gap: 18px; margin-top: 18px; color: #b4cadd; font-size: .85rem; }
+@media (max-width: 1050px) {
+  .pdwr-shell .pdgr-table .pdwr-action { position: sticky; right: 0; padding-inline: 10px; background: #102131; box-shadow: -5px 0 12px #02091033; }
+  .pdwr-action .prd-button { min-width: 44px; padding-inline: 8px; }
+  .pdwr-action .prd-button span { display: none; }
+}
 @media (max-width: 680px) {
   .pdwr-sections { gap: 2px; padding: 3px; }
   .pdwr-sections button { flex-direction: column; gap: 6px; font-size: .78rem; padding: 9px 3px; }

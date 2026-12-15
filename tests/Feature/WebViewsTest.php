@@ -111,6 +111,8 @@ class WebViewsTest extends TestCase
             ->assertSee('id="prLogoHeight"', false)
             ->assertSee('id="prStickerPreview"', false)
             ->assertSee('id="prBarcodeLookupForm"', false)
+            ->assertSee('id="prdDialog"', false)
+            ->assertSee('id="prdConfirm"', false)
             ->assertSee('id="prEnterBarcode"', false)
             ->assertSee('id="prRetryPrint"', false);
 

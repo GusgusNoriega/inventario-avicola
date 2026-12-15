@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\ProductDispatchReception;
 use App\Models\TicketDespachoProducto;
 use App\Support\FinancialMoney;
 use App\Support\ProductReceptionBarcode;
@@ -29,6 +30,7 @@ class ProductDispatchWholesaleReportService
         $receipts = DB::table('recepciones_despacho_productos as r')
             ->where('r.empresa_id', $companyId)
             ->where('r.sucursal_id', $branch->id)
+            ->whereNull('r.deleted_at')
             ->where('r.recibido_at', '>=', $start)
             ->where('r.recibido_at', '<', $end)
             ->when($productId, fn (Builder $query) => $query->where('r.producto_despacho_id', $productId));
@@ -145,10 +147,12 @@ class ProductDispatchWholesaleReportService
     {
         return $query->orderByDesc('r.recibido_at')->orderByDesc('r.id')
             ->select(['r.id', 'r.codigo', 'r.recibido_at', 'r.producto_despacho_id', 'r.producto_nombre_snapshot', 'r.peso_kg', 'r.origen_peso'])
+            ->selectSub(ProductDispatchReception::dispatchCodeQuery('r'), 'dispatch_code')
             ->cursor()->map(static fn (object $row): array => [
                 'date_time' => $row->recibido_at,
                 'code' => $row->codigo,
                 'barcode' => ProductReceptionBarcode::forId((int) $row->id),
+                'dispatch_code' => $row->dispatch_code ?? null,
                 'product_id' => (int) $row->producto_despacho_id,
                 'product_name' => $row->producto_nombre_snapshot,
                 'weight_kg' => bcadd((string) $row->peso_kg, '0', 3),

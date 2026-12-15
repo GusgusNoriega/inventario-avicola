@@ -25,6 +25,10 @@ class ProductDispatchWholesaleReportTest extends TestCase
 
     private const PDF = self::VIEW.'/pdf';
 
+    private const RECEIPTS = '/api/v1/despacho-productos/recepciones';
+
+    private const LABEL = self::RECEIPTS.'/codigo-barras/';
+
     private User $user;
 
     private ProductoDespacho $turkey;
@@ -115,6 +119,90 @@ class ProductDispatchWholesaleReportTest extends TestCase
             ]);
     }
 
+    public function test_deleting_a_receipt_invalidates_its_barcode_and_updates_history_totals_and_the_pdf(): void
+    {
+        $request = [
+            'reference_id' => (string) Str::uuid(), 'product_id' => $this->turkey->id,
+            'weight_kg' => '3.124', 'weight_source' => 'MANUAL',
+        ];
+        $ticket = $this->postJson(self::RECEIPTS, $request)->assertCreated()->json('data.ticket');
+        $barcode = $ticket['barcode_value'];
+        $other = $this->receive($this->turkey, '1.200');
+        $this->getJson(self::LABEL.$barcode)->assertOk()->assertJsonPath('data.ticket.dispatch_code', null);
+        $this->getJson('/api/v1/despacho-productos/camiones/etiquetas/'.$barcode)->assertOk();
+        $this->deleteJson(self::LABEL.$barcode)->assertOk();
+        $this->deleteJson(self::LABEL.$barcode)->assertOk();
+
+        $this->assertSoftDeleted('recepciones_despacho_productos', ['id' => $ticket['id']]);
+        $audit = DB::table('auditoria_eventos')->where('entidad', 'recepciones_despacho_productos')
+            ->where('accion', 'ELIMINAR')->where('entidad_id', $ticket['id'])->sole();
+        $this->assertSame($this->user->id, $audit->usuario_id);
+        $this->assertSame($barcode, json_decode($audit->datos_antes, true)['barcode_value']);
+        $this->getJson(self::RECEIPTS)->assertOk()->assertJsonCount(1, 'data.tickets')
+            ->assertJsonPath('data.tickets.0.barcode_value', $other['barcode']);
+        $this->getJson(self::LABEL.$barcode)->assertNotFound();
+        $this->getJson('/api/v1/despacho-productos/camiones/etiquetas/'.$barcode)->assertNotFound();
+        $this->postJson('/api/v1/despacho-productos/camiones/tickets', [
+            'draft_id' => (string) Str::uuid(), 'list_number' => 1,
+            'items' => [$other, [...$other, 'barcode' => $barcode]],
+        ])->assertUnprocessable()->assertJsonValidationErrors('items.1.barcode');
+        $this->assertDatabaseCount('tickets_despacho_productos', 0);
+        $this->postJson(self::RECEIPTS, $request)->assertConflict();
+        $this->getJson(self::API)->assertOk()
+            ->assertJsonPath('data.summary.received_count', 1)
+            ->assertJsonPath('data.products.0.received_weight_kg', '1.200');
+        $this->getJson(self::API.'?section=receipts')->assertOk()
+            ->assertJsonPath('data.pagination.total', 1)
+            ->assertJsonPath('data.details.0.barcode', $other['barcode']);
+
+        $report = null;
+        View::composer('reports.product-dispatch-wholesale', function ($view) use (&$report): void {
+            $report = $view->getData()['report'];
+        });
+        $this->actingAs($this->user)->get(self::PDF.'?section=receipts')->assertOk();
+        $this->assertSame('1.200', $report['summary']['received_weight_kg']);
+        $this->assertSame([$other['barcode']], array_column($report['details'], 'barcode'));
+        $this->assertNotSame($barcode, $this->receive($this->turkey, '3.124')['barcode']);
+    }
+
+    public function test_an_active_dispatch_prevents_removal_until_the_truck_ticket_is_voided(): void
+    {
+        $label = $this->receive($this->turkey);
+        $truck = $this->dispatch([$label]);
+        $url = self::LABEL.$label['barcode'];
+        $this->getJson(self::RECEIPTS)->assertOk()->assertJsonPath('data.tickets.0.dispatch_code', $truck['code']);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.ticket.dispatch_code', $truck['code']);
+        $this->getJson(self::API.'?section=receipts')->assertOk()->assertJsonPath('data.details.0.dispatch_code', $truck['code']);
+        $this->deleteJson($url)->assertConflict()->assertJsonPath('dispatch_code', $truck['code']);
+        $this->assertDatabaseMissing('auditoria_eventos', ['entidad' => 'recepciones_despacho_productos', 'accion' => 'ELIMINAR']);
+        $this->getJson(self::API)->assertOk()->assertJsonPath('data.summary.received_count', 1)
+            ->assertJsonPath('data.summary.dispatched_count', 1);
+        $this->deleteJson('/api/v1/despacho-productos/tickets/'.$truck['id'], ['version' => $truck['version']])->assertOk();
+        $this->getJson($url)->assertOk()->assertJsonPath('data.ticket.dispatch_code', null);
+        $this->deleteJson($url)->assertOk();
+        $this->getJson(self::API)->assertOk()->assertJsonCount(0, 'data.products');
+        $this->assertDatabaseCount('pesadas_despacho_productos', 1);
+    }
+
+    public function test_deleting_a_label_requires_a_valid_barcode_and_access_to_its_company_and_branch(): void
+    {
+        $barcode = $this->receive($this->turkey)['barcode'];
+        $this->deleteJson(self::LABEL.substr($barcode, 0, 12).(((int) $barcode[12] + 1) % 10))->assertUnprocessable();
+        $restricted = $this->createUserForCompany($this->user, ['sucursal_id' => $this->user->sucursal_id]);
+        Sanctum::actingAs($restricted, ['api']);
+        $this->deleteJson(self::LABEL.$barcode)->assertForbidden();
+        $other = User::factory()->create();
+        $other->update(['sucursal_id' => $this->branch($other)]);
+        $this->grantModules($other, ['MODULO_DESPACHO_PRODUCTOS']);
+        Sanctum::actingAs($other, ['api']);
+        $this->deleteJson(self::LABEL.$barcode)->assertNotFound();
+        $this->user->update(['sucursal_id' => $this->branch($this->user)]);
+        Sanctum::actingAs($this->user, ['api']);
+        $this->deleteJson(self::LABEL.$barcode)->assertNotFound();
+        $this->assertDatabaseCount('recepciones_despacho_productos', 1);
+        $this->assertDatabaseHas('recepciones_despacho_productos', ['deleted_at' => null]);
+    }
+
     public function test_branch_calendar_boundaries_and_scope_apply_to_both_sources(): void
     {
         config(['app.timezone' => 'UTC']);
@@ -199,6 +287,7 @@ class ProductDispatchWholesaleReportTest extends TestCase
         $this->turkey->update(['estado' => ProductoDespacho::STATUS_INACTIVE]);
         $this->actingAs($this->user)->get(self::VIEW)->assertOk()
             ->assertSee('Recepción mayorista')->assertSee('Despacho en camiones')
+            ->assertSee('id="prdDialog"', false)->assertSee('Eliminar ticket de recepción')
             ->assertSee('name="product_id"', false)->assertSee('Pavo (inactivo)')->assertDontSee('Producto ajeno')
             ->assertSee('Descargar PDF')->assertSee(route('despacho-productos.reporte-mayorista.pdf'), false);
         $this->getJson(self::API)->assertOk()->assertJsonCount(0, 'data.products')

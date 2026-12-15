@@ -30,6 +30,8 @@ test("separa las columnas por origen, conserva tres decimales y escapa datos his
   const receipts = renderWholesaleTable(report("receipts"));
   assert.match(receipts, /15\/12\/2026/);
   assert.match(receipts, /Manual/);
+  assert.match(receipts, /data-delete-receipt="9900000000011"/);
+  assert.doesNotMatch(summary, /data-delete-receipt/);
   assert.match(receipts, /9900000000011/);
   assert.doesNotMatch(receipts, /Cliente|Importe|ABC-123/);
   const trucks = renderWholesaleTable(report("dispatches"));
@@ -37,7 +39,7 @@ test("separa las columnas por origen, conserva tres decimales y escapa datos his
   assert.match(trucks, /9900000000011/);
   assert.match(trucks, /PEN 12\.34/);
   assert.match(trucks, /&lt;script&gt;/);
-  assert.doesNotMatch(trucks, /<script>|Manual/);
+  assert.doesNotMatch(trucks, /<script>|Manual|data-delete-receipt/);
 });
 
 test("rechaza una respuesta de otra sección o con detalle incompleto", () => {

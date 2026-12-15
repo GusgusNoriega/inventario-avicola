@@ -1,6 +1,7 @@
 import { apiRequest } from "./api-client.js";
 import { bindProductDispatchNumericKeypad } from "./despacho-productos-keyboards.js";
 import { bindReceptionPager } from "./product-dispatch-reception-pager.js";
+import { bindReceptionDeletion, receptionDeleteAction } from "./product-reception-delete.js";
 import { RetailScaleController } from "./despacho-minorista-balanza.js?v=20261207-2";
 import {
   normalizeQuickProductIds,
@@ -85,6 +86,7 @@ const state = {
   mode: "scale",
   loading: true,
   saving: false,
+  reprinting: false,
   pendingSubmission: null,
   pendingPrintTicket: null,
   lastTicket: null,
@@ -220,7 +222,10 @@ function ticketMarkup(ticket, lookup = false) {
         <small>${escapeHtml(formatDate(ticket.received_at))}</small>
       </div>
       <strong class="pr-history-weight">${escapeHtml(formatWeight(ticket.weight_kg))}<small>kg</small></strong>
-      <button class="pr-reprint-button" type="button" ${action} aria-label="Imprimir etiqueta ${escapeHtml(ticket.code)}">Imprimir</button>
+      <div class="pr-ticket-actions">
+        <button class="pr-reprint-button" type="button" ${action} aria-label="Imprimir etiqueta ${escapeHtml(ticket.code)}">Imprimir</button>
+        ${receptionDeleteAction(ticket)}
+      </div>
     </article>
   `;
 }
@@ -229,8 +234,8 @@ const showTickets = bindReceptionPager(elements.history, ticketMarkup);
 const showProducts = bindReceptionPager(elements.productGrid, productOptionMarkup);
 const showQuickOptions = bindReceptionPager(elements.quickResults, quickOptionMarkup);
 
-function renderHistory() {
-  showTickets(state.tickets, '<div class="pr-empty-state">Todavía no hay recepciones guardadas en esta sucursal.</div>');
+function renderHistory(reset = true) {
+  showTickets(state.tickets, '<div class="pr-empty-state">Todavía no hay recepciones guardadas en esta sucursal.</div>', { reset });
 }
 
 function render() {
@@ -505,10 +510,55 @@ root.addEventListener("error", (event) => {
   image.replaceWith(fallback);
 }, true);
 
-async function loadHistory() {
-  const response = await apiRequest(`${apiBase}/recepciones`);
+async function loadHistory(reset = true) {
+  const response = await apiRequest(`${apiBase}/recepciones`, { cache: "no-store" });
   state.tickets = response?.data?.tickets || [];
-  renderHistory();
+  renderHistory(reset);
+}
+
+function removeLocalReceipt(barcode) {
+  state.tickets = state.tickets.filter(ticket => ticket.barcode_value !== barcode);
+  if (state.lastTicket?.barcode_value === barcode) state.lastTicket = null;
+  if (state.pendingPrintTicket?.barcode_value === barcode) state.pendingPrintTicket = null;
+  if (state.lookupTicket?.barcode_value === barcode || elements.barcodeLookupInput.value.trim() === barcode) {
+    window.clearTimeout(state.barcodeLookupTimer);
+    state.lookupTicket = null;
+    elements.barcodeLookupInput.value = "";
+    elements.barcodeDigits.value = "";
+    elements.barcodeLookupResult.replaceChildren();
+    elements.barcodeLookupStatus.textContent = "";
+  }
+  renderHistory(false);
+  render();
+}
+
+const openDeletion = bindReceptionDeletion(root, apiRequest, async (barcode, message) => {
+  removeLocalReceipt(barcode);
+  setMessage(message, "success");
+  elements.refreshHistory.disabled = true;
+  try {
+    await loadHistory(false);
+  } catch {
+    setMessage(`${message} Actualiza la lista para consultar los demás tickets.`, "error");
+  } finally {
+    elements.refreshHistory.disabled = false;
+  }
+});
+
+function selectForDeletion(event) {
+  const action = event.target.closest("[data-delete-receipt]");
+  if (!action) return;
+  if (state.saving || state.reprinting || state.lookingUpBarcode || elements.refreshHistory.disabled) {
+    setMessage("Espera a que termine la operación en curso para seleccionar la etiqueta.", "error");
+    return;
+  }
+  const barcode = action.dataset.deleteReceipt;
+  const ticket = state.lookupTicket?.barcode_value === barcode
+    ? state.lookupTicket
+    : state.tickets.find(item => item.barcode_value === barcode);
+  if (!ticket) return;
+  window.clearTimeout(state.barcodeLookupTimer);
+  openDeletion(ticket, formatDate(ticket.received_at), formatWeight(ticket.weight_kg));
 }
 
 function createScaleController(scaleConfiguration = {}) {
@@ -607,12 +657,13 @@ function printTicket(ticket) {
     printProductReceptionSticker(ticket, {
       settings: state.catalog.reception_sticker,
       onSuccess: () => {
+        if (state.pendingPrintTicket !== ticket) return;
         state.pendingPrintTicket = null;
         render();
         setMessage(`Recepción ${ticket.code} guardada y etiqueta enviada a imprimir.`, "success");
       },
       onError: (error) => {
-        state.pendingPrintTicket = ticket;
+        if (state.pendingPrintTicket !== ticket) return;
         render();
         setMessage(`El ticket ${ticket.code} quedó guardado. ${error.message || "No se pudo abrir la impresión."}`, "error");
       }
@@ -621,6 +672,22 @@ function printTicket(ticket) {
     state.pendingPrintTicket = ticket;
     render();
     setMessage(`El ticket quedó guardado. ${error.message || "No se pudo preparar la etiqueta."}`, "error");
+  }
+}
+
+async function reprintTicket(ticket) {
+  if (state.reprinting) return;
+  state.reprinting = true;
+  try {
+    // La entrada pudo eliminarse desde el reporte en otra pantalla.
+    const result = await apiRequest(`${apiBase}/recepciones/codigo-barras/${ticket.barcode_value}`, { cache: "no-store" });
+    if (result?.data?.ticket?.barcode_value !== ticket.barcode_value) throw new Error("No se pudo verificar la etiqueta.");
+    printTicket(result.data.ticket);
+  } catch (error) {
+    if (error.status === 404) removeLocalReceipt(ticket.barcode_value);
+    setMessage(error.message || "No se pudo verificar la etiqueta para reimprimirla.", "error");
+  } finally {
+    state.reprinting = false;
   }
 }
 
@@ -658,7 +725,7 @@ async function saveReceipt() {
     render();
     printTicket(ticket);
   } catch (error) {
-    if (error.status === 422) state.pendingSubmission = null;
+    if (error.status === 422 || error.status === 409) state.pendingSubmission = null;
     setMessage(error.message || "No se pudo guardar la recepción.", "error");
   } finally {
     state.saving = false;
@@ -791,7 +858,7 @@ elements.stickerDialog.addEventListener("cancel", event => {
   if (elements.stickerForm.querySelector("fieldset").disabled) event.preventDefault();
 });
 elements.retryPrint.addEventListener("click", () => {
-  if (state.pendingPrintTicket) printTicket(state.pendingPrintTicket);
+  if (state.pendingPrintTicket) void reprintTicket(state.pendingPrintTicket);
 });
 elements.refreshHistory.addEventListener("click", async () => {
   elements.refreshHistory.disabled = true;
@@ -822,16 +889,18 @@ elements.barcodeLookupInput.addEventListener("input", () => {
   }, 250);
 });
 elements.barcodeLookupForm.addEventListener("submit", (event) => void lookupTicketByBarcode(event));
+elements.barcodeLookupResult.addEventListener("click", selectForDeletion);
+elements.history.addEventListener("click", selectForDeletion);
 elements.barcodeLookupResult.addEventListener("click", (event) => {
   if (event.target.closest("[data-pr-lookup-reprint]") && state.lookupTicket) {
-    printTicket(state.lookupTicket);
+    void reprintTicket(state.lookupTicket);
   }
 });
 elements.history.addEventListener("click", (event) => {
   const button = event.target.closest("[data-pr-reprint]");
   if (!button) return;
   const ticket = state.tickets.find((item) => Number(item.id) === Number(button.dataset.prReprint));
-  if (ticket) printTicket(ticket);
+  if (ticket) void reprintTicket(ticket);
 });
 
 const updateClock = () => {

@@ -1,4 +1,5 @@
 import { escapeHtml, formatNumber, mountProductDispatchReport, renderAmounts, validDate } from "./product-dispatch-report.js";
+import { bindReceptionDeletion, receptionDeleteAction } from "./product-reception-delete.js";
 
 const sections = {
   summary: { title: "Resumen por producto", file: "resumen", detail: "Entradas y salidas por producto" },
@@ -70,9 +71,9 @@ function detailRow(row, incoming) {
     ${incoming ? "" : `<td>${escapeHtml(row.client)}</td>`}
     <th scope="row">${escapeHtml(row.product_name)}</th>
     <td class="pdwr-code">${escapeHtml(row.barcode || "—")}</td>
-    ${incoming ? `<td>${source}</td>` : ""}
+    ${incoming ? `<td class="pdwr-code">${source}</td>` : ""}
     <td class="is-number ${incoming ? "is-received" : "is-dispatched"}">${formatNumber(row.weight_kg, 3)}</td>
-    ${incoming ? "" : `<td class="is-number is-amount">${renderAmounts([row])}</td>`}
+    ${incoming ? `<td class="pdwr-action">${receptionDeleteAction(row)}</td>` : `<td class="is-number is-amount">${renderAmounts([row])}</td>`}
   </tr>`;
 }
 
@@ -83,7 +84,7 @@ function detailTable({ section, details }) {
     <th scope="col">Producto</th><th scope="col">Código de barras</th>
     ${incoming ? '<th scope="col">Origen</th>' : ""}
     <th scope="col" class="is-number">Peso (kg)</th>
-    ${incoming ? "" : '<th scope="col" class="is-number">Importe</th>'}
+    ${incoming ? '<th scope="col" class="pdwr-action">Acción</th>' : '<th scope="col" class="is-number">Importe</th>'}
     </tr></thead><tbody>${details.map((row) => detailRow(row, incoming)).join("")}</tbody>`;
 }
 
@@ -102,15 +103,18 @@ export function mountWholesaleReport(root, api) {
   const previous = find("pdwrPrevious");
   const next = find("pdwrNext");
   let currentPage = 1;
+  let receipts = [];
 
   const controller = mountProductDispatchReport(root, api, {
     section: "summary",
     normalize: normalizeWholesaleReport,
     filename: (report) => `reporte-mayorista-${sections[report.section].file}`,
     reset() {
+      receipts = [];
       summary.hidden = table.hidden = pager.hidden = true;
       table.innerHTML = "";
       find("pdwrDetailHint").textContent = "";
+      find("pdwrActionStatus").hidden = true;
     },
     controls({ busy, dirty, section, report }) {
       tabs.forEach((tab) => {
@@ -123,9 +127,12 @@ export function mountWholesaleReport(root, api) {
       previous.disabled = busy || dirty || !pages || pages.page <= 1;
       next.disabled = busy || dirty || !pages || pages.page >= pages.last_page;
       table.querySelectorAll("[data-product-id]").forEach((button) => { button.disabled = busy; });
+      table.querySelectorAll("[data-delete-receipt]").forEach((button) => { button.disabled = busy || dirty; });
     },
     render(report, status) {
       const { section, pagination } = report;
+      currentPage = pagination?.page ?? 1;
+      receipts = section === "receipts" ? report.details : [];
       const empty = !(section === "summary" ? report.products : report.details).length;
       summary.innerHTML = summaryCards(report);
       summary.hidden = false;
@@ -137,17 +144,33 @@ export function mountWholesaleReport(root, api) {
       table.innerHTML = renderWholesaleTable(report);
       table.hidden = false;
       if (pagination?.last_page > 1) {
-        currentPage = pagination.page;
         find("pdwrPage").textContent = `Página ${currentPage} de ${pagination.last_page}`;
         pager.hidden = false;
       }
     },
   });
 
+  const openDeletion = bindReceptionDeletion(root, api.apiRequest, async (barcode, message) => {
+    const updated = await controller.loadReport(undefined, "receipts", currentPage);
+    const status = find("pdwrActionStatus");
+    status.textContent = updated ? message : `${message} Vuelve a consultar para actualizar los totales.`;
+    status.hidden = false;
+    status.scrollIntoView({ block: "nearest" });
+  });
+
   tabs.forEach((tab) => tab.addEventListener("click", () => {
     void controller.loadReport(undefined, tab.dataset.section);
   }));
   table.addEventListener("click", (event) => {
+    const action = event.target.closest("[data-delete-receipt]");
+    if (action && !action.disabled) {
+      const row = receipts.find(item => item.barcode === action.dataset.deleteReceipt);
+      if (row) {
+        const [date, time] = row.date_time.split(" ");
+        openDeletion(row, `${date.split("-").reverse().join("/")} ${time}`, formatNumber(row.weight_kg, 3));
+      }
+      return;
+    }
     const button = event.target.closest("[data-product-id]");
     if (!button || button.disabled) return;
     // Otra estación puede registrar un producto después de abrir esta pantalla.

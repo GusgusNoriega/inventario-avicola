@@ -270,13 +270,10 @@ class ProductDispatchTruckService
                 ->when($confirm, fn ($query) => $query->lockForUpdate())])
             ->get()->keyBy('id');
 
-        // Un ticket eliminado conserva el vínculo histórico pero libera la etiqueta.
-        $used = PesadaDespachoProducto::query()
-            ->join('tickets_despacho_productos as ticket', 'ticket.id', '=', 'ticket_despacho_producto_id')
-            ->where('ticket.estado', TicketDespachoProducto::STATUS_REGISTERED)
-            ->whereIn('recepcion_id', $receptions->keys())
+        $used = ProductDispatchReception::activeDispatches()
+            ->whereIn('pesada.recepcion_id', $receptions->keys())
             ->when($confirm, fn ($query) => $query->lockForUpdate())
-            ->pluck('ticket.codigo', 'recepcion_id');
+            ->pluck('ticket.codigo', 'pesada.recepcion_id');
 
         return $ids->map(function (int $id, int $index) use ($receptions, $used, $items, $confirm): ProductDispatchReception {
             $item = $items[$index];

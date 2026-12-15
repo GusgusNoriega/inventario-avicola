@@ -7,6 +7,7 @@
   <title>Recepción mayorista | Despacho de productos</title>
   <link rel="stylesheet" href="{{ asset('css/style.css') }}">
   <link rel="stylesheet" href="{{ asset('css/despacho-productos-recepcion.css') }}?v={{ filemtime(public_path('css/despacho-productos-recepcion.css')) }}">
+  <link rel="stylesheet" href="{{ asset('css/product-reception-delete.css') }}?v={{ filemtime(public_path('css/product-reception-delete.css')) }}">
   @include('partials.product-dispatch-keyboards-styles')
 </head>
 <body class="product-reception-page">
@@ -219,6 +220,7 @@
       </section>
     </dialog>
 
+    @include('partials.product-reception-delete-dialog')
     @include('partials.product-dispatch-keyboards')
     @include('partials.system-credit')
   </main>

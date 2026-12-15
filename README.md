@@ -135,6 +135,17 @@ Pulsa **Guardar etiqueta** para aplicar el diseño a las impresiones y
 reimpresiones de la sucursal. Si hay otros puestos abiertos, recarga la página
 de recepción en ellos. El código EAN-13 de cada pesada se conserva.
 
+Si solo falló la impresión, pulsa **Imprimir** junto al ticket para obtener
+otra copia con el mismo código. Para retirar una pesada incorrecta, pulsa
+**Eliminar** o el icono de papelera en **Recibir productos → Recepciones
+recientes**, en el resultado de buscar el código o en **Reporte mayorista
+→ Entradas**. Comprueba el producto, peso y código antes de confirmar.
+
+La eliminación queda en la auditoría, descuenta la entrada del reporte y
+del PDF e invalida el código de barras. Si aparece un candado, pulsa para
+consultar el ticket de camión que utiliza la etiqueta. Mientras ese despacho
+esté vigente, la recepción queda protegida.
+
 ## Segundo puesto de Despacho de productos
 
 Después de ejecutar `php artisan migrate`, el segundo puesto queda activo por

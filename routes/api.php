@@ -412,6 +412,9 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/recepciones/codigo-barras/{barcode}', [ProductDispatchReceptionController::class, 'showByBarcode'])
                 ->where('barcode', '[0-9]{13}')
                 ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR');
+            Route::delete('/recepciones/codigo-barras/{barcode}', [ProductDispatchReceptionController::class, 'destroy'])
+                ->where('barcode', '[0-9]{13}')
+                ->middleware('permission:PRODUCTOS_DESPACHO_TICKETS_GESTIONAR');
             Route::post('/recepciones', [ProductDispatchReceptionController::class, 'store'])
                 ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR');
             Route::get('/camiones/etiquetas/{barcode}', [ProductDispatchOperationController::class, 'truckLabel'])
