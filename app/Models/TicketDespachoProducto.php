@@ -37,6 +37,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class TicketDespachoProducto extends Model
 {
+    public const GENERAL_REPORT_STATIONS = [1, 2];
+
     public const TRUCK_STATION = 3;
 
     public const STATUS_REGISTERED = 'REGISTRADO';

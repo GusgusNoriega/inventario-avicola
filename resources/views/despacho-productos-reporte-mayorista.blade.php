@@ -27,7 +27,8 @@
       </a>
     </header>
 
-    @include('partials.product-dispatch-report-filters')
+    @include('partials.product-dispatch-report-filters', ['stations' => [\App\Models\TicketDespachoProducto::TRUCK_STATION]])
+    <p id="pdwrClientHint" class="pdgr-hint" hidden>El filtro de cliente muestra solo despachos de camiones. Para consultar las entradas, elige Todos los clientes.</p>
 
     <section id="pdgrReport" class="pdgr-report" aria-labelledby="pdgrReportTitle" aria-busy="true">
       <div class="pdwr-sections" role="group" aria-label="Sección del reporte">
@@ -65,7 +66,7 @@
         <button id="pdgrRetry" class="pdgr-button pdgr-button-soft" type="button" hidden>Volver a intentar</button>
       </div>
       <footer class="pdgr-report-footer">
-        <p>Cada movimiento cuenta en su fecha de recepción o de despacho en la sucursal. Se excluyen los tickets eliminados.</p>
+        <p id="pdwrScope">Cada movimiento cuenta en su fecha de recepción o de despacho en la sucursal. Se excluyen los tickets eliminados.</p>
         <p id="pdgrGeneratedAt"></p>
       </footer>
     </section>

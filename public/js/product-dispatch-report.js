@@ -16,10 +16,15 @@ export function validateFilters(filters = {}, { allowDefault = false } = {}) {
   const rawFrom = String(filters.date_from ?? "").trim();
   const rawTo = String(filters.date_to ?? "").trim();
   const product = String(filters.product_id ?? "").trim();
+  const client = String(filters.client_id ?? "").trim();
   const extra = product ? { product_id: product } : {};
   if (product && !/^[1-9]\d*$/.test(product)) {
     return { valid: false, values: {}, errors: { product_id: "Selecciona un producto válido." } };
   }
+  if (client && !/^[1-9]\d*$/.test(client)) {
+    return { valid: false, values: {}, errors: { client_id: "Selecciona un cliente válido." } };
+  }
+  if (client) extra.client_id = client;
   if (allowDefault && !rawFrom && !rawTo) return { valid: true, values: extra, errors: {} };
   const from = validDate(rawFrom);
   const to = rawTo ? validDate(rawTo) : from;
@@ -43,7 +48,8 @@ export function filtersMatch(filters, reportFilters) {
   return requested.valid && visible.valid
     && requested.values.date_from === visible.values.date_from
     && requested.values.date_to === visible.values.date_to
-    && requested.values.product_id === visible.values.product_id;
+    && requested.values.product_id === visible.values.product_id
+    && requested.values.client_id === visible.values.client_id;
 }
 
 export function buildReportPdfUrl(baseUrl, reportFilters) {
@@ -55,7 +61,7 @@ export function buildReportPdfUrl(baseUrl, reportFilters) {
   const queryPosition = base.indexOf("?");
   const path = queryPosition < 0 ? base : base.slice(0, queryPosition);
   const params = new URLSearchParams(queryPosition < 0 ? "" : base.slice(queryPosition + 1));
-  ["preview", "product_id", "page", "section"].forEach((key) => params.delete(key));
+  ["preview", "product_id", "client_id", "page", "section"].forEach((key) => params.delete(key));
   if (reportFilters.section) params.set("section", reportFilters.section);
   new URLSearchParams(query).forEach((value, key) => params.set(key, value));
   return `${path}?${params.toString()}${hash}`;
@@ -93,10 +99,11 @@ export function renderAmounts(amounts = []) {
 
 export function mountProductDispatchReport(root, { apiRequest, authSession }, view) {
   const find = (name) => root.querySelector(`#pdgr${name}`);
-  const fields = { date_from: find("DateFrom"), date_to: find("DateTo"), product_id: find("Product") };
+  const fields = { date_from: find("DateFrom"), date_to: find("DateTo"), product_id: find("Product"), client_id: find("Client") };
   const ui = Object.fromEntries(["Filters", "Today", "Consult", "DownloadPdf", "Branch", "Message", "Report", "ReportTitle", "ReportPeriod", "PdfHint", "Status", "Spinner", "StatusTitle", "StatusDetail", "Retry", "GeneratedAt"].map((name) => [name, find(name)]));
   const state = { requestId: 0, loading: false, downloading: false, report: null, reportFilters: null, lastFilters: null, section: view.section, page: 1 };
-  const formFilters = () => ({ date_from: fields.date_from.value, date_to: fields.date_to.value, product_id: fields.product_id.value });
+  const selections = () => ({ product_id: fields.product_id.value, client_id: fields.client_id.value });
+  const formFilters = () => ({ date_from: fields.date_from.value, date_to: fields.date_to.value, ...selections() });
 
   function message(text = "", error = false) {
     ui.Message.textContent = text;
@@ -132,6 +139,10 @@ export function mountProductDispatchReport(root, { apiRequest, authSession }, vi
     ui.Branch.textContent = report.branch.name;
     const selected = fields.product_id.selectedOptions?.[0];
     if (report.product_id && selected) ui.ReportPeriod.textContent += ` · ${selected.textContent}`;
+    if (report.client) {
+      const documentLabel = [report.client.document_type, report.client.document].filter(Boolean).join(" ");
+      ui.ReportPeriod.textContent += ` · Cliente · ${report.client.name}${documentLabel ? ` (${documentLabel})` : ""}`;
+    }
     view.render(report, status);
     if (report.generated_at) {
       const generated = new Date(report.generated_at);
@@ -145,7 +156,7 @@ export function mountProductDispatchReport(root, { apiRequest, authSession }, vi
 
   async function loadReport(requestedFilters = formFilters(), section = state.section, page = 1) {
     const defaults = requestedFilters === null;
-    const validation = validateFilters(requestedFilters ?? { product_id: fields.product_id.value }, { allowDefault: defaults });
+    const validation = validateFilters(requestedFilters ?? selections(), { allowDefault: defaults });
     Object.entries(fields).forEach(([key, field]) => { field.setAttribute("aria-invalid", String(Boolean(validation.errors[key]))); });
     if (!validation.valid) {
       message(Object.values(validation.errors)[0], true);
@@ -153,6 +164,7 @@ export function mountProductDispatchReport(root, { apiRequest, authSession }, vi
       updateControls();
       return false;
     }
+    section = view.resolveSection?.(section, validation.values) ?? section;
     const requestId = ++state.requestId;
     state.lastFilters = defaults ? null : { ...requestedFilters };
     state.section = section;
@@ -176,13 +188,18 @@ export function mountProductDispatchReport(root, { apiRequest, authSession }, vi
       if (String(report.product_id ?? "") !== (validation.values.product_id ?? "")) {
         throw new Error("El producto del reporte no coincide con la consulta.");
       }
+      if (String(report.client_id ?? "") !== (validation.values.client_id ?? "")
+        || String(report.client?.id ?? "") !== (validation.values.client_id ?? "")) {
+        throw new Error("El cliente del reporte no coincide con la consulta.");
+      }
       state.report = report;
-      state.reportFilters = { date_from: report.period.from, date_to: report.period.to, product_id: report.product_id, section };
+      state.reportFilters = { date_from: report.period.from, date_to: report.period.to, product_id: report.product_id, client_id: report.client_id, section };
       if (defaults) {
         fields.date_from.value = report.period.from;
         fields.date_to.value = "";
       }
       fields.product_id.value = String(report.product_id ?? "");
+      fields.client_id.value = String(report.client_id ?? "");
       renderReport(report);
       return true;
     } catch (error) {
@@ -225,7 +242,9 @@ export function mountProductDispatchReport(root, { apiRequest, authSession }, vi
       const blobUrl = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = blobUrl;
-      link.download = `${view.filename(state.report)}_${filters.date_from}${filters.date_to !== filters.date_from ? `_al_${filters.date_to}` : ""}.pdf`;
+      const clientFile = filters.client_id && response.headers.get("content-disposition")?.match(/filename="([a-z0-9_-]+\.pdf)"/i)?.[1];
+      const suffix = filters.client_id ? `-cliente-${filters.client_id}` : "";
+      link.download = clientFile || `${view.filename(state.report)}${suffix}_${filters.date_from}${filters.date_to !== filters.date_from ? `_al_${filters.date_to}` : ""}.pdf`;
       document.body.append(link);
       link.click();
       link.remove();

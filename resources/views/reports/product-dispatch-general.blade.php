@@ -33,5 +33,9 @@
   @empty
     <div class="empty"><strong>Sin despachos en este periodo</strong>No hay tickets de los puestos 1 y 2 para los filtros seleccionados.</div>
   @endforelse
-  <p class="notes">Solo puestos 1 y 2. Agrupado por fecha de registro del ticket en {{ $report['branch']['timezone'] }}. Incluye ventas al público y a clientes registrados. Cada producto y subproducto se desglosa en una fila independiente. Se excluyen tickets eliminados. Los importes de monedas diferentes se presentan por separado.</p>
+  <p class="notes">
+    Solo puestos 1 y 2. Agrupado por fecha de registro del ticket en {{ $report['branch']['timezone'] }}.
+    {{ !empty($report['client_id']) ? 'Incluye únicamente los despachos del cliente indicado.' : 'Incluye ventas al público y a clientes registrados.' }}
+    Cada producto y subproducto se desglosa en una fila independiente. Se excluyen tickets eliminados. Los importes de monedas diferentes se presentan por separado.
+  </p>
 @endsection

@@ -11,11 +11,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
+use Tests\Support\CreatesDispatchReportClients;
 use Tests\Support\InteractsWithAccessControl;
 use Tests\TestCase;
 
 class ProductDispatchWholesaleReportTest extends TestCase
 {
+    use CreatesDispatchReportClients;
     use InteractsWithAccessControl;
     use RefreshDatabase;
 
@@ -258,6 +260,51 @@ class ProductDispatchWholesaleReportTest extends TestCase
         }
     }
 
+    public function test_client_summary_details_and_pdf_exclude_receipts_and_other_trucks_across_pages(): void
+    {
+        $client = $this->createReportClient('Mercado Central', '20111111111');
+        $other = $this->createReportClient('Mercado Central', '20222222222');
+        $items = [];
+        for ($i = 0; $i < 27; $i++) {
+            $items[] = $this->receive($this->turkey, '1.200');
+        }
+        $truck = $this->dispatch([...$items, $this->receive($this->product('Huevo'))], $client->id);
+        $this->dispatch([$this->receive($this->turkey, '3.000')], $other->id);
+        $this->dispatch([$this->receive($this->turkey, '4.000')]);
+        $this->receive($this->product('Sin despachar'));
+
+        $this->getJson(self::API.'?client_id=')->assertOk()->assertJsonPath('data.summary.received_count', 31)
+            ->assertJsonPath('data.summary.dispatched_count', 30)->assertJsonPath('data.summary.ticket_count', 3);
+        $this->getJson(self::API.'?section=receipts&client_id=')->assertOk()->assertJsonPath('data.pagination.total', 31);
+        $query = '?client_id='.$client->id.'&date_from=2026-12-15&product_id='.$this->turkey->id;
+        $this->getJson(self::API.'?client_id='.$client->id)->assertOk()->assertJsonCount(2, 'data.products')
+            ->assertJsonPath('data.summary.dispatched_count', 28)->assertJsonPath('data.summary.received_count', 0);
+        $summary = $this->getJson(self::API.$query)->assertOk()->assertJsonCount(1, 'data.products')
+            ->assertJsonPath('data.client.id', $client->id)->assertJsonPath('data.summary.ticket_count', 1)
+            ->assertJsonPath('data.summary.dispatched_weight_kg', '32.400')
+            ->assertJsonPath('data.summary.amounts.0.amount', '324.00')->json('data.summary');
+        $detail = $query.'&section=dispatches&page=2';
+        $this->getJson(self::API.$detail)->assertOk()->assertJsonPath('data.summary', $summary)
+            ->assertJsonPath('data.pagination.total', 27)->assertJsonCount(2, 'data.details')
+            ->assertJsonPath('data.details.0.code', $truck['code'])->assertJsonPath('data.details.1.barcode', $items[26]['barcode']);
+
+        $pdf = null;
+        View::composer('reports.product-dispatch-wholesale', function ($view) use (&$pdf): void {
+            $pdf = $view->getData()['report'];
+        });
+        $this->actingAs($this->user);
+        foreach ([self::API, self::PDF] as $url) {
+            $this->getJson($url.$query.'&section=receipts')->assertUnprocessable()->assertJsonValidationErrors('client_id');
+        }
+        $this->get(self::PDF.$query)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertSame($summary, $pdf['summary']);
+        $this->assertSame($client->numero_documento, $pdf['client']['document']);
+        $this->get(self::PDF.$detail)->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename="reporte-mayorista-salidas-mercado-central-'.$client->id.'-2026-12-15-2026-12-15.pdf"');
+        $this->assertSame($summary, $pdf['summary']);
+        $this->assertSame(array_column($items, 'barcode'), array_column($pdf['details'], 'barcode'));
+    }
+
     public function test_a_thousand_receipts_can_be_exported_together_from_the_last_page(): void
     {
         $this->actingAs($this->user);
@@ -333,9 +380,10 @@ class ProductDispatchWholesaleReportTest extends TestCase
         return ['barcode' => $ticket['barcode_value'], 'price_mode' => $product->modo_precio, 'unit_price' => $product->precio_venta];
     }
 
-    private function dispatch(array $items): array
+    private function dispatch(array $items, ?int $clientId = null): array
     {
         return $this->postJson('/api/v1/despacho-productos/camiones/tickets', [
+            'client_id' => $clientId,
             'draft_id' => (string) Str::uuid(), 'list_number' => 1, 'truck_reference' => 'ABC-123', 'items' => $items,
         ])->assertCreated()->json('data');
     }

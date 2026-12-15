@@ -1,4 +1,4 @@
-import { escapeHtml, formatNumber, mountProductDispatchReport, renderAmounts, validDate } from "./product-dispatch-report.js";
+import { escapeHtml, formatNumber, mountProductDispatchReport, renderAmounts, validDate } from "./product-dispatch-report.js?v=20261215-1";
 import { bindReceptionDeletion, receptionDeleteAction } from "./product-reception-delete.js";
 
 const sections = {
@@ -22,9 +22,11 @@ export function normalizeWholesaleReport(response, section) {
 const labels = (count) => `${formatNumber(count)} ${count === 1 ? "etiqueta" : "etiquetas"}`;
 const kg = (weight) => `${formatNumber(weight, 3)} <em>kg</em>`;
 
-function summaryCards({ summary: totals, section }) {
+function summaryCards({ summary: totals, section, client_id }) {
   const cards = [];
-  if (section !== "dispatches") {
+  if (client_id) {
+    cards.push(["", "Productos distintos", formatNumber(totals.product_count), "Despachados al cliente"]);
+  } else if (section !== "dispatches") {
     cards.push(["is-received", "Peso recibido", kg(totals.received_weight_kg), labels(totals.received_count)]);
   }
   if (section !== "receipts") {
@@ -39,27 +41,28 @@ function summaryCards({ summary: totals, section }) {
   </article>`).join("");
 }
 
-function summaryCells(row) {
-  return `<td class="is-number">${formatNumber(row.received_count)}</td>
-    <td class="is-number is-received">${formatNumber(row.received_weight_kg, 3)}</td>
+function summaryCells(row, showReceipts) {
+  return `${showReceipts ? `<td class="is-number">${formatNumber(row.received_count)}</td>
+    <td class="is-number is-received">${formatNumber(row.received_weight_kg, 3)}</td>` : ""}
     <td class="is-number">${formatNumber(row.dispatched_count)}</td>
     <td class="is-number is-dispatched">${formatNumber(row.dispatched_weight_kg, 3)}</td>
     <td class="is-number is-amount">${renderAmounts(row.amounts)}</td>`;
 }
 
-function summaryTable({ products, summary }) {
+function summaryTable({ products, summary, client_id }) {
+  const showReceipts = !client_id;
   const rows = products.map((product) => `<tr>
     <th scope="row"><button type="button" class="pdwr-product" data-product-id="${escapeHtml(product.product_id)}">${escapeHtml(product.product_name)}</button></th>
-    ${summaryCells(product)}
+    ${summaryCells(product, showReceipts)}
   </tr>`);
   return `<thead><tr><th scope="col">Producto</th>
-    <th scope="col" class="is-number">Recibidas <small>Etiquetas</small></th>
-    <th scope="col" class="is-number">Entrada <small>kg</small></th>
+    ${showReceipts ? `<th scope="col" class="is-number">Recibidas <small>Etiquetas</small></th>
+    <th scope="col" class="is-number">Entrada <small>kg</small></th>` : ""}
     <th scope="col" class="is-number">Despachadas <small>Etiquetas</small></th>
     <th scope="col" class="is-number">Salida <small>kg</small></th>
     <th scope="col" class="is-number">Importe <small>Salidas</small></th>
     </tr></thead><tbody>${rows.join("")}</tbody>
-    <tfoot><tr><th scope="row">TOTAL DEL PERIODO</th>${summaryCells(summary)}</tr></tfoot>`;
+    <tfoot><tr><th scope="row">TOTAL DEL PERIODO</th>${summaryCells(summary, showReceipts)}</tr></tfoot>`;
 }
 
 function detailRow(row, incoming) {
@@ -89,14 +92,19 @@ function detailTable({ section, details }) {
 }
 
 export function renderWholesaleTable(report) {
-  return `<div class="pdgr-table-wrap" tabindex="0" role="region" aria-label="${sections[report.section].detail}">
+  return `<div class="pdgr-table-wrap" tabindex="0" role="region" aria-label="${detailTitle(report)}">
     <table class="pdgr-table">${report.section === "summary" ? summaryTable(report) : detailTable(report)}</table></div>`;
+}
+
+function detailTitle(report) {
+  return report.client_id && report.section === "summary" ? "Despachos por producto" : sections[report.section].detail;
 }
 
 export function mountWholesaleReport(root, api) {
   const find = (id) => root.querySelector(`#${id}`);
   const tabs = root.querySelectorAll("[data-section]");
   const product = find("pdgrProduct");
+  const client = find("pdgrClient");
   const summary = find("pdgrSummary");
   const table = find("pdgrDays");
   const pager = find("pdwrPager");
@@ -107,6 +115,7 @@ export function mountWholesaleReport(root, api) {
 
   const controller = mountProductDispatchReport(root, api, {
     section: "summary",
+    resolveSection: (section, filters) => section === "receipts" && filters.client_id ? "dispatches" : section,
     normalize: normalizeWholesaleReport,
     filename: (report) => `reporte-mayorista-${sections[report.section].file}`,
     reset() {
@@ -117,12 +126,13 @@ export function mountWholesaleReport(root, api) {
       find("pdwrActionStatus").hidden = true;
     },
     controls({ busy, dirty, section, report }) {
+      find("pdwrClientHint").hidden = !client.value;
       tabs.forEach((tab) => {
-        tab.disabled = busy;
+        tab.disabled = busy || (tab.dataset.section === "receipts" && Boolean(client.value));
         tab.setAttribute("aria-pressed", String(tab.dataset.section === section));
       });
       find("pdgrReportTitle").textContent = sections[section].title;
-      find("pdwrDetailTitle").textContent = sections[section].detail;
+      find("pdwrDetailTitle").textContent = report ? detailTitle(report) : sections[section].detail;
       const pages = report?.pagination;
       previous.disabled = busy || dirty || !pages || pages.page <= 1;
       next.disabled = busy || dirty || !pages || pages.page >= pages.last_page;
@@ -131,6 +141,9 @@ export function mountWholesaleReport(root, api) {
     },
     render(report, status) {
       const { section, pagination } = report;
+      find("pdwrScope").textContent = report.client_id
+        ? "Solo se incluyen los tickets de camiones vigentes de este cliente, según la fecha de despacho de la sucursal."
+        : "Cada movimiento cuenta en su fecha de recepción o de despacho en la sucursal. Se excluyen los tickets eliminados.";
       currentPage = pagination?.page ?? 1;
       receipts = section === "receipts" ? report.details : [];
       const empty = !(section === "summary" ? report.products : report.details).length;

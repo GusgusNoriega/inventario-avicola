@@ -9,6 +9,7 @@ use DOMElement;
 use Dompdf\Dompdf;
 use Dompdf\Frame;
 use Dompdf\Options;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 class ProductDispatchReportPdf
@@ -72,6 +73,10 @@ class ProductDispatchReportPdf
             36, 568, 'Despacho de productos  |  '.$title.'  |  Página {PAGE_NUM} de {PAGE_COUNT}',
             $font, 7, $colors['muted_text'],
         );
+        if ($report['client'] ?? null) {
+            $name = Str::slug(Str::limit($report['client']['name'], 50, ''));
+            $prefix .= '-'.($name ?: 'cliente').'-'.$report['client_id'];
+        }
         $filename = $prefix.'-'.$report['period']['from'].'-'.$report['period']['to'].'.pdf';
 
         return response($pdf->output(), 200, [

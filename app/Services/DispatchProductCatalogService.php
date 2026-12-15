@@ -4,8 +4,12 @@ namespace App\Services;
 
 use App\Http\Requests\ProductDispatch\SaveDispatchProductRequest;
 use App\Models\ProductoDespacho;
+use App\Models\Tercero;
+use App\Models\TerceroRole;
+use App\Models\TicketDespachoProducto;
 use App\Models\User;
 use App\Models\VariacionProductoDespacho;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +27,44 @@ class DispatchProductCatalogService
             ->where('empresa_id', $user->empresa_id)
             ->orderBy('nombre')
             ->get(['id', 'nombre', 'estado']);
+    }
+
+    /** @return Builder<Tercero> */
+    public function reportClients(int $companyId, int $branchId, array $stations): Builder
+    {
+        // El historial sigue disponible aunque después se retire el rol de cliente.
+        $historical = TicketDespachoProducto::query()
+            ->select('cliente_id')
+            ->where('empresa_id', $companyId)
+            ->where('sucursal_id', $branchId)
+            ->whereIn('puesto', $stations)
+            ->where('estado', TicketDespachoProducto::STATUS_REGISTERED)
+            ->whereNotNull('cliente_id');
+
+        return Tercero::query()
+            ->where('empresa_id', $companyId)
+            ->where(fn (Builder $clients) => $clients->conRol(TerceroRole::CLIENT)->orWhereIn('id', $historical))
+            ->select(['id', 'nombre_razon_social', 'tipo_documento', 'numero_documento', 'estado'])
+            ->orderBy('nombre_razon_social')->orderBy('id');
+    }
+
+    public function reportClient(int $companyId, int $branchId, array $stations, ?int $clientId): ?array
+    {
+        if ($clientId === null) {
+            return null;
+        }
+
+        $client = $this->reportClients($companyId, $branchId, $stations)->find($clientId);
+        if (! $client) {
+            throw ValidationException::withMessages(['client_id' => 'El cliente no está disponible para esta consulta.']);
+        }
+
+        return [
+            'id' => (int) $client->id,
+            'name' => $client->nombre_razon_social,
+            'document_type' => $client->tipo_documento,
+            'document' => $client->numero_documento,
+        ];
     }
 
     /**

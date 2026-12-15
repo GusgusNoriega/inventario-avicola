@@ -29,6 +29,7 @@ class ProductDispatchGeneralReportController extends Controller
             $filters['date_from'],
             $filters['date_to'],
             $filters['product_id'] ?? null,
+            $filters['client_id'] ?? null,
         ));
 
         return $this->pdf->render(

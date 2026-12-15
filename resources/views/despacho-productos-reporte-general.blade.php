@@ -25,7 +25,7 @@
       </a>
     </header>
 
-    @include('partials.product-dispatch-report-filters')
+    @include('partials.product-dispatch-report-filters', ['stations' => \App\Models\TicketDespachoProducto::GENERAL_REPORT_STATIONS])
 
     <section id="pdgrReport" class="pdgr-report" aria-labelledby="pdgrReportTitle" aria-busy="true">
       @include('partials.product-dispatch-report-heading', ['title' => 'Los despachos de hoy'])

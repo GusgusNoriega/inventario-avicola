@@ -1,9 +1,13 @@
 @inject('catalog', 'App\Services\DispatchProductCatalogService')
+@inject('context', 'App\Services\OperationContextService')
+@php
+  $clients = $catalog->reportClients($context->companyId(request()), $context->branch(request())->id, $stations)->get();
+@endphp
 <section class="pdgr-query pdgr-panel" aria-labelledby="pdgrFilterTitle">
   <div class="pdgr-query-heading">
     <div>
       <p class="pdgr-eyebrow">Filtros</p>
-      <h2 id="pdgrFilterTitle">Consulta por fecha y producto</h2>
+      <h2 id="pdgrFilterTitle">Consulta por fecha, producto y cliente</h2>
     </div>
     <span id="pdgrBranch" class="pdgr-branch">Cargando sucursal…</span>
   </div>
@@ -22,6 +26,15 @@
         <option value="">Todos los productos</option>
         @foreach ($catalog->reportProducts(auth()->user()) as $product)
           <option value="{{ $product->id }}">{{ $product->nombre }}{{ $product->estado === 'INACTIVO' ? ' (inactivo)' : '' }}</option>
+        @endforeach
+      </select>
+    </label>
+    <label class="pdgr-field pdgr-client-filter" for="pdgrClient">
+      <span>Cliente</span>
+      <select id="pdgrClient" name="client_id" disabled>
+        <option value="">Todos los clientes</option>
+        @foreach ($clients as $client)
+          <option value="{{ $client->id }}">{{ $client->nombre_razon_social }} · {{ $client->numero_documento ? trim($client->tipo_documento.' '.$client->numero_documento) : '#'.$client->id }}{{ $client->estado === 'INACTIVO' ? ' (inactivo)' : '' }}</option>
         @endforeach
       </select>
     </label>

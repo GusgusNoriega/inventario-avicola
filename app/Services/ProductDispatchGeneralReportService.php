@@ -9,12 +9,21 @@ use Illuminate\Support\Facades\DB;
 
 class ProductDispatchGeneralReportService
 {
+    public function __construct(private readonly DispatchProductCatalogService $catalog) {}
+
     /**
      * @param  object{id: int, nombre: string, codigo: string, zona_horaria: string}  $branch
      * @return array<string, mixed>
      */
-    public function report(int $companyId, object $branch, string $from, string $to, ?int $filterProductId = null): array
-    {
+    public function report(
+        int $companyId,
+        object $branch,
+        string $from,
+        string $to,
+        ?int $filterProductId = null,
+        ?int $clientId = null,
+    ): array {
+        $client = $this->catalog->reportClient($companyId, $branch->id, TicketDespachoProducto::GENERAL_REPORT_STATIONS, $clientId);
         $timezone = (string) ($branch->zona_horaria ?: config('app.timezone'));
         $storageTimezone = (string) config('app.timezone');
         $start = CarbonImmutable::createFromFormat('!Y-m-d', $from, $timezone)
@@ -27,8 +36,9 @@ class ProductDispatchGeneralReportService
             ->join('pesadas_despacho_productos as weighings', 'weighings.ticket_despacho_producto_id', '=', 'tickets.id')
             ->where('tickets.empresa_id', $companyId)
             ->where('tickets.sucursal_id', (int) $branch->id)
-            ->whereIn('tickets.puesto', [1, 2])
+            ->whereIn('tickets.puesto', TicketDespachoProducto::GENERAL_REPORT_STATIONS)
             ->where('tickets.estado', TicketDespachoProducto::STATUS_REGISTERED)
+            ->when($clientId, fn ($query) => $query->where('tickets.cliente_id', $clientId))
             ->when($filterProductId, fn ($query) => $query->where('weighings.producto_despacho_id', $filterProductId))
             ->where('tickets.registrado_at', '>=', $start)
             ->where('tickets.registrado_at', '<', $end)
@@ -116,6 +126,8 @@ class ProductDispatchGeneralReportService
         return [
             'period' => ['from' => $from, 'to' => $to],
             'product_id' => $filterProductId,
+            'client_id' => $clientId,
+            'client' => $client,
             'today' => $now->toDateString(),
             'branch' => [
                 'id' => (int) $branch->id,

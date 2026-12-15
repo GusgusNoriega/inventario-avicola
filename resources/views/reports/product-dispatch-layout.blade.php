@@ -58,7 +58,12 @@
   </table>
   <table class="metadata">
     <tr>
-      <td><strong>{{ $report['branch']['name'] }}</strong><br><span class="muted">Periodo · {{ $from === $to ? $from : $from.' al '.$to }}</span>
+      <td><strong>{{ $report['branch']['name'] }}</strong>
+        @if (!empty($report['client']))
+          <br><strong>Cliente · {{ $report['client']['name'] }}</strong>
+          @if ($report['client']['document']) · {{ $report['client']['document_type'] }} {{ $report['client']['document'] }}@endif
+        @endif
+        <br><span class="muted">Periodo · {{ $from === $to ? $from : $from.' al '.$to }}</span>
         @if ($filterProduct)<br>Producto · {{ $filterProduct }}@endif</td>
       <td class="right"><strong>{{ $activity }}</strong><br><span class="muted">Generado · {{ \Carbon\CarbonImmutable::parse($report['generated_at'])->format('d/m/Y H:i') }}</span></td>
     </tr>

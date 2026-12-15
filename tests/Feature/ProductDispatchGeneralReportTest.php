@@ -11,11 +11,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
+use Tests\Support\CreatesDispatchReportClients;
 use Tests\Support\InteractsWithAccessControl;
 use Tests\TestCase;
 
 class ProductDispatchGeneralReportTest extends TestCase
 {
+    use CreatesDispatchReportClients;
     use InteractsWithAccessControl;
     use RefreshDatabase;
 
@@ -268,6 +270,89 @@ class ProductDispatchGeneralReportTest extends TestCase
             ->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertSame($filtered['days'], $pdf['report']['days']);
         $this->assertSame('Pavo', $pdf['filterProduct']);
+    }
+
+    public function test_client_filters_keep_both_reports_separate_and_an_empty_selection_includes_public_sales(): void
+    {
+        $client = $this->createReportClient('Mercado Central', '20111111111');
+        $other = $this->createReportClient('Mercado Central', '20222222222');
+        $registered = [
+            'cliente_id' => $client->id, 'tipo_cliente' => TicketDespachoProducto::CUSTOMER_REGISTERED,
+            'cliente_nombre_snapshot' => 'Mercado Central',
+        ];
+        $this->createTicket('2026-09-05 12:00:00', [
+            ['amount' => '4.00'],
+            ['product_id' => $this->createProduct('Huevo'), 'name' => 'Huevo', 'amount' => '9.00'],
+        ], $registered);
+        $this->createTicket('2026-09-06 12:00:00', [['amount' => '5.00']], $registered + ['puesto' => 2]);
+        $this->createTicket('2026-09-07 12:00:00', [['amount' => '6.00']], $registered);
+        $this->createTicket('2026-09-05 12:00:00', [['amount' => '7.00']], ['cliente_id' => $other->id] + $registered);
+        $this->createTicket('2026-09-05 12:00:00', [['amount' => '3.00']]);
+        $this->createTicket('2026-09-05 12:00:00', [['amount' => '40.00']], $registered + ['puesto' => 3]);
+        $this->createTicket('2026-09-05 12:00:00', [['amount' => '8.00']], ['puesto' => 3]);
+
+        $dates = '?date_from=2026-09-05&date_to=2026-09-06&product_id='.$this->productId;
+        $filter = $dates.'&client_id='.$client->id;
+        $general = '/api/v1/despacho-productos/reporte-general';
+        $wholesale = '/api/v1/despacho-productos/reporte-mayorista';
+        foreach ([$general => '19.00', $wholesale => '48.00'] as $path => $total) {
+            $all = $this->getJson($path.$dates)->assertOk()->assertJsonPath('data.client', null)
+                ->assertJsonPath('data.summary.amounts.0.amount', $total)->json('data.summary');
+            $this->getJson($path.$dates.'&client_id=')->assertOk()->assertJsonPath('data.summary', $all);
+        }
+        $report = $this->getJson($general.$filter)->assertOk()
+            ->assertJsonPath('data.client_id', $client->id)
+            ->assertJsonPath('data.client.document', '20111111111')
+            ->assertJsonPath('data.summary.ticket_count', 2)
+            ->assertJsonPath('data.summary.amounts.0.amount', '9.00')
+            ->assertJsonCount(2, 'data.days')->json('data');
+        $this->getJson($wholesale.$filter)->assertOk()
+            ->assertJsonPath('data.summary.ticket_count', 1)
+            ->assertJsonPath('data.summary.amounts.0.amount', '40.00');
+        $this->getJson($this->reportUrl('2026-09-08').'&client_id='.$client->id)->assertOk()
+            ->assertJsonPath('data.summary.ticket_count', 0)->assertJsonPath('data.client.id', $client->id);
+
+        $pdf = null;
+        View::composer('reports.product-dispatch-general', function ($view) use (&$pdf): void {
+            $pdf = $view->getData()['report'];
+        });
+        $this->actingAs($this->user)->get('/despacho-productos/reporte-general/pdf'.$filter)->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename="reporte-general-despacho-productos-mercado-central-'.$client->id.'-2026-09-05-2026-09-06.pdf"');
+        $this->assertSame($report['client'], $pdf['client']);
+        $this->assertSame($report['days'], $pdf['days']);
+    }
+
+    public function test_client_options_and_validation_are_scoped_by_company_and_dispatch_history(): void
+    {
+        $client = $this->createReportClient('Cliente local', '20111111111');
+        $foreign = $this->createReportClient('Otra empresa', '20222222222', User::factory()->create());
+        $historical = $this->createReportClient('Histórico de puestos', '20333333333');
+        $historical->roles()->delete();
+        $historical->update(['estado' => 'INACTIVO']);
+        $this->createTicket('2026-09-05 12:00:00', [[]], [
+            'cliente_id' => $historical->id, 'tipo_cliente' => TicketDespachoProducto::CUSTOMER_REGISTERED,
+            'cliente_nombre_snapshot' => 'Histórico de puestos',
+        ]);
+        $this->actingAs($this->user);
+        foreach (['general', 'mayorista'] as $type) {
+            $path = '/despacho-productos/reporte-'.$type;
+            $view = $this->get($path)->assertOk()->assertSee('name="client_id"', false)->assertSee('Todos los clientes')
+                ->assertSee('Cliente local · RUC '.$client->numero_documento)->assertDontSee('Otra empresa');
+            $invalid = [$foreign->id, 0, 'abc'];
+            if ($type === 'general') {
+                $view->assertSee('Histórico de puestos · RUC 20333333333 (inactivo)');
+                $this->getJson($this->reportUrl('2026-09-05').'&client_id='.$historical->id)
+                    ->assertOk()->assertJsonPath('data.summary.ticket_count', 1);
+            } else {
+                $view->assertDontSee('Histórico de puestos');
+                $invalid[] = $historical->id;
+            }
+            foreach (['/api/v1'.$path, $path.'/pdf'] as $url) {
+                foreach ($invalid as $id) {
+                    $this->getJson($url.'?client_id='.$id)->assertUnprocessable()->assertJsonValidationErrors('client_id');
+                }
+            }
+        }
     }
 
     public function test_report_excludes_deleted_tickets_other_branches_and_other_companies(): void

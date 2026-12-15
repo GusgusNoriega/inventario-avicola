@@ -28,7 +28,8 @@ class ProductDispatchGeneralReportController extends Controller
                 $validated['date_from'],
                 $validated['date_to'],
                 $validated['product_id'] ?? null,
+                $validated['client_id'] ?? null,
             ),
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
 }

@@ -4,7 +4,7 @@ import {
   formatNumber as formatProductDispatchGeneralNumber,
   formatDate as formatProductDispatchGeneralDate,
   renderAmounts as renderProductDispatchGeneralAmounts,
-} from "./product-dispatch-report.js";
+} from "./product-dispatch-report.js?v=20261215-1";
 
 export {
   escapeHtml as escapeProductDispatchGeneralHtml,
@@ -15,7 +15,7 @@ export {
   formatNumber as formatProductDispatchGeneralNumber,
   formatDate as formatProductDispatchGeneralDate,
   renderAmounts as renderProductDispatchGeneralAmounts,
-} from "./product-dispatch-report.js";
+} from "./product-dispatch-report.js?v=20261215-1";
 
 const METRICS = ["quantity", "read_weight_kg", "waste_weight_kg", "tare_weight_kg", "net_weight_kg"];
 const COUNTS = ["day_count", "product_count", "ticket_count", "weighing_count"];
@@ -41,6 +41,8 @@ export function normalizeProductDispatchGeneralReport(response = {}) {
   return {
     period: { from, to },
     product_id: source.product_id ?? null,
+    client_id: source.client_id ?? null,
+    client: source.client ?? null,
     today: validDate(source.today),
     generated_at: String(source.generated_at ?? ""),
     branch: {

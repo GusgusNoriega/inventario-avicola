@@ -27,6 +27,10 @@ test("separa las columnas por origen, conserva tres decimales y escapa datos his
   assert.match(summary, /TOTAL DEL PERIODO/);
   assert.match(summary, /2\.345/);
   assert.match(summary, /PEN 12\.34/);
+  const byClient = renderWholesaleTable({ ...report(), client_id: 4 });
+  assert.match(byClient, /Despachos por producto/);
+  assert.match(byClient, /PEN 12\.34/);
+  assert.doesNotMatch(byClient, /Recibidas|Entrada|2\.345/);
   const receipts = renderWholesaleTable(report("receipts"));
   assert.match(receipts, /15\/12\/2026/);
   assert.match(receipts, /Manual/);
@@ -47,12 +51,13 @@ test("rechaza una respuesta de otra sección o con detalle incompleto", () => {
   assert.throws(() => normalizeWholesaleReport({ ...report("receipts"), pagination: null }, "receipts"), /incompleto/);
 });
 
-test("el PDF usa la sección, el periodo y el producto consultados, sin limitarse a la página visible", async (t) => {
+test("el PDF mayorista conserva los filtros y todas las páginas al elegir o quitar un cliente", async (t) => {
   const elements = new Map();
   const requests = [];
+  const receipts = { dataset: { section: "receipts" }, setAttribute() {}, addEventListener() {} };
   const root = {
     dataset: { apiBase: "/despacho-productos/reporte-mayorista", pdfUrl: "/despacho-productos/reporte-mayorista/pdf" },
-    querySelectorAll() { return []; },
+    querySelectorAll(selector) { return selector === "[data-section]" ? [receipts] : []; },
     querySelector(id) {
       if (!elements.has(id)) elements.set(id, {
         value: "", classList: { toggle() {} }, setAttribute() {}, removeAttribute() {},
@@ -65,7 +70,13 @@ test("el PDF usa la sección, el periodo y el producto consultados, sin limitars
   const app = mountWholesaleReport(root, {
     apiRequest: async (path) => {
       requests.push(path);
-      return { data: requests.length === 1 ? report() : report("dispatches", 7, 2) };
+      const params = new URL(path, "http://localhost").searchParams;
+      const data = report(params.get("section"), Number(params.get("product_id")) || null, Number(params.get("page")) || 1);
+      if (params.has("client_id")) {
+        data.client_id = 4;
+        data.client = { id: 4, name: "Mercado Central" };
+      }
+      return { data };
     },
     authSession: { getToken: () => null },
   });
@@ -81,7 +92,10 @@ test("el PDF usa la sección, el periodo y el producto consultados, sin limitars
   let url, filename;
   t.mock.method(globalThis, "fetch", async (input) => {
     url = new URL(input, "http://localhost");
-    return new Response("%PDF", { headers: { "content-type": "application/pdf" } });
+    return new Response("%PDF", { headers: {
+      "content-type": "application/pdf",
+      "content-disposition": 'attachment; filename="reporte-mayorista-salidas-mercado-central-4-2026-12-15-2026-12-15.pdf"',
+    } });
   });
   globalThis.document = {
     body: { append() {} },
@@ -95,8 +109,34 @@ test("el PDF usa la sección, el periodo y el producto consultados, sin limitars
     date_from: "2026-12-15", date_to: "2026-12-15", product_id: "7", section: "dispatches",
   });
   assert.equal(filename, "reporte-mayorista-salidas_2026-12-15.pdf");
+  const client = root.querySelector("#pdgrClient");
+  assert.equal(await app.loadReport(undefined, "receipts"), true);
+  client.value = "4";
+  client.change();
+  assert.equal(receipts.disabled, true);
+  assert.equal(root.querySelector("#pdwrClientHint").hidden, false);
+  await app.downloadPdf();
+  assert.equal(globalThis.fetch.mock.callCount(), 1);
+  assert.equal(await app.loadReport(), true);
+  assert.match(requests.at(-1), /product_id=7&client_id=4&section=dispatches/);
+  assert.equal(await app.loadReport(undefined, "dispatches", 2), true);
+  assert.match(requests.at(-1), /client_id=4&section=dispatches&page=2/);
+  await app.downloadPdf();
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    date_from: "2026-12-15", date_to: "2026-12-15", product_id: "7", client_id: "4", section: "dispatches",
+  });
+  assert.equal(filename, "reporte-mayorista-salidas-mercado-central-4-2026-12-15-2026-12-15.pdf");
+  assert.equal(await app.loadReport(undefined, "summary"), true);
+  assert.doesNotMatch(root.querySelector("#pdgrSummary").innerHTML, /Peso recibido/);
+  client.value = "";
+  client.change();
+  assert.equal(receipts.disabled, false);
+  assert.equal(root.querySelector("#pdwrClientHint").hidden, true);
+  assert.equal(await app.loadReport(), true);
+  assert.doesNotMatch(requests.at(-1), /client_id/);
+  assert.match(root.querySelector("#pdgrSummary").innerHTML, /Peso recibido/);
   product.value = "";
   product.change();
   await app.downloadPdf();
-  assert.equal(globalThis.fetch.mock.callCount(), 1);
+  assert.equal(globalThis.fetch.mock.callCount(), 2);
 });

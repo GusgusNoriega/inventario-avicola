@@ -9,13 +9,16 @@ use App\Support\ProductReceptionBarcode;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ProductDispatchWholesaleReportService
 {
     private const PAGE_SIZE = 25;
 
+    public function __construct(private readonly DispatchProductCatalogService $catalog) {}
+
     /**
-     * @param  array{date_from: string, date_to: string, product_id?: int|null, section?: string, page?: int}  $filters
+     * @param  array{date_from: string, date_to: string, product_id?: int|null, client_id?: int|null, section?: string, page?: int}  $filters
      * @return array<string, mixed>
      */
     public function report(int $companyId, object $branch, array $filters, bool $export = false): array
@@ -25,6 +28,11 @@ class ProductDispatchWholesaleReportService
         $end = CarbonImmutable::createFromFormat('!Y-m-d', $filters['date_to'], $timezone)->addDay();
         $productId = isset($filters['product_id']) ? (int) $filters['product_id'] : null;
         $section = $filters['section'] ?? 'summary';
+        $clientId = isset($filters['client_id']) ? (int) $filters['client_id'] : null;
+        if ($clientId !== null && $section === 'receipts') {
+            throw ValidationException::withMessages(['client_id' => 'Las entradas de recepción no tienen cliente.']);
+        }
+        $client = $this->catalog->reportClient($companyId, $branch->id, [TicketDespachoProducto::TRUCK_STATION], $clientId);
 
         // Recepción guarda la hora local de la sucursal. Los tickets guardan now() en la zona de la aplicación.
         $receipts = DB::table('recepciones_despacho_productos as r')
@@ -40,13 +48,14 @@ class ProductDispatchWholesaleReportService
             ->where('t.sucursal_id', $branch->id)
             ->where('t.puesto', TicketDespachoProducto::TRUCK_STATION)
             ->where('t.estado', TicketDespachoProducto::STATUS_REGISTERED)
+            ->when($clientId, fn (Builder $query) => $query->where('t.cliente_id', $clientId))
             ->where('t.registrado_at', '>=', $start->setTimezone(config('app.timezone')))
             ->where('t.registrado_at', '<', $end->setTimezone(config('app.timezone')))
             ->when($productId, fn (Builder $query) => $query->where('w.producto_despacho_id', $productId));
 
         $summary = $this->emptyTotals();
         $products = [];
-        if ($section !== 'dispatches') {
+        if ($section !== 'dispatches' && ! $client) {
             $groups = (clone $receipts)
                 ->select('r.producto_despacho_id', 'r.producto_nombre_snapshot')
                 ->selectRaw('COUNT(*) as labels, SUM(r.peso_kg) as weight_kg')
@@ -98,6 +107,8 @@ class ProductDispatchWholesaleReportService
         return [
             'period' => ['from' => $filters['date_from'], 'to' => $filters['date_to']],
             'product_id' => $productId,
+            'client_id' => $clientId,
+            'client' => $client,
             'section' => $section,
             'branch' => ['id' => (int) $branch->id, 'name' => $branch->nombre, 'timezone' => $timezone],
             'today' => $now->toDateString(),

@@ -118,6 +118,54 @@ test("el filtro por producto cambia la consulta y el PDF, incluidos los producto
   assert.equal(validateProductDispatchGeneralFilters({ date_from: "2026-09-05", product_id: "0" }).valid, false);
 });
 
+test("el cliente se combina con producto, fechas y Hoy, y se puede volver al reporte de todos", async () => {
+  const requests = [];
+  const app = mounted(async (path) => {
+    const params = new URL(path, "https://avicola.test").searchParams;
+    requests.push(Object.fromEntries(params));
+    const response = report(params.get("date_from") || undefined, params.get("date_to") || undefined);
+    if (params.has("product_id")) response.data.product_id = 12;
+    if (params.has("client_id")) {
+      response.data.client_id = 7;
+      response.data.client = { id: 7, name: "Mercado Central", document_type: "RUC", document: "20111111111" };
+    }
+    return response;
+  });
+  await app.ready;
+  assert.deepEqual(requests[0], {});
+  app.get("DateFrom").value = "2026-09-01";
+  app.get("DateTo").value = "2026-09-05";
+  app.get("Product").value = "12";
+  app.get("Client").value = "7";
+  app.get("Client").emit("change");
+  assert.equal(app.get("DownloadPdf").disabled, true);
+  assert.equal(await app.loadReport(), true);
+  const filters = { date_from: "2026-09-01", date_to: "2026-09-05", product_id: "12", client_id: "7" };
+  assert.deepEqual(requests[1], filters);
+  assert.match(app.get("ReportPeriod").textContent, /Mercado Central \(RUC 20111111111\)/);
+  assert.match(buildProductDispatchGeneralPdfUrl("/pdf?client_id=1", filters), /product_id=12&client_id=7/);
+  assert.equal(app.get("DownloadPdf").disabled, false);
+  assert.equal(await app.loadReport(null), true);
+  assert.deepEqual(requests[2], { product_id: "12", client_id: "7" });
+  app.get("Client").value = "";
+  app.get("Client").emit("change");
+  assert.equal(app.get("DownloadPdf").disabled, true);
+  assert.equal(await app.loadReport(), true);
+  assert.equal(requests[3].client_id, undefined);
+  assert.doesNotMatch(buildProductDispatchGeneralPdfUrl("/pdf?client_id=7", requests[3]), /client_id/);
+  assert.doesNotMatch(app.get("ReportPeriod").textContent, /Mercado Central/);
+  assert.equal(validateProductDispatchGeneralFilters({ ...filters, client_id: "-1" }).valid, false);
+});
+
+test("una respuesta sin el cliente solicitado bloquea la descarga", async () => {
+  const app = mounted(async () => report());
+  await app.ready;
+  app.get("Client").value = "9";
+  assert.equal(await app.loadReport(), false);
+  assert.match(app.get("Message").textContent, /cliente del reporte no coincide/);
+  assert.equal(app.get("DownloadPdf").disabled, true);
+});
+
 test("formatea cantidades grandes sin perder precisión y conserva tres decimales en pesos", () => {
   assert.equal(formatProductDispatchGeneralNumber("9007199254740993123"), "9,007,199,254,740,993,123");
   assert.equal(formatProductDispatchGeneralNumber("1250.010", 3), "1,250.010");

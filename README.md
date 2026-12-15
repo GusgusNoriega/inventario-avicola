@@ -111,11 +111,17 @@ la aplicación externa que trabaja sin conexión se implementa por separado.
   muestra cada pesada de recepción mayorista y **Salidas** muestra cada
   etiqueta de camiones con su ticket, cliente, referencia e importe.
 
-Elige **Desde**, **Hasta** y **Producto** y pulsa **Consultar**. Deja **Hasta**
-en blanco para un solo día. Puedes seleccionar un producto inactivo para
-revisar su historial. En el resumen mayorista también puedes pulsar el nombre
-del producto y luego abrir **Entradas** o **Salidas** con ese filtro.
-**Descargar PDF** incluye todas las páginas de la sección consultada.
+Elige **Desde** y, si quieres consultar varios días, **Hasta**. Puedes filtrar por
+**Producto** y **Cliente** antes de pulsar **Consultar**. Con **Todos los clientes**,
+la opción inicial, cada reporte incluye todos sus despachos y las ventas al público.
+Puedes seleccionar productos inactivos para revisar su historial.
+
+Al elegir un cliente en **Reporte mayorista**, el resumen muestra solo lo
+despachado a ese cliente en camiones. Pulsa **Salidas** y luego **Descargar PDF**
+para obtener el resumen por producto y el detalle de todas las etiquetas del
+periodo. Para revisar **Entradas**, vuelve a **Todos los clientes**. Las
+recepciones se registran sin cliente. También puedes filtrar pulsando el nombre
+del producto en el resumen. El PDF incluye todas las páginas de la consulta.
 
 Las fechas corresponden al día local de la sucursal. Si una etiqueta se recibe
 un día y sale al siguiente, figura en cada reporte en la fecha de su movimiento.
