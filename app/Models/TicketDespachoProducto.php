@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'sucursal_id',
     'referencia_externa',
     'puesto',
+    'referencia_camion',
     'numero_lista',
     'codigo',
     'titulo_ticket_snapshot',
@@ -36,6 +37,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class TicketDespachoProducto extends Model
 {
+    public const TRUCK_STATION = 3;
+
     public const STATUS_REGISTERED = 'REGISTRADO';
 
     public const STATUS_DELETED = 'ELIMINADO';
@@ -47,6 +50,11 @@ class TicketDespachoProducto extends Model
     public const PUBLIC_SALE_LABEL = 'Venta al público';
 
     protected $table = 'tickets_despacho_productos';
+
+    public function isTruckDispatch(): bool
+    {
+        return $this->puesto === self::TRUCK_STATION;
+    }
 
     /** @return BelongsTo<Empresa, $this> */
     public function empresa(): BelongsTo

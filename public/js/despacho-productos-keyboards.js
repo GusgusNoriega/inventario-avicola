@@ -6,7 +6,7 @@ const dateTypes = new Set(["date", "datetime-local", "time", "month", "week"]);
 const instanceKey = Symbol.for("avicola.productDispatchKeyboards");
 
 export function keyboardModeFor(input) {
-  if (!input || input.dataset?.pddKeyboard === "off") return null;
+  if (!input || input.dataset?.pddKeyboard === "off" || input.dataset?.pddScanner === "true") return null;
   const configured = input.dataset?.pddKeyboard;
   if (["numeric", "digits", "text"].includes(configured)) return configured;
   if (input.readOnly) return null;

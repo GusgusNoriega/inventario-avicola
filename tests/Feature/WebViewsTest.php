@@ -115,6 +115,25 @@ class WebViewsTest extends TestCase
         }
     }
 
+    public function test_truck_dispatch_exposes_three_independent_loads_with_a_shared_scanner(): void
+    {
+        $view = $this->get('/despacho-productos/camiones')
+            ->assertOk()
+            ->assertSee('Despacho en camiones')
+            ->assertSee('id="truckScanner"', false)
+            ->assertSee('id="truckDestination"', false)
+            ->assertSee('id="truckReference"', false)
+            ->assertSee('id="pddNumericKeypad"', false)
+            ->assertSee('id="pddTextKeyboard"', false)
+            ->assertSee(asset('js/despacho-productos-camiones.js'), false)
+            ->assertDontSee('id="productDispatchStation"', false);
+
+        foreach ([1, 2, 3] as $number) {
+            $view->assertSee('data-load="'.$number.'"', false)
+                ->assertSee('id="loadItems'.$number.'"', false);
+        }
+    }
+
     public function test_product_dispatch_menu_and_catalog_expose_the_new_workflow(): void
     {
         $menu = $this->get('/despacho-productos');
@@ -136,6 +155,8 @@ class WebViewsTest extends TestCase
             ->assertSee('Estado de cuenta')
             ->assertSee('Consultar cuenta')
             ->assertSee('href="'.route('despacho-productos.productos').'"', false)
+            ->assertSee('href="'.route('despacho-productos.recepcion').'"', false)
+            ->assertSee('href="'.route('despacho-productos.camiones').'"', false)
             ->assertSee('href="'.route('despacho-productos.despacho').'"', false)
             ->assertSee('href="'.route('despacho-productos.despacho-2').'"', false)
             ->assertSee('href="'.route('despacho-productos.clientes').'"', false)
@@ -147,7 +168,7 @@ class WebViewsTest extends TestCase
             ->assertSee(route('menu'), false);
 
         $this->assertSame(
-            9,
+            12,
             substr_count($menu->getContent(), 'class="product-dispatch-menu-card card'),
         );
 

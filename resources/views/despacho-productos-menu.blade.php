@@ -67,9 +67,24 @@
           <span class="product-dispatch-menu-copy">
             <small>Recepción mayorista · Una pesada por producto</small>
             <strong>Recibir productos</strong>
-            <span>Registra el peso desde la balanza o manualmente, guarda cada ticket y reimprime su etiqueta QR de 50 × 50 mm.</span>
+            <span>Registra el peso desde la balanza o manualmente, guarda cada ticket y reimprime su etiqueta con código de barras.</span>
           </span>
           <span class="product-dispatch-menu-action">Abrir recepción <span aria-hidden="true">→</span></span>
+        </a>
+
+        <a class="product-dispatch-menu-card card is-dispatch" href="{{ route('despacho-productos.camiones') }}">
+          <span class="product-dispatch-menu-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false">
+              <path d="M2 17V5h12v12H8m6-9h4l4 5v4h-2m-6 0h2M2 17h2M5 8v5m3-5v5m3-5v5"></path>
+              <circle cx="6" cy="17" r="2"></circle><circle cx="18" cy="17" r="2"></circle>
+            </svg>
+          </span>
+          <span class="product-dispatch-menu-copy">
+            <small>Despacho mayorista · Lector de códigos</small>
+            <strong>Despacho en camiones</strong>
+            <span>Escanea las etiquetas de recepción, organiza tres cargas por cliente e imprime un ticket para cada una.</span>
+          </span>
+          <span class="product-dispatch-menu-action">Abrir camiones <span aria-hidden="true">→</span></span>
         </a>
 
         @foreach ($twoStations ? [1, 2] : [1] as $station)

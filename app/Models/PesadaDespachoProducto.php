@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'producto_despacho_id',
     'variacion_producto_despacho_id',
     'lectura_balanza_id',
+    'recepcion_id',
     'producto_nombre_snapshot',
     'variacion_nombre_snapshot',
     'modo_precio_snapshot',
@@ -32,6 +33,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 class PesadaDespachoProducto extends Model
 {
+    public const WEIGHT_RECEPTION = 'RECEPCION';
+
     public const PRICE_CATALOG = 'CATALOGO';
 
     public const PRICE_MANUAL = 'MANUAL';

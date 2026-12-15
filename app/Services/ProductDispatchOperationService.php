@@ -66,6 +66,7 @@ class ProductDispatchOperationService
             $query->where(function (Builder $ticketQuery) use ($pattern): void {
                 $ticketQuery
                     ->whereRaw("LOWER(tickets_despacho_productos.codigo) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(COALESCE(tickets_despacho_productos.referencia_camion, '')) LIKE ? ESCAPE '!'", [$pattern])
                     ->orWhereRaw("LOWER(tickets_despacho_productos.cliente_nombre_snapshot) LIKE ? ESCAPE '!'", [$pattern])
                     ->orWhereRaw("LOWER(COALESCE(tickets_despacho_productos.cliente_numero_documento_snapshot, '')) LIKE ? ESCAPE '!'", [$pattern])
                     ->orWhereHas('pesadas', function (Builder $weighingQuery) use ($pattern): void {
@@ -380,6 +381,10 @@ class ProductDispatchOperationService
                 ->where('estado', TicketDespachoProducto::STATUS_REGISTERED)
                 ->lockForUpdate()
                 ->findOrFail($ticketId);
+
+            if ($ticket->isTruckDispatch()) {
+                abort(409, 'Los tickets de camiones solo se pueden reimprimir o eliminar.');
+            }
 
             $this->assertCurrentVersion($ticket, (string) $data['version']);
 

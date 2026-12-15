@@ -6,8 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\ProductDispatch\DeleteProductDispatchTicketRequest;
 use App\Http\Requests\ProductDispatch\ListProductDispatchTicketsRequest;
 use App\Http\Requests\ProductDispatch\StoreProductDispatchTicketRequest;
-use App\Http\Requests\ProductDispatch\UpdateProductDispatchCustomerDisplayImageRequest;
+use App\Http\Requests\ProductDispatch\StoreProductDispatchTruckTicketRequest;
 use App\Http\Requests\ProductDispatch\UpdateProductDispatchConfigurationRequest;
+use App\Http\Requests\ProductDispatch\UpdateProductDispatchCustomerDisplayImageRequest;
 use App\Http\Requests\ProductDispatch\UpdateProductDispatchTicketRequest;
 use App\Models\Balanza;
 use App\Models\ProductoDespacho;
@@ -18,7 +19,9 @@ use App\Models\VariacionProductoDespacho;
 use App\Services\OperationContextService;
 use App\Services\ProductDispatchConfigurationService;
 use App\Services\ProductDispatchOperationService;
+use App\Services\ProductDispatchTruckService;
 use App\Services\TicketMessageService;
+use App\Support\ProductReceptionBarcode;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,6 +35,7 @@ class ProductDispatchOperationController extends Controller
         private readonly OperationContextService $context,
         private readonly ProductDispatchConfigurationService $configuration,
         private readonly ProductDispatchOperationService $dispatches,
+        private readonly ProductDispatchTruckService $truckDispatches,
         private readonly TicketMessageService $ticketMessages,
     ) {}
 
@@ -232,6 +236,72 @@ class ProductDispatchOperationController extends Controller
         ], $result['already_registered'] ? 200 : 201);
     }
 
+    public function truckLabel(Request $request, string $barcode): JsonResponse
+    {
+        $companyId = $this->context->companyId($request);
+        $branch = $this->context->branch($request);
+        $reception = $this->truckDispatches
+            ->receptions(
+                $companyId,
+                (int) $branch->id,
+                [['barcode' => $barcode]],
+                false,
+            )
+            ->first();
+        $weight = round((float) $reception->peso_kg, 3, PHP_ROUND_HALF_UP);
+        $unitPrice = round((float) $reception->producto->precio_venta, 4, PHP_ROUND_HALF_UP);
+        $amount = round(
+            ($reception->producto->modo_precio === ProductoDespacho::PRICE_MODE_KG ? $weight : 1)
+                * $unitPrice,
+            2,
+            PHP_ROUND_HALF_UP,
+        );
+
+        return response()->json([
+            'data' => [
+                'id' => (int) $reception->id,
+                'barcode' => ProductReceptionBarcode::forId((int) $reception->id),
+                'code' => (string) $reception->codigo,
+                'product_id' => (int) $reception->producto_despacho_id,
+                'product_name' => (string) $reception->producto_nombre_snapshot,
+                'weight_kg' => $weight,
+                'weight_source' => (string) $reception->origen_peso,
+                'price_mode' => (string) $reception->producto->modo_precio,
+                'unit_price' => $unitPrice,
+                'amount' => $amount,
+                'received_at' => $reception->recibido_at?->toISOString(),
+            ],
+        ]);
+    }
+
+    public function storeTruck(StoreProductDispatchTruckTicketRequest $request): JsonResponse
+    {
+        $companyId = $this->context->companyId($request);
+        $branch = $this->context->branch($request);
+        $dispatchConfiguration = $this->configuration->configuration(
+            $companyId,
+            (int) $branch->id,
+        );
+        $result = $this->truckDispatches->register(
+            $companyId,
+            $branch,
+            $this->context->actor($request, (int) $branch->id),
+            $request->validated(),
+            $dispatchConfiguration['product_ticket_title'],
+        );
+
+        return response()->json([
+            'message' => $result['already_registered']
+                ? 'El despacho del camión ya estaba registrado.'
+                : 'Despacho mayorista registrado correctamente.',
+            'already_registered' => $result['already_registered'],
+            'data' => $this->formatTicket(
+                $result['ticket'],
+                $dispatchConfiguration['product_ticket_title'],
+            ),
+        ], $result['already_registered'] ? 200 : 201);
+    }
+
     public function index(ListProductDispatchTicketsRequest $request): JsonResponse
     {
         $companyId = $this->context->companyId($request);
@@ -354,6 +424,10 @@ class ProductDispatchOperationController extends Controller
             'id' => (int) $ticket->id,
             'draft_id' => $ticket->referencia_externa,
             'station' => $ticket->puesto,
+            ...($ticket->isTruckDispatch() ? [
+                'dispatch_type' => 'CAMIONES',
+                'truck_reference' => $ticket->referencia_camion,
+            ] : []),
             'code' => $ticket->codigo,
             'list_number' => $ticket->numero_lista !== null
                 ? (int) $ticket->numero_lista
@@ -423,6 +497,10 @@ class ProductDispatchOperationController extends Controller
                 return [
                     'id' => (int) $weighing->id,
                     'number' => (int) $weighing->numero,
+                    ...($weighing->recepcion_id ? [
+                        'reception_id' => (int) $weighing->recepcion_id,
+                        'barcode' => ProductReceptionBarcode::forId((int) $weighing->recepcion_id),
+                    ] : []),
                     'product' => [
                         'id' => (int) $weighing->producto_despacho_id,
                         'name' => $weighing->producto_nombre_snapshot,

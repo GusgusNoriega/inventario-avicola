@@ -13,7 +13,7 @@ import {
   priceModeLabel,
   productScaleNumber,
 } from "./despacho-productos-despacho-utils.js?v=20261207-3";
-import { printProductDispatchTicket } from "./despacho-productos-ticket-printer.js";
+import { isTruckDispatchTicket, printProductDispatchTicket } from "./despacho-productos-ticket-printer.js?v=20261215-1";
 
 const ALLOWED_PAGE_SIZES = [10, 20, 50];
 const MAX_READ_WEIGHT_KG = 999999999.999;
@@ -412,6 +412,8 @@ function mountProductDispatchTickets() {
     };
 
     const integerFormatter = new Intl.NumberFormat("es-PE", { maximumFractionDigits: 0 });
+    const truckWeightFormatter = new Intl.NumberFormat("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+    const truckPriceFormatter = new Intl.NumberFormat("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
     const dateTimeFormatter = new Intl.DateTimeFormat("es-PE", {
       day: "2-digit",
       month: "short",
@@ -550,12 +552,17 @@ function mountProductDispatchTickets() {
 
     function weightSourceLabel(line) {
       const source = String(line?.weight_source || line?.origen_peso || "MANUAL").toUpperCase();
+      if (source === "RECEPCION") return "Etiqueta";
       const scaleNumber = productScaleNumber(source);
       if (scaleNumber) return `Balanza ${scaleNumber}`;
       return source.includes("BALANZA") ? "Balanza" : "Manual";
     }
 
-    function renderTicketLine(line, currency) {
+    function ticketWeight(value, truck) {
+      return truck ? `${truckWeightFormatter.format(value)} kg` : formatWeight(value);
+    }
+
+    function renderTicketLine(line, currency, truck) {
       const names = lineProduct(line);
       const calculated = calculateLine(line);
       const wastePerUnit = Number(line.waste_grams_per_unit ?? calculated.waste_grams_per_unit) || 0;
@@ -563,25 +570,32 @@ function mountProductDispatchTickets() {
       const tare = Number(line.tare_grams ?? calculated.tare_grams) || 0;
       const net = Number(line.net_weight_kg ?? calculated.net_weight_kg) || 0;
       const amount = Number(line.amount ?? line.total ?? calculated.amount) || 0;
+      const unitPrice = line.unit_price ?? calculated.unit_price;
+      const price = truck
+        ? `${currencyLabel(currency)} ${truckPriceFormatter.format(unitPrice)}`
+        : formatMoney(unitPrice, currency);
+      const source = escapeHtml(weightSourceLabel(line));
 
       return `<tr>
         <td><span class="pdt-line-product"><strong>${escapeHtml(names.variation || names.product)}</strong><small>${escapeHtml(names.variation ? names.product : "Producto base")}</small></span></td>
         <td>${escapeHtml(formatInteger(line.quantity ?? calculated.quantity))}</td>
         <td>${escapeHtml(priceModeLabel(line.price_mode))}</td>
-        <td>${escapeHtml(formatWeight(line.read_weight_kg ?? calculated.read_weight_kg))}</td>
-        <td>${escapeHtml(weightSourceLabel(line))}</td>
+        <td>${escapeHtml(ticketWeight(line.read_weight_kg ?? calculated.read_weight_kg, truck))}</td>
+        <td>${truck && line.barcode ? `<span class="pdt-line-product">${source}<small>${escapeHtml(line.barcode)}</small></span>` : source}</td>
         <td>${escapeHtml(formatDateTime(line.weighed_at_local || line.weighed_at || line.pesada_at))}</td>
         <td>${escapeHtml(`${formatInteger(wastePerUnit)} g`)}</td>
         <td>${escapeHtml(`${formatInteger(wasteTotal)} g`)}</td>
         <td>${escapeHtml(`${formatInteger(tare)} g`)}</td>
-        <td>${escapeHtml(formatWeight(net))}</td>
-        <td>${escapeHtml(formatMoney(line.unit_price ?? calculated.unit_price, currency))}</td>
+        <td>${escapeHtml(ticketWeight(net, truck))}</td>
+        <td>${escapeHtml(price)}</td>
         <td class="pdt-line-amount">${escapeHtml(formatMoney(amount, currency))}</td>
       </tr>`;
     }
 
     function renderTicket(ticket) {
       const ticketId = positiveInteger(ticket.id);
+      const truck = isTruckDispatchTicket(ticket);
+      const reference = truck ? String(ticket.truck_reference || "").trim() : "";
       const code = String(ticket.code || ticket.codigo || `Ticket ${ticketId}`);
       const status = ticketStatus(ticket);
       const isVoided = /ANUL|VOID|CANCEL/i.test(status);
@@ -595,7 +609,7 @@ function mountProductDispatchTickets() {
       const updated = ticket.updated_at || ticket.actualizado_at;
       const ticketVersion = buildProductDispatchTicketDeletePayload(ticket).version;
       const rows = weighings.length
-        ? weighings.map((line) => renderTicketLine(line, currency)).join("")
+        ? weighings.map((line) => renderTicketLine(line, currency, truck)).join("")
         : '<tr><td class="pdt-empty-line" colspan="12">Este ticket no contiene pesadas.</td></tr>';
 
       return `<article class="pdt-ticket-card" aria-label="Detalle del ticket ${escapeHtml(code)}">
@@ -605,19 +619,21 @@ function mountProductDispatchTickets() {
               <h3>${escapeHtml(code)}</h3>
               <span class="pdt-status${isVoided ? " is-voided" : ""}">${escapeHtml(status)}</span>
               ${ticket.station === 2 ? '<span class="pdt-list-badge">Puesto 2</span>' : ""}
-              ${listNumber ? `<span class="pdt-list-badge">Lista ${listNumber}</span>` : ""}
+              ${truck ? '<span class="pdt-list-badge">Camiones · Mayorista</span>' : ""}
+              ${listNumber ? `<span class="pdt-list-badge">${truck ? "Carga" : "Lista"} ${listNumber}</span>` : ""}
             </div>
             <span>${escapeHtml(ticketCustomerDisplay(ticket))}</span>
+            ${reference ? `<span class="pdt-line-product">Camión / referencia<strong>${escapeHtml(reference)}</strong></span>` : ""}
           </div>
           <div class="pdt-ticket-time">
             <strong>${escapeHtml(displayTicketDate(ticket))}</strong>
             <span>Fecha operativa: ${escapeHtml(formatDate(ticket.operating_date || ticket.fecha_operativa))}</span>
           </div>
           <div class="pdt-ticket-actions">
-            <button class="pdt-ticket-action is-edit" type="button" data-pdt-edit-ticket="${ticketId}" aria-label="Editar ticket ${escapeHtml(code)}">
+            ${truck ? "" : `<button class="pdt-ticket-action is-edit" type="button" data-pdt-edit-ticket="${ticketId}" aria-label="Editar ticket ${escapeHtml(code)}">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-.8 4.8L8 20l11-11-4-4L4 16zM13.8 6.2l4 4"></path></svg>
               Editar
-            </button>
+            </button>`}
             <button class="pdt-ticket-action" type="button" data-pdt-print-ticket="${ticketId}" aria-label="Volver a imprimir ticket ${escapeHtml(code)}">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 18H4V9h16v9h-3M7 14h10v7H7z"></path></svg>
               Reimprimir
@@ -631,7 +647,7 @@ function mountProductDispatchTickets() {
 
         <div class="pdt-ticket-meta">
           <div class="pdt-meta-item"><span>Cliente / documento</span><strong>${escapeHtml(ticketCustomerDisplay(ticket))}</strong></div>
-          <div class="pdt-meta-item"><span>Creado por</span><strong>${escapeHtml(ticketCreator(ticket))}</strong></div>
+          <div class="pdt-meta-item"><span>${truck ? "Despachador" : "Creado por"}</span><strong>${escapeHtml(ticketCreator(ticket))}</strong></div>
           <div class="pdt-meta-item"><span>Título impreso</span><strong>${escapeHtml(title)}</strong></div>
           <div class="pdt-meta-item"><span>Registro actualizado</span><strong>${escapeHtml(updated ? formatDateTime(updated) : "Fecha no disponible")}</strong></div>
         </div>
@@ -639,8 +655,8 @@ function mountProductDispatchTickets() {
         <div class="pdt-ticket-totals" aria-label="Totales del ticket">
           <div class="pdt-ticket-metric"><span>Pesadas</span><strong>${escapeHtml(formatInteger(totals.weighings))}</strong></div>
           <div class="pdt-ticket-metric"><span>Cantidad</span><strong>${escapeHtml(formatInteger(totals.quantity))}</strong></div>
-          <div class="pdt-ticket-metric"><span>Peso leído</span><strong>${escapeHtml(formatWeight(totals.read_weight_kg))}</strong></div>
-          <div class="pdt-ticket-metric"><span>Peso neto</span><strong>${escapeHtml(formatWeight(totals.net_weight_kg))}</strong></div>
+          <div class="pdt-ticket-metric"><span>Peso leído</span><strong>${escapeHtml(ticketWeight(totals.read_weight_kg, truck))}</strong></div>
+          <div class="pdt-ticket-metric"><span>Peso neto</span><strong>${escapeHtml(ticketWeight(totals.net_weight_kg, truck))}</strong></div>
           <div class="pdt-ticket-metric is-amount"><span>Total</span><strong>${escapeHtml(formatMoney(totals.amount, currency))}</strong></div>
         </div>
 
@@ -1144,6 +1160,11 @@ function mountProductDispatchTickets() {
           apiRequest(`${apiBase}/tickets/${ticketId}`),
         ]);
         if (revision !== state.editorRevision || !elements.editorDialog.open) return;
+        if (isTruckDispatchTicket(ticketFromResponse(response))) {
+          closeEditorDialog({ force: true });
+          setMessage("Los tickets de camiones solo se pueden reimprimir o eliminar.");
+          return;
+        }
         const ticket = normalizeProductDispatchTicketForEditor(response);
         if (!ticket.id) throw new Error("El servidor no devolvió un ticket válido.");
         populateEditor(ticket);

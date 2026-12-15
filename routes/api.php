@@ -44,8 +44,8 @@ use App\Http\Controllers\Api\V1\ProviderReportController;
 use App\Http\Controllers\Api\V1\ProviderVehicleController;
 use App\Http\Controllers\Api\V1\PurchaseController;
 use App\Http\Controllers\Api\V1\RetailDispatchController;
-use App\Http\Controllers\Api\V1\TicketWeighingManagementController;
 use App\Http\Controllers\Api\V1\TicketLogoController;
+use App\Http\Controllers\Api\V1\TicketWeighingManagementController;
 use App\Http\Controllers\Api\V1\TruckController;
 use App\Http\Controllers\Api\V1\WholesaleTwoDispatchTicketController;
 use App\Http\Controllers\Api\V1\WholesaleTwoWeightAdjustmentController;
@@ -412,6 +412,11 @@ Route::prefix('v1')->group(function (): void {
                 ->where('barcode', '[0-9]{13}')
                 ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR');
             Route::post('/recepciones', [ProductDispatchReceptionController::class, 'store'])
+                ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR');
+            Route::get('/camiones/etiquetas/{barcode}', [ProductDispatchOperationController::class, 'truckLabel'])
+                ->where('barcode', '[0-9]{13}')
+                ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR');
+            Route::post('/camiones/tickets', [ProductDispatchOperationController::class, 'storeTruck'])
                 ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR');
             Route::get('/logo-tickets', [ProductDispatchTicketLogoController::class, 'show']);
             Route::post('/logo-tickets', [ProductDispatchTicketLogoController::class, 'update'])

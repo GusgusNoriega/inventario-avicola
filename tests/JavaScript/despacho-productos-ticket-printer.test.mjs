@@ -61,6 +61,7 @@ test("la plantilla exclusiva de productos imprime control, lista y sus dos tabla
   assert.match(html, /LA CENTRAL DEL\nPALACIO DE LOS POLLOS/);
   assert.doesNotMatch(html, /TÍTULO GENERAL QUE NO DEBE USARSE/);
   assert.match(html, /CONTROL DE DESPACHO/);
+  assert.doesNotMatch(html, /CAMIONES|DESTINATARIO|DESPACHADOR/);
   assert.match(html, /CONTROL DE PESO/);
   assert.match(html, /PD-20260828-001/);
   assert.match(html, /VENTA AL PÚBLICO - 3/);
@@ -87,6 +88,75 @@ test("la plantilla exclusiva de productos imprime control, lista y sus dos tabla
   assert.doesNotMatch(html, /Peso le[ií]do/i);
   assert.match(html, /body\{[^}]*font:10\.5px\/1\.15/);
   assert.match(html, /h1\{[^}]*font-size:15px/);
+});
+
+test("camiones identifica al destinatario y conserva gramos y precios de catálogo al agrupar", () => {
+  const item = {
+    product: { id: 7, name: "Pavo" }, quantity: 1, price_mode: "POR_KG",
+    weight_source: "RECEPCION", unit_price: 18.1234, net_weight_kg: 12.345, amount: 223.73
+  };
+  const ticket = {
+    code: "CM-20261215-001", dispatch_type: "CAMIONES", station: 3,
+    list_number: 2, truck_reference: "ABC-123 <sur>",
+    product_ticket_title: "AVÍCOLA", ticket_message: "Gracias por su compra",
+    client: { name: "Mercado & Hijos" }, creator: { name: "Luis <A>" },
+    registered_at: "2026-12-15T10:00:00-05:00",
+    weighings: [
+      { ...item, barcode: "9900000000013" },
+      { ...item, barcode: "9900000000020", net_weight_kg: 1.234, amount: 22.36 },
+      { ...item, barcode: "9900000000037", unit_price: 18.1235, amount: 223.73 }
+    ],
+    totals: { amount: 469.82, net_weight_kg: 25.924 }
+  };
+  const html = buildProductDispatchTicketHtml({ data: ticket });
+  assert.match(html, /logo-avicola-negro\.png[^>]*>\s*<h1>AVÍCOLA<\/h1>/);
+  assert.match(html, /DESPACHO MAYORISTA \/ CAMIONES/);
+  assert.match(html, /CM-20261215-001/);
+  assert.match(html, /DESTINATARIO[\s\S]*<strong>MERCADO &amp; HIJOS<\/strong>/);
+  assert.match(html, /CARGA 2 · CAMIÓN \/ REF\. ABC-123 &lt;sur&gt;/);
+  assert.match(html, /DESPACHADOR Luis &lt;A&gt;/);
+  assert.match(html, /<table class="summary">[\s\S]*>12\.345<[\s\S]*>1\.234</);
+  const details = html.split('<table class="details">')[1];
+  assert.equal((details.match(/<td class="product">Pavo<\/td>/g) || []).length, 2);
+  assert.match(details, />13\.579<[\s\S]*>18\.1234<[\s\S]*>246\.09</);
+  assert.match(details, />12\.345<[\s\S]*>18\.1235<[\s\S]*>223\.73</);
+  assert.match(details, /TOT S\/<\/span><span>469\.82/);
+  assert.match(details, /Gracias por su compra/);
+  assert.equal(buildProductDispatchTicketHtml({ data: { ticket } }, { logoView: "tickets" }), html);
+});
+
+test("camiones conserva el logo del primer despacho al reimprimir una venta al público", async (t) => {
+  const h = printerLifecycleHarness(t);
+  const storage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true, value: { getItem: () => null, removeItem() {} }
+  });
+  t.after(() => {
+    if (storage) Object.defineProperty(globalThis, "sessionStorage", storage);
+    else delete globalThis.sessionStorage;
+  });
+  const request = t.mock.method(globalThis, "fetch", async () => Response.json({
+    data: { enabled: true, width_mm: 20, png: null }
+  }));
+  const image = { style: {}, removeAttribute() {}, async decode() {} };
+  let loading;
+  document.body.appendChild = frame => {
+    frame.contentWindow.document = { querySelector: () => image };
+    loading = frame.listeners.load();
+  };
+  const ticket = {
+    code: "CM-20261215-002", dispatch_type: "CAMIONES", list_number: 1,
+    truck_reference: null, customer_label: "Venta al público"
+  };
+  printProductDispatchTicket(ticket, { ...h.options, logoView: "tickets" });
+  await loading;
+  h.run(150);
+  assert.equal(request.mock.calls[0].arguments[0], "/api/v1/despacho-productos/logo-tickets?view=despacho_1");
+  assert.match(image.src, /logo-avicola-negro\.png$/);
+  assert.match(h.frames[0].srcdoc, /DESPACHO MAYORISTA \/ CAMIONES/);
+  assert.match(h.frames[0].srcdoc, /VENTA AL PÚBLICO/);
+  assert.doesNotMatch(h.frames[0].srcdoc, /CAMIÓN \/ REF\./);
+  assert.deepEqual(h.calls, ["before", "print", "success"]);
 });
 
 test("el resumen agrupa solo pesadas equivalentes y conserva su orden", () => {

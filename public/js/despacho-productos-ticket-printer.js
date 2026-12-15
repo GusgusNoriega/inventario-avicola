@@ -7,6 +7,10 @@ function ticketData(response) {
   return response?.data?.ticket || response?.data || response?.ticket || response || {};
 }
 
+export function isTruckDispatchTicket(ticket) {
+  return ticket?.dispatch_type === "CAMIONES";
+}
+
 function ticketItems(ticket) {
   return ticket.weighings || ticket.pesadas || ticket.items || [];
 }
@@ -72,16 +76,17 @@ function safeInteger(value, multiplier = 1) {
   return Math.round((Number.isFinite(number) ? number : 0) * multiplier);
 }
 
-function groupTicketItems(items = []) {
+function groupTicketItems(items = [], pricePlaces = 2) {
   const groups = new Map();
+  const priceScale = 10 ** pricePlaces;
 
   items.forEach((item, index) => {
-    const priceCents = safeInteger(item.unit_price, 100);
+    const scaledPrice = safeInteger(item.unit_price, priceScale);
     const key = JSON.stringify([
       productIdentity(item, index),
       variationIdentity(item),
       normalizePriceMode(item.price_mode),
-      priceCents
+      scaledPrice
     ]);
     const quantity = safeInteger(item.quantity);
     const netWeightGrams = safeInteger(item.net_weight_kg, 1000);
@@ -100,7 +105,7 @@ function groupTicketItems(items = []) {
       quantity,
       netWeightGrams,
       amountCents,
-      priceCents
+      scaledPrice
     });
   });
 
@@ -108,7 +113,7 @@ function groupTicketItems(items = []) {
     ...group.firstItem,
     quantity: group.quantity,
     net_weight_kg: group.netWeightGrams / 1000,
-    unit_price: group.priceCents / 100,
+    unit_price: group.scaledPrice / priceScale,
     amount: group.amountCents / 100
   }));
 }
@@ -153,30 +158,43 @@ function ticketTotals(ticket, items) {
   };
 }
 
-function summaryRows(items) {
+function summaryRows(items, weightPlaces) {
   return items.map((item) => `
     <tr>
       <td class="product">${escapeHtml(displayName(item))}</td>
       <td class="number">${compactDecimal(item.quantity, 2)}</td>
-      <td class="number">${compactDecimal(item.net_weight_kg, 2)}</td>
+      <td class="number">${compactDecimal(item.net_weight_kg, weightPlaces)}</td>
     </tr>`).join("");
 }
 
-function detailRows(items) {
+function detailRows(items, weightPlaces, pricePlaces) {
   return items.map((item) => `
     <tr>
       <td class="product">${escapeHtml(displayName(item))}</td>
       <td class="number">${compactDecimal(item.quantity, 2)}</td>
-      <td class="number">${compactDecimal(item.net_weight_kg, 2)}</td>
-      <td class="number price">${compactDecimal(item.unit_price, 2)}</td>
+      <td class="number">${compactDecimal(item.net_weight_kg, weightPlaces)}</td>
+      <td class="number price">${compactDecimal(item.unit_price, pricePlaces)}</td>
       <td class="number strong">${decimal(itemAmount(item), 2)}</td>
     </tr>`).join("");
 }
 
+function truckDestination(ticket, customer, listNumber) {
+  const reference = String(ticket.truck_reference || "").trim();
+  return `<section class="destination">
+      <span>DESTINATARIO</span>
+      <strong>${escapeHtml(String(customer).toLocaleUpperCase("es"))}</strong>
+      <b>CARGA ${listNumber}${reference ? ` · CAMIÓN / REF. ${escapeHtml(reference)}` : ""}</b>
+      <span>DESPACHADOR ${escapeHtml(ticket.creator?.name || "No informado")}</span>
+    </section>`;
+}
+
 function printableHtml(response, options = {}) {
   const ticket = ticketData(response);
+  const truck = isTruckDispatchTicket(ticket);
+  const weightPlaces = truck ? 3 : 2;
+  const pricePlaces = truck ? 4 : 2;
   const items = ticketItems(ticket);
-  const groupedItems = groupTicketItems(items);
+  const groupedItems = groupTicketItems(items, pricePlaces);
   const totals = ticketTotals(ticket, items);
   const currency = currencyLabel(ticket.currency || ticket.moneda || options.currency || "S/");
   const title = ticket.product_ticket_title
@@ -230,25 +248,40 @@ function printableHtml(response, options = {}) {
     .total{display:flex;justify-content:flex-end;gap:10px;margin-top:5px;padding-top:3px;border-top:1px solid #111;font-size:13px;font-weight:900}
     .observ{min-height:18px;margin-top:10px;font-size:10px;font-weight:800;border-bottom:1px solid #111}
     .footer{margin:7px 0 0;text-align:center;font-size:9.5px;white-space:pre-line;overflow-wrap:break-word}
+    ${truck ? `
+    .subtitle{margin:5px 0;border-block:2px solid;padding:3px 0;font-size:14px}
+    .control .code{font-size:13px}
+    .destination{display:grid;gap:3px;margin:7px 0;text-align:center;overflow-wrap:anywhere;break-inside:avoid}
+    .destination strong{font-size:16px}
+    .destination b{font-size:13px}
+    .details th:nth-child(1),.details td:nth-child(1){width:30%}
+    .details th:nth-child(3),.details td:nth-child(3){width:20%}
+    .details th:nth-child(4),.details td:nth-child(4){width:20%}
+    .details th:nth-child(5),.details td:nth-child(5){width:20%}
+    .number{white-space:normal}
+    tr{break-inside:avoid}
+    ` : ""}
     @media print{body{width:auto}}
   </style></head><body>
     ${ticketLogoHtml()}
     <h1>${escapeHtml(title)}</h1>
-    <div class="subtitle">CONTROL DE DESPACHO</div>
+    <div class="subtitle">${truck ? "DESPACHO MAYORISTA / CAMIONES" : "CONTROL DE DESPACHO"}</div>
     <section class="control">
       <strong>CONTROL DE PESO</strong>
       <strong class="code">${escapeHtml(ticket.code || ticket.codigo || "-")}</strong>
       <span class="date-label">FECHA ${escapeHtml(when.date)}</span>
       <span class="time">${escapeHtml(when.time)}</span>
     </section>
-    <p class="sale">${escapeHtml(String(customer).toLocaleUpperCase("es"))}${escapeHtml(listSuffix)}</p>
+    ${truck
+      ? truckDestination(ticket, customer, listNumber)
+      : `<p class="sale">${escapeHtml(String(customer).toLocaleUpperCase("es"))}${escapeHtml(listSuffix)}</p>`}
     <table class="summary">
       <thead><tr><th>TIPO</th><th>C/A</th><th>P NETO</th></tr></thead>
-      <tbody>${summaryRows(items) || summaryEmptyRow}</tbody>
+      <tbody>${summaryRows(items, weightPlaces) || summaryEmptyRow}</tbody>
     </table>
     <table class="details">
       <thead><tr><th>PRODUCTO</th><th>C/A</th><th>P NETO</th><th>PRECIO</th><th>TOTAL</th></tr></thead>
-      <tbody>${detailRows(groupedItems) || detailEmptyRow}</tbody>
+      <tbody>${detailRows(groupedItems, weightPlaces, pricePlaces) || detailEmptyRow}</tbody>
     </table>
     <div class="total"><span>TOT ${escapeHtml(currency)}</span><span>${decimal(totals.amount, 2)}</span></div>
     <p class="observ">OBSERV:</p>
@@ -258,7 +291,7 @@ function printableHtml(response, options = {}) {
 
 export function printProductDispatchTicket(response, options = {}) {
   const ticket = ticketData(response);
-  const logoView = options.logoView || "despacho_1";
+  const logoView = isTruckDispatchTicket(ticket) ? "despacho_1" : options.logoView || "despacho_1";
   return printTicketHtml(
     printableHtml(response, options),
     `Impresión de ${ticket.code || ticket.codigo || "ticket"}`,

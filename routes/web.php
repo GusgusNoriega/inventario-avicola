@@ -100,6 +100,9 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             Route::view('/despacho-productos/recepcion', 'despacho-productos-recepcion')
                 ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR')
                 ->name('despacho-productos.recepcion');
+            Route::view('/despacho-productos/camiones', 'despacho-productos-camiones')
+                ->middleware('permission:PRODUCTOS_DESPACHO_DESPACHAR')
+                ->name('despacho-productos.camiones');
             Route::middleware([
                 'module.enabled:MODULO_DESPACHO_PRODUCTOS_2',
                 'permission:PRODUCTOS_DESPACHO_DESPACHAR',
