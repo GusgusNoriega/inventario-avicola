@@ -613,6 +613,126 @@ class ProductDispatchOperationApiTest extends TestCase
         ]);
     }
 
+    public function test_truck_manual_unit_price_applies_to_all_labels_of_one_product_in_this_ticket_only(): void
+    {
+        $payload = $this->truckPayload([
+            $this->truckItem($this->eggs, '1.900'),
+            $this->truckItem($this->turkey, '2.125'),
+            $this->truckItem($this->eggs, '3.450'),
+        ]);
+        $payload['client_id'] = $this->clientId;
+        $payload['price_overrides'] = [['product_id' => $this->eggs->id, 'unit_price' => '0.8550']];
+
+        $ticket = $this->postJson(self::TRUCK_TICKETS, $payload)
+            ->assertCreated()
+            ->assertJsonPath('data.weighings.1.price_origin', PesadaDespachoProducto::PRICE_CATALOG)
+            ->assertJsonPath('data.weighings.1.amount', 38.25)
+            ->assertJsonPath('data.totals.amount', 39.97)
+            ->json('data');
+
+        foreach ([0, 2] as $index) {
+            $weighing = $ticket['weighings'][$index];
+            $this->assertSame($payload['items'][$index]['barcode'], $weighing['barcode']);
+            $this->assertSame(0.75, $weighing['catalog_price']);
+            $this->assertSame(0.855, $weighing['unit_price']);
+            $this->assertSame(PesadaDespachoProducto::PRICE_MANUAL, $weighing['price_origin']);
+            $this->assertSame(0.86, $weighing['amount']);
+        }
+
+        $this->assertDatabaseHas('comprobantes', [
+            'origen_clave' => "VENTA:TICKET_PRODUCTOS:{$ticket['id']}",
+            'tercero_id' => $this->clientId,
+            'total' => 39.97,
+            'saldo_pendiente' => 39.97,
+        ]);
+        $this->assertSame(2, DB::table('comprobante_detalles')
+            ->where('producto_despacho_id', $this->eggs->id)
+            ->where('precio_unitario', 0.855)
+            ->where('subtotal', 0.86)
+            ->count());
+        $this->assertSame('0.7500', $this->eggs->fresh()->precio_venta);
+
+        $next = $this->truckPayload([$this->truckItem($this->eggs)]);
+        $this->postJson(self::TRUCK_TICKETS, [...$next, 'list_number' => 2])
+            ->assertCreated()
+            ->assertJsonPath('data.weighings.0.price_origin', PesadaDespachoProducto::PRICE_CATALOG)
+            ->assertJsonPath('data.totals.amount', 0.75);
+    }
+
+    public function test_truck_manual_kg_price_rounds_each_label_and_retries_match_the_saved_prices(): void
+    {
+        $payload = $this->truckPayload([
+            $this->truckItem($this->turkey, '1.250'),
+            $this->truckItem($this->turkey, '2.500'),
+            $this->truckItem($this->eggs),
+        ]);
+        $payload['price_overrides'] = [
+            ['product_id' => $this->eggs->id, 'unit_price' => '1.55'],
+            ['product_id' => $this->turkey->id, 'unit_price' => '12.3456'],
+        ];
+
+        $ticketId = $this->postJson(self::TRUCK_TICKETS, $payload)
+            ->assertCreated()
+            ->assertJsonPath('data.weighings.0.amount', 15.43)
+            ->assertJsonPath('data.weighings.1.amount', 30.86)
+            ->assertJsonPath('data.weighings.2.amount', 1.55)
+            ->assertJsonPath('data.totals.amount', 47.84)
+            ->json('data.id');
+        $this->assertDatabaseHas('comprobante_detalles', [
+            'producto_despacho_id' => $this->turkey->id,
+            'precio_kg' => 12.3456,
+            'subtotal' => 30.86,
+        ]);
+
+        $this->turkey->update(['precio_venta' => '19.0000']);
+        $this->postJson(self::TRUCK_TICKETS, $payload)
+            ->assertOk()
+            ->assertJsonPath('already_registered', true)
+            ->assertJsonPath('data.id', $ticketId)
+            ->assertJsonPath('data.weighings.0.catalog_price', 18)
+            ->assertJsonPath('data.weighings.0.unit_price', 12.3456)
+            ->assertJsonPath('data.totals.amount', 47.84);
+
+        $this->postJson(self::TRUCK_TICKETS, [...$payload, 'price_overrides' => []])->assertConflict();
+        $altered = $payload;
+        $altered['items'][0]['unit_price'] = '19.0000';
+        $this->postJson(self::TRUCK_TICKETS, $altered)->assertConflict();
+        $payload['price_overrides'][1]['unit_price'] = '12.3457';
+        $this->postJson(self::TRUCK_TICKETS, $payload)->assertConflict();
+        $this->assertDatabaseCount('tickets_despacho_productos', 1);
+        $this->assertDatabaseCount('pesadas_despacho_productos', 3);
+        $this->assertDatabaseCount('comprobantes', 1);
+    }
+
+    public function test_truck_rejects_invalid_or_unrelated_price_overrides_without_consuming_labels(): void
+    {
+        $item = $this->truckItem($this->eggs);
+        $payload = $this->truckPayload([$item]);
+        $override = ['product_id' => $this->eggs->id, 'unit_price' => '0.85'];
+        foreach (['0', '-1', '1.23456', '10000000000'] as $price) {
+            $payload['price_overrides'] = [[...$override, 'unit_price' => $price]];
+            $this->postJson(self::TRUCK_TICKETS, $payload)
+                ->assertUnprocessable()->assertJsonValidationErrors('price_overrides.0.unit_price');
+        }
+        $payload['price_overrides'] = [$override, [...$override, 'unit_price' => '0.95']];
+        $this->postJson(self::TRUCK_TICKETS, $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('price_overrides.0.product_id');
+        $payload['price_overrides'] = [[...$override, 'product_id' => $this->turkey->id]];
+        $this->postJson(self::TRUCK_TICKETS, $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('price_overrides.0.product_id');
+        $payload['price_overrides'] = [[...$override, 'unit_price' => '0.0001']];
+        $this->postJson(self::TRUCK_TICKETS, $payload)->assertUnprocessable();
+
+        $payload['price_overrides'] = [$override];
+        $this->eggs->update(['precio_venta' => '0.8000']);
+        $this->postJson(self::TRUCK_TICKETS, $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('items.0.barcode');
+        $this->assertDatabaseCount('tickets_despacho_productos', 0);
+        $this->assertDatabaseCount('pesadas_despacho_productos', 0);
+        $this->assertDatabaseCount('comprobantes', 0);
+        $this->getJson(self::TRUCK_LABELS.$item['barcode'])->assertOk();
+    }
+
     public function test_truck_public_sale_locks_labels_until_voided_and_preserves_their_history(): void
     {
         $item = $this->truckItem($this->eggs);

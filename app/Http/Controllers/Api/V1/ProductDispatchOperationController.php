@@ -248,14 +248,6 @@ class ProductDispatchOperationController extends Controller
                 false,
             )
             ->first();
-        $weight = round((float) $reception->peso_kg, 3, PHP_ROUND_HALF_UP);
-        $unitPrice = round((float) $reception->producto->precio_venta, 4, PHP_ROUND_HALF_UP);
-        $amount = round(
-            ($reception->producto->modo_precio === ProductoDespacho::PRICE_MODE_KG ? $weight : 1)
-                * $unitPrice,
-            2,
-            PHP_ROUND_HALF_UP,
-        );
 
         return response()->json([
             'data' => [
@@ -264,11 +256,11 @@ class ProductDispatchOperationController extends Controller
                 'code' => (string) $reception->codigo,
                 'product_id' => (int) $reception->producto_despacho_id,
                 'product_name' => (string) $reception->producto_nombre_snapshot,
-                'weight_kg' => $weight,
+                'weight_kg' => (float) $reception->peso_kg,
                 'weight_source' => (string) $reception->origen_peso,
                 'price_mode' => (string) $reception->producto->modo_precio,
-                'unit_price' => $unitPrice,
-                'amount' => $amount,
+                'unit_price' => (float) $reception->producto->precio_venta,
+                'amount' => (float) $this->truckDispatches->labelAmount($reception),
                 'received_at' => $reception->recibido_at?->toISOString(),
             ],
         ]);

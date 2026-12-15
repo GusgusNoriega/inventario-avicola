@@ -128,7 +128,7 @@
 :is(.load-destination, .truck-item-copy, .truck-client-option) small { color: var(--pr-muted); font-size: var(--label); font-weight: 550; }
 
 /* El paginador calcula su capacidad con el alto disponible y las filas de la cuadrícula. */
-.load-items, #truckClients {
+.load-items, #truckClients, #truckPriceList {
   flex: 1 0 0;
   min-height: var(--row-height);
   display: grid;
@@ -159,7 +159,6 @@
 .truck-item {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto 44px;
-  grid-template-rows: 1fr 1fr;
   align-items: center;
   column-gap: 8px;
   padding: 4px 5px 4px 8px;
@@ -167,7 +166,6 @@
   border-radius: 12px;
   background: #0a1d13;
 }
-.truck-item-index, .truck-item-copy, .truck-item button { grid-row: 1 / 3; }
 .truck-item-index, .truck-client-avatar {
   display: grid;
   place-items: center;
@@ -180,10 +178,30 @@
 }
 .truck-item-index { font-size: var(--label); }
 .truck-item-copy strong { font-size: 1.04em; }
-.truck-item-weight, .truck-item-price { grid-column: 3; text-align: right; font-weight: 750; line-height: 1.15; }
+.truck-price-button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 6px;
+  min-height: 44px;
+  padding: 0 7px;
+  border: 1px solid #85e0a54d;
+  border-radius: 10px;
+  background: #142f20;
+  text-align: right;
+  color: var(--pr-ink);
+  font: inherit;
+  font-weight: 750;
+  line-height: 1.15;
+  cursor: pointer;
+}
+.truck-price-button svg { color: var(--pr-green); }
+.truck-item .truck-price-button svg { grid-row: 1 / 3; width: 17px; height: 17px; }
 .truck-item-weight { align-self: end; color: var(--pr-green); font-size: 1.1em; }
-.truck-item-price { font-size: .95em; }
-.truck-item button, .load-actions [data-action="clear"] {
+.truck-item-price { align-self: start; font-size: .95em; }
+.truck-price-button.is-manual { border-color: var(--pr-lime); background: #2d401d; }
+.truck-price-button.is-manual :is(svg, strong, .truck-item-price) { color: var(--pr-lime); }
+.truck-item [data-action="remove-item"], .load-actions [data-action="clear"] {
   height: 44px;
   padding: 0;
   color: var(--pr-red);
@@ -193,7 +211,6 @@
   font-size: 28px;
   cursor: pointer;
 }
-.truck-item button { grid-column: 4; }
 
 #truckDispatch .pr-pages { flex: none; font-size: 1em; }
 .pr-pages button:disabled { opacity: .55; }
@@ -234,8 +251,34 @@
 .truck-modal .pr-dialog-actions button { min-height: 52px; font-size: 1em; }
 #truckChosen { margin-right: auto; overflow-wrap: anywhere; }
 #truckApply { flex: none; }
-#truckConfirm { width: min(640px, calc(100vw - 24px)); }
-.truck-review { display: grid; gap: 12px; overflow-wrap: anywhere; }
+#truckConfirm { width: min(690px, calc(100vw - 24px)); }
+.truck-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--load-gap);
+  max-height: calc(100dvh - 22px);
+  overflow-wrap: anywhere;
+}
+.truck-review > :not(#truckPrices) { flex: none; }
+#truckPrices { display: contents; }
+#truckPricesTitle { margin: 0; font-size: 1em; }
+#truckPriceList {
+  flex: 0 1 auto;
+  height: calc(var(--price-count) * (var(--row-height) + 6px) - 5px);
+}
+.truck-product-price {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 12px;
+  background: var(--pr-panel);
+}
+.truck-product-price .truck-price-button { min-width: 8em; font-size: 1.08em; padding-inline: 12px; }
+.truck-product-price .pr-action-button { padding-inline: 9px; }
+#truckPrices[inert] > * { opacity: .6; }
+#truckDispatch .pdk-numeric-dialog :is(.pdk-hint, .pdk-value-wrap > span) { font-size: .95rem; }
+#truckDispatch .pdk-numeric-dialog .pdk-head h2 { overflow-wrap: anywhere; }
 #truckRecipient { font-size: 1.35em; }
 #truckPlate { color: var(--pr-muted); }
 #truckSummary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -244,13 +287,17 @@
 #truckPrompt { margin: 0; }
 #truckProceed.is-danger { background: var(--pr-red); color: #2f0b0b; }
 
+@media (max-width: 1200px) {
+  .truck-item-index { display: none; }
+  .truck-item { grid-template-columns: minmax(0, 1fr) auto 44px; column-gap: 5px; }
+  .truck-item .truck-price-button { column-gap: 3px; padding-inline: 4px; }
+  .truck-item .truck-item-copy small { font-size: min(var(--label), 15px); }
+}
+
 @media (max-width: 1160px) {
-  #truckKeyboard span, .load-actions [data-action="clear"] span, .load-active svg, .truck-item-index { display: none; }
+  #truckKeyboard span, .load-actions [data-action="clear"] span, .load-active svg { display: none; }
   .truck-scanner { grid-template-columns: auto minmax(296px, .9fr) minmax(0, 1fr); }
   .load-actions .pr-save-button { gap: 6px; padding-inline: 4px; }
-  .truck-item { grid-template-columns: minmax(0, 1fr) auto 44px; column-gap: 5px; }
-  .truck-item-weight, .truck-item-price { grid-column: 2; }
-  .truck-item button { grid-column: 3; }
   .load-select { padding-inline: 7px; gap: 6px; }
   .load-select strong { font-size: 1.15em; }
   .load-totals strong { font-size: 1.45em; }
@@ -272,7 +319,14 @@
   #truckDispatch.is-large { font-size: 18px; }
   .truck-load .truck-item-copy small { font-size: 14px; }
   .truck-item-weight { font-size: 1em; }
+  .truck-item .truck-price-button { font-size: min(1em, 16px); }
+  .truck-item { padding-inline: 4px; column-gap: 4px; }
   .load-destination > svg:first-child { display: none; }
+}
+
+@media (min-width: 850px) and (max-width: 900px) {
+  .truck-load .truck-item-copy small { font-size: 13px; }
+  .truck-item .truck-price-button { padding-inline: 3px; font-size: 15px; }
 }
 
 @media (min-width: 850px) and (max-height: 700px) {
@@ -281,6 +335,7 @@
   .load-select { min-height: 44px; }
   .load-actions .pr-save-button, #truckScanner { min-height: 46px; }
   .truck-editor { height: calc(100dvh - 24px); }
+  #truckSummary span { padding-block: 6px; }
 }
 
 @media (min-width: 850px) and (max-height: 560px) {
@@ -340,6 +395,9 @@
   .truck-editor { height: calc(100dvh - 24px); }
   .truck-editor .pr-dialog-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
   .truck-review .pr-dialog-actions { display: grid; grid-template-columns: 1fr 1.7fr; }
+  .truck-product-price { gap: 5px; padding-inline: 6px; }
+  .truck-product-price .truck-price-button { min-width: 0; font-size: 1em; padding-inline: 6px; }
+  .truck-product-price .pr-action-button span { display: none; }
   .truck-modal .pr-dialog-actions button { padding: 5px; }
   .truck-modal h2 { font-size: 1.15em; }
   #truckDispatch .pdk-numeric-dialog .pdk-value { font-size: min(6.5dvh, 7.5vw); }

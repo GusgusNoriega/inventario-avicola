@@ -118,10 +118,20 @@ class ProductDispatchTruckService
                 $data['items'],
                 true,
             );
+            $prices = $this->priceOverrides($data['price_overrides'] ?? []);
+            $unknown = array_diff(array_keys($prices), $receptions->pluck('producto_despacho_id')->all());
+            if ($unknown !== []) {
+                $index = array_key_first($unknown);
+                throw ValidationException::withMessages([
+                    "price_overrides.{$index}.product_id" => 'Solo puedes cambiar precios de productos de esta carga.',
+                ]);
+            }
+
             $prepared = $receptions->map(
                 fn (ProductDispatchReception $reception): array => $this->prepareReception(
                     $reception,
                     $dispatchTime,
+                    $prices[$reception->producto_despacho_id] ?? null,
                 ),
             );
             $totals = $this->totals($prepared);
@@ -172,9 +182,9 @@ class ProductDispatchTruckService
                     'producto_nombre_snapshot' => $weighing['reception']->producto_nombre_snapshot,
                     'variacion_nombre_snapshot' => null,
                     'modo_precio_snapshot' => $weighing['price_mode'],
-                    'precio_catalogo_snapshot' => $weighing['unit_price'],
+                    'precio_catalogo_snapshot' => $weighing['catalog_price'],
                     'precio_venta_snapshot' => $weighing['unit_price'],
-                    'origen_precio' => PesadaDespachoProducto::PRICE_CATALOG,
+                    'origen_precio' => $weighing['price_origin'],
                     'cantidad' => 1,
                     'origen_peso' => PesadaDespachoProducto::WEIGHT_RECEPTION,
                     'peso_leido_kg' => $weighing['read_weight_kg'],
@@ -211,6 +221,9 @@ class ProductDispatchTruckService
                         'numero' => $weighing->numero,
                         'recepcion_id' => $weighing->recepcion_id,
                         'producto_id' => $weighing->producto_despacho_id,
+                        'precio_catalogo' => $weighing->precio_catalogo_snapshot,
+                        'precio_venta' => $weighing->precio_venta_snapshot,
+                        'origen_precio' => $weighing->origen_precio,
                         'peso_neto_kg' => $weighing->peso_neto_kg,
                         'importe' => $weighing->importe,
                     ])->values()->all(),
@@ -288,29 +301,58 @@ class ProductDispatchTruckService
         });
     }
 
-    /** @param  array<string, mixed>  $item */
-    private function prepareReception(ProductDispatchReception $reception, CarbonImmutable $dispatchTime): array
+    /**
+     * @param  list<array{product_id: int, unit_price: numeric}>  $overrides
+     * @return array<int, string>
+     */
+    private function priceOverrides(array $overrides): array
     {
-        $priceMode = (string) $reception->producto->modo_precio;
-        $unitPrice = round((float) $reception->producto->precio_venta, 4, PHP_ROUND_HALF_UP);
-        $readWeight = round((float) $reception->peso_kg, 3, PHP_ROUND_HALF_UP);
-        $netWeight = $readWeight;
-        $amountBase = $priceMode === ProductoDespacho::PRICE_MODE_KG ? $netWeight : 1;
-        $amount = round($amountBase * $unitPrice, 2, PHP_ROUND_HALF_UP);
+        $prices = [];
+        foreach ($overrides as $override) {
+            $prices[(int) $override['product_id']] = bcadd((string) $override['unit_price'], '0', 4);
+        }
+
+        return $prices;
+    }
+
+    public function labelAmount(ProductDispatchReception $reception, ?string $manualPrice = null): string
+    {
+        $unitPrice = $manualPrice ?? $reception->producto->precio_venta;
+        $amountBase = $reception->producto->modo_precio === ProductoDespacho::PRICE_MODE_KG
+            ? $reception->peso_kg
+            : '1';
+
+        // Conserva los tres decimales del peso y los cuatro del precio antes de redondear cada etiqueta.
+        return bcadd(bcmul($amountBase, $unitPrice, 7), '0.005', 2);
+    }
+
+    /** @return array<string, mixed> */
+    private function prepareReception(
+        ProductDispatchReception $reception,
+        CarbonImmutable $dispatchTime,
+        ?string $manualPrice,
+    ): array {
+        $catalogPrice = $reception->producto->precio_venta;
+        $unitPrice = $manualPrice ?? $catalogPrice;
+        $amount = $this->labelAmount($reception, $manualPrice);
 
         if ($amount < 0.01) {
             throw ValidationException::withMessages([
-                'items' => 'El total del ticket debe ser mayor o igual a 0.01.',
+                'items' => "El precio de {$reception->producto_nombre_snapshot} debe generar al menos 0.01 por etiqueta.",
             ]);
         }
 
         return [
             'reception' => $reception,
             'product' => $reception->producto,
-            'price_mode' => $priceMode,
+            'price_mode' => $reception->producto->modo_precio,
+            'catalog_price' => $catalogPrice,
             'unit_price' => $unitPrice,
-            'read_weight_kg' => $readWeight,
-            'net_weight_kg' => $netWeight,
+            'price_origin' => $unitPrice === $catalogPrice
+                ? PesadaDespachoProducto::PRICE_CATALOG
+                : PesadaDespachoProducto::PRICE_MANUAL,
+            'read_weight_kg' => $reception->peso_kg,
+            'net_weight_kg' => $reception->peso_kg,
             'amount' => $amount,
             'weighed_at' => $dispatchTime,
         ];
@@ -320,7 +362,10 @@ class ProductDispatchTruckService
     private function totals(Collection $prepared): array
     {
         $readWeight = round((float) $prepared->sum('read_weight_kg'), 3, PHP_ROUND_HALF_UP);
-        $amount = round((float) $prepared->sum('amount'), 2, PHP_ROUND_HALF_UP);
+        $amount = $prepared->reduce(
+            fn (string $sum, array $line): string => bcadd($sum, $line['amount'], 2),
+            '0.00',
+        );
 
         if ($readWeight > self::MAX_TOTAL_WEIGHT_KG) {
             throw ValidationException::withMessages([
@@ -426,15 +471,19 @@ class ProductDispatchTruckService
     public function assertSameDraft(TicketDespachoProducto $ticket, array $data): void
     {
         // El reintento se compara con la venta original, incluso si cambió el catálogo.
+        $prices = $this->priceOverrides($data['price_overrides'] ?? []);
         $matches = $ticket->numero_lista === (int) $data['list_number']
             && (int) $ticket->cliente_id === (int) ($data['client_id'] ?? 0)
             && $ticket->referencia_camion === ($data['truck_reference'] ?? null)
             && $ticket->pesadas->count() === count($data['items'])
-            && $ticket->pesadas->every(function (PesadaDespachoProducto $weighing, int $index) use ($data): bool {
+            && ! array_diff(array_keys($prices), $ticket->pesadas->pluck('producto_despacho_id')->all())
+            && $ticket->pesadas->every(function (PesadaDespachoProducto $weighing, int $index) use ($data, $prices): bool {
                 $item = $data['items'][$index];
+                $unitPrice = $prices[$weighing->producto_despacho_id] ?? $weighing->precio_catalogo_snapshot;
 
                 return ProductReceptionBarcode::forId((int) $weighing->recepcion_id) === $item['barcode']
-                    && $this->priceMatches($item, $weighing->modo_precio_snapshot, $weighing->precio_venta_snapshot);
+                    && $this->priceMatches($item, $weighing->modo_precio_snapshot, $weighing->precio_catalogo_snapshot)
+                    && $unitPrice === $weighing->precio_venta_snapshot;
             });
         abort_unless($matches, 409, 'Esta lista ya se despachó con otros datos. Revisa el ticket guardado.');
     }

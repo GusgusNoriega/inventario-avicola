@@ -16,6 +16,8 @@ class StoreProductDispatchTruckTicketRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
+        $unitPrice = ['required', 'numeric', 'decimal:0,4', 'gt:0', 'max:9999999999.9999'];
+
         return [
             'draft_id' => ['required', 'uuid'],
             'list_number' => ['required', 'integer', 'between:1,3'],
@@ -28,7 +30,11 @@ class StoreProductDispatchTruckTicketRequest extends FormRequest
                 ProductoDespacho::PRICE_MODE_KG,
                 ProductoDespacho::PRICE_MODE_UNIT,
             ])],
-            'items.*.unit_price' => ['required', 'numeric', 'decimal:0,4', 'gt:0', 'max:9999999999.9999'],
+            'items.*.unit_price' => $unitPrice,
+            'price_overrides' => ['sometimes', 'array', 'list', 'max:100'],
+            'price_overrides.*' => ['required', 'array:product_id,unit_price'],
+            'price_overrides.*.product_id' => ['required', 'integer', 'min:1', 'distinct'],
+            'price_overrides.*.unit_price' => $unitPrice,
         ];
     }
 
@@ -50,6 +56,17 @@ class StoreProductDispatchTruckTicketRequest extends FormRequest
             'items.*.price_mode.in' => 'El modo de precio no es válido.',
             'items.*.unit_price.decimal' => 'El precio admite hasta cuatro decimales.',
             'items.*.unit_price.gt' => 'El precio debe ser mayor que cero.',
+            'price_overrides.array' => 'Los precios manuales deben enviarse en una lista.',
+            'price_overrides.list' => 'Los precios manuales deben enviarse en una lista.',
+            'price_overrides.max' => 'Solo se pueden ajustar los precios de hasta 100 productos.',
+            'price_overrides.*.array' => 'Indica solo el producto y su precio manual.',
+            'price_overrides.*.product_id.required' => 'Indica a qué producto se aplica el precio.',
+            'price_overrides.*.product_id.distinct' => 'Cada producto admite un solo precio por ticket.',
+            'price_overrides.*.unit_price.required' => 'Indica el precio del producto.',
+            'price_overrides.*.unit_price.numeric' => 'Ingresa un precio válido.',
+            'price_overrides.*.unit_price.decimal' => 'El precio admite hasta cuatro decimales.',
+            'price_overrides.*.unit_price.gt' => 'El precio debe ser mayor que cero.',
+            'price_overrides.*.unit_price.max' => 'El precio supera el máximo permitido.',
         ];
     }
 }

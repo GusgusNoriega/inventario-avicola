@@ -1,5 +1,5 @@
 import { apiRequest } from "./api-client.js";
-import { createUuid, escapeHtml, formatMoney as dispatchMoney } from "./despacho-productos-despacho-utils.js";
+import { createUuid, currencyLabel, escapeHtml, formatMoney as dispatchMoney, priceModeLabel } from "./despacho-productos-despacho-utils.js";
 import { bindProductDispatchNumericKeypad } from "./despacho-productos-keyboards.js";
 import { claimDispatchStation } from "./dispatch-integrity.js";
 import { bindReceptionPager } from "./product-dispatch-reception-pager.js";
@@ -32,6 +32,9 @@ const elements = {
   recipient: document.querySelector("#truckRecipient"),
   plate: document.querySelector("#truckPlate"),
   summary: document.querySelector("#truckSummary"),
+  prices: document.querySelector("#truckPrices"),
+  priceList: document.querySelector("#truckPriceList"),
+  unitPrice: document.querySelector("#truckUnitPrice"),
   prompt: document.querySelector("#truckPrompt"),
   proceed: document.querySelector("#truckProceed")
 };
@@ -40,6 +43,7 @@ const loadCards = [...root.querySelectorAll(".truck-load")];
 const loadItems = loadCards.map((card) => card.querySelector(".load-items"));
 const showLoadPages = [];
 let showClientPages;
+let showPricePages;
 
 const state = {
   branch: null,
@@ -54,6 +58,7 @@ const state = {
   destinationLoad: null,
   destinationClient: null,
   pendingAction: null,
+  priceEditor: null,
   lastTicket: null,
   stationOwner: null,
   storageKey: "",
@@ -67,6 +72,15 @@ const numericKeypad = bindProductDispatchNumericKeypad({
     maxLength: 13,
     onCommit: (value) => {
       enqueueBarcode(value);
+    }
+  }, {
+    input: elements.unitPrice,
+    mode: "decimal",
+    decimalPlaces: 4,
+    maxLength: 10,
+    valueName: "precio",
+    onCommit: (value) => {
+      if (state.priceEditor) applyPrice(state.priceEditor, value);
     }
   }]
 });
@@ -85,6 +99,11 @@ function formatMoney(value) {
   return dispatchMoney(value, state.currency);
 }
 
+function formatPrice(value) {
+  const price = value.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  return `${currencyLabel(state.currency)} ${price}`;
+}
+
 function setMessage(message, tone = "") {
   elements.message.textContent = String(message || "");
   elements.message.className = `truck-message${tone ? ` is-${tone}` : ""}`;
@@ -95,12 +114,21 @@ function errorMessage(error, fallback) {
 }
 
 function createLoad(number, saved = {}) {
+  const items = Array.isArray(saved.items) ? saved.items.filter((item) => item?.barcode).map(normalizeItem) : [];
+  const priceOverrides = {};
+  for (const { product_id } of items) {
+    const price = Number(saved.priceOverrides?.[product_id]);
+    if (product_id > 0 && price >= 0.0001 && price <= 9999999999.9999 && Number(price.toFixed(4)) === price) {
+      priceOverrides[product_id] = price;
+    }
+  }
   return {
     number,
     draftId: typeof saved.draftId === "string" && saved.draftId ? saved.draftId : createUuid(),
     clientId: saved.clientId ? Number(saved.clientId) : null,
     truckReference: String(saved.truckReference || "").trim(),
-    items: Array.isArray(saved.items) ? saved.items.filter((item) => item?.barcode).map(normalizeItem) : []
+    items,
+    priceOverrides
   };
 }
 
@@ -186,16 +214,31 @@ function destinationLabel(load) {
   return load.clientId ? selectedClient(load)?.name || "Cliente no disponible" : "Venta al público";
 }
 
-function itemAmount(item) {
-  if (Number.isFinite(Number(item.amount))) return Number(item.amount);
-  return (item.price_mode === "POR_KG" ? Number(item.weight_kg) : 1) * Number(item.unit_price);
+function itemCents(load, item) {
+  const price = load.priceOverrides[item.product_id];
+  if (price === undefined) return Math.round(item.amount * 100);
+  // Redondear cada etiqueta a centavos antes de sumar, incluso en los medios centavos.
+  const grams = item.price_mode === "POR_KG" ? Math.round(item.weight_kg * 1000) : 1000;
+  const scaled = BigInt(grams) * BigInt(Math.round(price * 10000));
+  return Number((scaled + 50000n) / 100000n);
 }
 
 function loadTotals(load) {
   return {
     weight: load.items.reduce((total, item) => total + (Number(item.weight_kg) || 0), 0),
-    amount: load.items.reduce((total, item) => total + itemAmount(item), 0)
+    amount: load.items.reduce((total, item) => total + itemCents(load, item), 0) / 100
   };
+}
+
+function productPrices(load) {
+  const products = new Map();
+  for (const item of load.items) {
+    if (!products.has(item.product_id)) {
+      products.set(item.product_id, { item, count: 0, price: load.priceOverrides[item.product_id] });
+    }
+    products.get(item.product_id).count++;
+  }
+  return [...products.values()];
 }
 
 function persist() {
@@ -207,14 +250,35 @@ function persist() {
   }
 }
 
+function priceButton(item, price, content) {
+  const label = `Cambiar precio de ${item.product_name}, ${formatPrice(price ?? item.unit_price)} ${priceModeLabel(item.price_mode)}`;
+  return `<button type="button" class="truck-price-button${price !== undefined ? " is-manual" : ""}" data-action="edit-price" data-barcode="${item.barcode}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" aria-haspopup="dialog" aria-controls="pddNumericKeypad">
+    <svg aria-hidden="true"><use href="#priceIcon"/></svg>${content}
+  </button>`;
+}
+
 function loadItemMarkup(item) {
   return `<article class="truck-item">
     <span class="truck-item-index" aria-hidden="true">${item.position}</span>
     <span class="truck-item-copy"><strong>${escapeHtml(item.product_name)}</strong><small title="${escapeHtml(item.code)}">${escapeHtml(item.barcode)}</small></span>
-    <span class="truck-item-weight">${escapeHtml(formatWeight(item.weight_kg))}</span>
-    <span class="truck-item-price">${escapeHtml(formatMoney(itemAmount(item)))}</span>
+    ${priceButton(item, item.priceOverride, `<span class="truck-item-weight">${escapeHtml(formatWeight(item.weight_kg))}</span>
+      <span class="truck-item-price">${escapeHtml(formatMoney(item.cents / 100))}</span>`)}
     <button type="button" data-action="remove-item" data-barcode="${escapeHtml(item.barcode)}" aria-label="Quitar ${escapeHtml(item.product_name)}, etiqueta ${item.position}"><span aria-hidden="true">×</span></button>
   </article>`;
+}
+
+function productPriceMarkup({ item, count, price }) {
+  const restore = `Restablecer precio de ${item.product_name} a ${formatPrice(item.unit_price)}`;
+  return `<div class="truck-product-price">
+    <span class="truck-item-copy">
+      <strong>${escapeHtml(item.product_name)}</strong>
+      <small>${count} ${count === 1 ? "etiqueta" : "etiquetas"} · ${priceModeLabel(item.price_mode)}</small>
+    </span>
+    ${priceButton(item, price, `<strong>${escapeHtml(formatPrice(price ?? item.unit_price))}</strong>`)}
+    ${price !== undefined ? `<button type="button" class="pr-action-button" data-action="restore-price" data-barcode="${item.barcode}" aria-label="${escapeHtml(restore)}" title="${escapeHtml(restore)}">
+      <svg aria-hidden="true"><use href="#restoreIcon"/></svg><span>Restablecer</span>
+    </button>` : ""}
+  </div>`;
 }
 
 function renderLoadItems(index, reset = false) {
@@ -222,7 +286,9 @@ function renderLoadItems(index, reset = false) {
   if (!load) return;
   const hint = index === state.activeLoad ? "Escanea la primera etiqueta" : "Toca para seleccionar";
   showLoadPages[index](
-    load.items.map((item, i) => ({ ...item, position: i + 1 })).reverse(),
+    load.items.map((item, i) => ({
+      ...item, position: i + 1, cents: itemCents(load, item), priceOverride: load.priceOverrides[item.product_id]
+    })).reverse(),
     `<p class="truck-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#scanIcon"/></svg><span>${hint}</span></p>`,
     { reset }
   );
@@ -293,7 +359,8 @@ function render() {
     elements.applyDestination.disabled = Boolean(selected.clientId && !selectedClient(selected));
   }
   if (elements.confirm.open) {
-    elements.confirm.querySelectorAll("button").forEach(button => { button.disabled = state.saving; });
+    elements.prices.inert = state.saving;
+    elements.confirm.querySelectorAll("[data-close], #truckProceed").forEach(button => { button.disabled = state.saving; });
   }
 }
 
@@ -385,16 +452,44 @@ function applyDestination() {
   setMessage(`Carga ${load.number} · ${destinationLabel(load)}`, "success");
 }
 
-function openConfirmation(index, action) {
+function editPrice(index, button) {
   const load = state.loads[index];
-  if (!load.items.length || (action === "save" && state.printing)) return;
-  const totals = loadTotals(load);
-  const clearing = action === "clear";
-  state.pendingAction = { index, action };
+  const item = load.items.find(row => row.barcode === button.dataset.barcode);
+  if (!item?.product_id || state.saving || state.queue.length || !ownsStation()) return;
+  const editor = { index, item };
+  if (button.dataset.action === "restore-price") {
+    applyPrice(editor, item.unit_price);
+    return;
+  }
+  state.priceEditor = editor;
   elements.scanner.value = "";
-  elements.confirmTitle.textContent = `${clearing ? "Vaciar" : "Confirmar"} carga ${load.number}`;
-  elements.recipient.textContent = destinationLabel(load);
-  elements.plate.textContent = load.truckReference || "Sin placa o referencia";
+  const rows = load.items.filter(row => row.product_id === item.product_id);
+  // Hasta la etiqueta más liviana debe sumar al menos un centavo al redondear.
+  const minGrams = item.price_mode === "POR_KG" ? Math.min(...rows.map(row => Math.round(row.weight_kg * 1000))) : 1000;
+  const input = elements.unitPrice;
+  input.min = String(Math.ceil(50000 / minGrams) / 10000);
+  input.value = String(load.priceOverrides[item.product_id] ?? item.unit_price);
+  input.dataset.pddKeypadLabel = item.product_name;
+  input.dataset.pddKeypadValueLabel = `Precio ${priceModeLabel(item.price_mode)} (${currencyLabel(state.currency)})`;
+  input.dataset.pddKeypadHint = `Se aplica a ${rows.length} ${rows.length === 1 ? "etiqueta" : "etiquetas"} de la carga ${load.number} · Catálogo ${formatPrice(item.unit_price)}`;
+  numericKeypad.open(input);
+}
+
+function applyPrice({ index, item }, price) {
+  const load = state.loads[index];
+  if (state.saving || !ownsStation() || !load.items.includes(item)) return;
+  if (price === item.unit_price) delete load.priceOverrides[item.product_id];
+  else load.priceOverrides[item.product_id] = price;
+  persist();
+  renderLoadItems(index);
+  if (elements.confirm.open) renderReview(load, false);
+  render();
+  setMessage(`Carga ${load.number} · ${item.product_name} · ${formatPrice(price)} ${priceModeLabel(item.price_mode)}`, "success");
+}
+
+function renderReview(load, reset = true) {
+  const clearing = state.pendingAction.action === "clear";
+  const totals = loadTotals(load);
   elements.summary.innerHTML = `<span><b>${load.items.length}</b>${load.items.length === 1 ? "Etiqueta" : "Etiquetas"}</span>
     <span><b>${escapeHtml(formatWeight(totals.weight))}</b>Peso</span>
     <span><b>${escapeHtml(formatMoney(totals.amount))}</b>Importe</span>`;
@@ -402,9 +497,27 @@ function openConfirmation(index, action) {
   elements.prompt.textContent = clearing
     ? "Se quitarán las etiquetas y el destino de esta carga. Podrás volver a escanearlas."
     : "Se registrará el despacho y se imprimirá el ticket mayorista.";
+  elements.prices.hidden = clearing;
+  if (!clearing) {
+    const products = productPrices(load);
+    elements.priceList.style.setProperty("--price-count", products.length);
+    showPricePages(products, "", { reset });
+  }
+}
+
+function openConfirmation(index, action) {
+  const load = state.loads[index];
+  if (!load.items.length || (action === "save" && state.printing)) return;
+  const clearing = action === "clear";
+  state.pendingAction = { index, action };
+  elements.scanner.value = "";
+  elements.confirmTitle.textContent = `${clearing ? "Vaciar" : "Confirmar"} carga ${load.number}`;
+  elements.recipient.textContent = destinationLabel(load);
+  elements.plate.textContent = load.truckReference || "Sin placa o referencia";
   elements.proceed.classList.toggle("is-danger", clearing);
   elements.proceed.textContent = clearing ? "Vaciar carga" : "Confirmar e imprimir";
   elements.confirm.showModal();
+  renderReview(load);
   render();
 }
 
@@ -453,6 +566,12 @@ async function confirmAction() {
     setMessage(`Carga ${load.number} vaciada.`);
     return;
   }
+  const invalid = load.items.find(item => itemCents(load, item) < 1);
+  if (invalid) {
+    elements.prompt.classList.add("is-error");
+    elements.prompt.textContent = `Ajusta el precio de ${invalid.product_name}. Cada etiqueta debe sumar al menos 0.01.`;
+    return;
+  }
   state.saving = true;
   elements.prompt.classList.remove("is-error");
   elements.prompt.textContent = `Guardando la carga ${load.number}…`;
@@ -468,6 +587,12 @@ async function confirmAction() {
       unit_price: Number(item.unit_price).toFixed(4)
     }))
   };
+  const overrides = Object.entries(load.priceOverrides);
+  if (overrides.length) {
+    payload.price_overrides = overrides.map(([id, price]) => ({
+      product_id: Number(id), unit_price: price.toFixed(4)
+    }));
+  }
   try {
     const response = await apiRequest(`${apiBase}/camiones/tickets`, {
       method: "POST",
@@ -479,7 +604,12 @@ async function confirmAction() {
         || ticket.draft_id !== payload.draft_id || ticket.list_number !== payload.list_number
         || (ticket.client?.id ?? null) !== payload.client_id
         || ticket.weighings?.length !== payload.items.length
-        || !payload.items.every((item, i) => item.barcode === ticket.weighings[i]?.barcode)) {
+        || !load.items.every((item, i) => {
+          const line = ticket.weighings[i];
+          const price = load.priceOverrides[item.product_id];
+          return item.barcode === line?.barcode && (price === undefined
+            || (Number(line.unit_price) === price && Math.round(line.amount * 100) === itemCents(load, item)));
+        })) {
       throw new Error("El ticket recibido no coincide con la carga. Verifica el historial antes de reintentar.");
     }
     resetLoad(index);
@@ -546,7 +676,34 @@ function bindScanner() {
     elements.scanner.value = "";
     numericKeypad.open(elements.digits);
   });
-  document.querySelector("#pddNumericKeypad").addEventListener("close", focusScanner);
+  // Un lector USB también escribe en el teclado de precios. Descartar sus 13
+  // dígitos antes de que el Enter del lector confirme un precio truncado.
+  const keypad = document.querySelector("#pddNumericKeypad");
+  let priceDigits = 0;
+  let lastPriceDigitAt = 0;
+  keypad.addEventListener("keydown", (event) => {
+    if (!state.priceEditor) return;
+    const suffix = priceDigits >= 13 && ["Enter", "Tab"].includes(event.key);
+    if (/^\d$/.test(event.key)) {
+      if (event.timeStamp - lastPriceDigitAt > 500) priceDigits = 0;
+      lastPriceDigitAt = event.timeStamp;
+      priceDigits++;
+    } else {
+      priceDigits = 0;
+    }
+    if (priceDigits < 13 && !suffix) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (priceDigits !== 13) return;
+    numericKeypad.open(elements.unitPrice);
+    document.querySelector("#pddNumericKeypadMessage").textContent = "Lectura ignorada. Cierra el teclado para escanear.";
+  }, true);
+  keypad.addEventListener("click", () => { priceDigits = 0; });
+  keypad.addEventListener("close", () => {
+    priceDigits = 0;
+    state.priceEditor = null;
+    focusScanner();
+  });
 }
 
 function bindEvents() {
@@ -569,9 +726,15 @@ function bindEvents() {
         openDestination(index);
       } else if (action === "save" || action === "clear") {
         openConfirmation(index, action);
+      } else if (action === "edit-price") {
+        editPrice(index, button);
       } else if (action === "remove-item") {
         const load = state.loads[index];
+        const removed = load.items.find(item => item.barcode === button.dataset.barcode);
         load.items = load.items.filter(item => item.barcode !== button.dataset.barcode);
+        if (removed && !load.items.some(item => item.product_id === removed.product_id)) {
+          delete load.priceOverrides[removed.product_id];
+        }
         persist();
         renderLoadItems(index);
         render();
@@ -599,6 +762,10 @@ function bindEvents() {
     render();
   });
   elements.applyDestination.addEventListener("click", applyDestination);
+  elements.priceList.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-action]");
+    if (button && state.pendingAction?.action === "save") editPrice(state.pendingAction.index, button);
+  });
   elements.proceed.addEventListener("click", () => void confirmAction());
   root.addEventListener("click", (event) => {
     const close = event.target.closest("[data-close]");
@@ -657,6 +824,7 @@ for (let index = 0; index < loadItems.length; index += 1) {
   showLoadPages[index] = bindReceptionPager(loadItems[index], loadItemMarkup);
 }
 showClientPages = bindReceptionPager(elements.clients, clientMarkup);
+showPricePages = bindReceptionPager(elements.priceList, productPriceMarkup);
 bindEvents();
 state.stationOwner = await claimDispatchStation("productos-camiones");
 void load();

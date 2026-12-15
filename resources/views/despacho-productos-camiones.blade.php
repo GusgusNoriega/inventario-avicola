@@ -15,6 +15,8 @@
     <symbol id="printIcon" viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 12h1"/></symbol>
     <symbol id="scanIcon" viewBox="0 0 24 24"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M6 8v8m3-8v8m4-8v8m2-8v8m3-8v8"/></symbol>
     <symbol id="clientIcon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></symbol>
+    <symbol id="priceIcon" viewBox="0 0 24 24"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></symbol>
+    <symbol id="restoreIcon" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 9"/></symbol>
   </svg>
 
   <main id="truckDispatch" class="pr-shell" data-user-id="{{ auth()->id() }}">
@@ -131,7 +133,12 @@
         </header>
         <strong id="truckRecipient"></strong>
         <span id="truckPlate"></span>
-        <div id="truckSummary"></div>
+        <div id="truckSummary" aria-live="polite"></div>
+        <section id="truckPrices" aria-labelledby="truckPricesTitle" hidden>
+          <h3 id="truckPricesTitle">Toca el precio del producto para cambiarlo</h3>
+          <div id="truckPriceList"></div>
+          <x-product-reception-pager target="truckPriceList" label="Precios por producto" />
+        </section>
         <p id="truckPrompt" role="status"></p>
         <footer class="pr-dialog-actions">
           <button type="button" class="pr-dialog-cancel" data-close>Cancelar</button>
@@ -139,6 +146,7 @@
         </footer>
       </div>
     </dialog>
+    <input id="truckUnitPrice" type="number" hidden readonly required inputmode="none" virtualkeyboardpolicy="manual" data-pdd-keyboard="numeric" min="0.0001" max="9999999999.9999" step="0.0001" data-pdd-keypad-confirm-label="Aplicar precio">
     @include('partials.product-dispatch-keyboards')
   </main>
   <script type="module" src="{{ asset('js/despacho-productos-camiones.js') }}?v={{ filemtime(public_path('js/despacho-productos-camiones.js')) }}"></script>

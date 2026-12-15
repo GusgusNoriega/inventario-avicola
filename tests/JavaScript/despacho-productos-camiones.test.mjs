@@ -3,11 +3,11 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import vm from "node:vm";
-import { createUuid, escapeHtml, formatMoney as dispatchMoney } from "../../public/js/despacho-productos-despacho-utils.js";
+import { createUuid, currencyLabel, escapeHtml, formatMoney as dispatchMoney, priceModeLabel } from "../../public/js/despacho-productos-despacho-utils.js";
 
 const source = readFileSync(new URL("../../public/js/despacho-productos-camiones.js", import.meta.url), "utf8");
 const [first, second, third] = ["9900000000011", "9900000000028", "9900000000035"];
-const item = barcode => ({ barcode, product_name: "Pavo", weight_kg: 1.125, unit_price: 2, amount: 2.25 });
+const item = barcode => ({ barcode, product_id: 1, product_name: "Pavo", weight_kg: 1.125, unit_price: 2, amount: 2.25 });
 
 // Ejercita los controladores de la vista con respuestas de red diferidas y sin impresora real.
 async function fixture(saved = [], preferences = new Map(), userId = "42") {
@@ -18,6 +18,7 @@ async function fixture(saved = [], preferences = new Map(), userId = "42") {
     const classes = new Set();
     return {
       value: "", dataset: {},
+      style: { setProperty() {} },
       classList: {
         toggle: (name, value) => value ? classes.add(name) : classes.delete(name),
         contains: name => classes.has(name),
@@ -50,7 +51,7 @@ async function fixture(saved = [], preferences = new Map(), userId = "42") {
   const printed = [];
   let commit;
   const context = {
-    document, window: { setInterval() {} }, createUuid, escapeHtml, dispatchMoney,
+    document, window: { setInterval() {} }, createUuid, currencyLabel, escapeHtml, dispatchMoney, priceModeLabel,
     claimDispatchStation: async () => () => true,
     localStorage: {
       getItem: key => key.includes("truck-v1-") ? JSON.stringify(saved) : preferences.get(key),
@@ -60,8 +61,10 @@ async function fixture(saved = [], preferences = new Map(), userId = "42") {
       }
     },
     bindProductDispatchNumericKeypad({ inputs }) {
-      commit = inputs[0].onCommit;
-      return { open: () => get("pddNumericKeypad").showModal() };
+      return { open(input) {
+        commit = inputs.find(binding => binding.input === input).onCommit;
+        get("pddNumericKeypad").showModal();
+      } };
     },
     bindReceptionPager: (grid, render) => (items, empty) => {
       grid.innerHTML = items.length ? items.map(render).join("") : empty;
@@ -93,8 +96,17 @@ async function fixture(saved = [], preferences = new Map(), userId = "42") {
     const targets = { button, ".truck-item": row };
     cards[index].emit("click", { target: { closest: selector => targets[selector] ?? null } });
   }
+  function reviewPrice(barcode, action = "edit-price") {
+    get("truckPriceList").emit("click", { target: { closest: () => ({ dataset: { action, barcode } }) } });
+  }
+  function setPrice(price) {
+    assert.equal(get("pddNumericKeypad").open, true);
+    commit(price);
+    get("pddNumericKeypad").close();
+  }
   return {
-    get, cards, requests, printed, commit, tap, key, scan: value => [...value].forEach(key),
+    get, cards, requests, printed, commit: value => commit(value), reviewPrice, setPrice, tap, key,
+    scan: value => [...value].forEach(key),
     focused: () => focused, drafts: () => saved
   };
 }
@@ -219,6 +231,107 @@ test("un fallo de guardado permite reintentar el mismo borrador y reimprimir sin
   assert.equal(requests.length, 2);
   assert.deepEqual(printed.map(ticket => ticket.id), [18, 18]);
   assert.equal(focused(), get("truckScanner"));
+});
+
+test("un precio por producto alcanza escaneos anteriores y nuevos, solo en su carga y redondeando cada pesada", async () => {
+  const egg = { ...item(third), product_id: 7, product_name: "Huevo", price_mode: "POR_UNIDAD", unit_price: 4, amount: 4 };
+  const view = await fixture([{ items: [item(first), egg] }, { items: [item("9900000000042")] }]);
+  const { tap, get, cards, scan, requests, drafts, focused } = view;
+  tap(0, "edit-price", first);
+  assert.equal(get("truckUnitPrice").value, "2");
+  assert.match(get("truckUnitPrice").dataset.pddKeypadValueLabel, /por kg/);
+  view.setPrice(2.12);
+  assert.equal(focused(), get("truckScanner"));
+  assert.equal(cards[0].querySelector("[data-amount]").textContent, "S/ 6.39");
+  assert.equal(cards[1].querySelector("[data-amount]").textContent, "S/ 2.25");
+  scan(second);
+  requests[0].resolve({ data: item(second) });
+  await settle();
+  assert.equal(cards[0].querySelector("[data-amount]").textContent, "S/ 8.78");
+  assert.equal(cards[0].querySelector(".load-items").innerHTML.match(/is-manual/g).length, 2);
+  assert.deepEqual(drafts()[0].items.map(row => row.unit_price), [2, 4, 2]);
+
+  const restored = await fixture(drafts());
+  restored.tap(0, "save");
+  assert.match(restored.get("truckSummary").innerHTML, /8\.78/);
+  assert.equal(restored.get("truckPriceList").innerHTML.match(/data-action="edit-price"/g).length, 2);
+  assert.match(restored.get("truckPriceList").innerHTML, /2 etiquetas · por kg/);
+  restored.reviewPrice(third);
+  assert.match(restored.get("truckUnitPrice").dataset.pddKeypadValueLabel, /por unidad/);
+  restored.setPrice(6.1234);
+  assert.match(restored.get("truckSummary").innerHTML, /10\.90/);
+  assert.match(restored.get("truckPriceList").innerHTML, /6\.1234/);
+  restored.get("truckProceed").emit("click");
+  const { body, resolve } = restored.requests[0];
+  assert.deepEqual(body.price_overrides, [
+    { product_id: 1, unit_price: "2.1200" }, { product_id: 7, unit_price: "6.1234" }
+  ]);
+  assert.deepEqual(body.items.map(row => row.unit_price), ["2.0000", "4.0000", "2.0000"]);
+  resolve({ data: {
+    id: 8, station: 3, code: "CM-8", dispatch_type: "CAMIONES", draft_id: body.draft_id, list_number: 1,
+    weighings: body.items.map(({ barcode }) => barcode === third
+      ? { barcode, unit_price: 6.1234, amount: 6.12 }
+      : { barcode, unit_price: 2.12, amount: 2.39 })
+  } });
+  await settle();
+  restored.get("truckReprint").emit("click");
+  assert.deepEqual(restored.printed.map(ticket => ticket.weighings[1].unit_price), [6.1234, 6.1234]);
+  assert.deepEqual(restored.drafts()[0].priceOverrides, {});
+});
+
+test("cancelar el teclado conserva el precio y restablecer recupera el catálogo en todas las etiquetas", async () => {
+  const { tap, get, reviewPrice, setPrice, drafts, requests } = await fixture([{ items: [item(first), item(second)] }]);
+  tap(0, "save");
+  reviewPrice(first);
+  assert.match(get("truckUnitPrice").dataset.pddKeypadHint, /2 etiquetas/);
+  setPrice(5);
+  reviewPrice(first);
+  assert.equal(get("truckUnitPrice").value, "5");
+  get("pddNumericKeypad").close();
+  assert.deepEqual(drafts()[0].priceOverrides, { 1: 5 });
+  reviewPrice(first, "restore-price");
+  assert.deepEqual(drafts()[0].priceOverrides, {});
+  assert.match(get("truckSummary").innerHTML, /4\.50/);
+  get("truckProceed").emit("click");
+  assert.equal(requests[0].body.price_overrides, undefined);
+});
+
+test("un código de 13 dígitos y su Enter se descartan al editar el precio", async () => {
+  const { tap, get, drafts, requests } = await fixture([{ items: [item(first)] }]);
+  tap(0, "edit-price", first);
+  const blocked = [];
+  for (const key of ["2", "5", ...second, "Enter"]) {
+    get("pddNumericKeypad").emit("keydown", {
+      key, preventDefault() {}, stopImmediatePropagation() { blocked.push(key); }
+    });
+  }
+  assert.deepEqual(blocked, [...second.slice(-3), "Enter"]);
+  assert.match(get("pddNumericKeypadMessage").textContent, /Lectura ignorada/);
+  assert.equal(get("truckUnitPrice").value, "2");
+  assert.equal(drafts()[0].priceOverrides, undefined);
+  assert.equal(requests.length, 0);
+});
+
+test("una respuesta con precio diferente al confirmado no imprime ni descarta el borrador", async () => {
+  const { tap, get, requests, printed, drafts } = await fixture([{ items: [item(first)], priceOverrides: { 1: 3 } }]);
+  tap(0, "save");
+  get("truckProceed").emit("click");
+  requests[0].resolve({ data: {
+    id: 8, station: 3, code: "CM-8", dispatch_type: "CAMIONES", draft_id: requests[0].body.draft_id,
+    list_number: 1, weighings: [item(first)]
+  } });
+  await settle();
+  assert.match(get("truckPrompt").textContent, /no coincide/);
+  assert.equal(printed.length, 0);
+  assert.equal(drafts()[0].items.length, 1);
+});
+
+test("retirar la última etiqueta descarta el precio y un borrador no hereda precios de productos ausentes", async () => {
+  const { tap, drafts } = await fixture([{ items: [item(first), item(second)], priceOverrides: { 1: 8, 2: 3 } }]);
+  tap(0, "remove-item", first);
+  assert.deepEqual(drafts()[0].priceOverrides, { 1: 8 });
+  tap(0, "remove-item", second);
+  assert.deepEqual(drafts()[0].priceOverrides, {});
 });
 
 test("el máximo de 100 etiquetas incluye las que aún está verificando el servidor", async () => {
