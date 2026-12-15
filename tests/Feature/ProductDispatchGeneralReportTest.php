@@ -237,6 +237,39 @@ class ProductDispatchGeneralReportTest extends TestCase
             ->assertJsonPath('data.days.0.products.2.quantity', '5');
     }
 
+    public function test_only_stations_one_and_two_contribute_even_with_mixed_tickets_and_a_product_filter(): void
+    {
+        $eggs = $this->createProduct('Huevo');
+        $this->createTicket('2026-09-05 15:00:00', [
+            ['amount' => '1.00'],
+            ['product_id' => $eggs, 'name' => 'Huevo', 'amount' => '4.00'],
+        ]);
+        $this->createTicket('2026-09-05 15:00:00', [['variation' => 'Grande', 'amount' => '2.00']], ['puesto' => 2]);
+        $this->createTicket('2026-09-05 15:00:00', [['amount' => '100.00']], ['puesto' => TicketDespachoProducto::TRUCK_STATION]);
+
+        $url = $this->reportUrl('2026-09-05');
+        $this->getJson($url)->assertOk()
+            ->assertJsonPath('data.summary.ticket_count', 2)
+            ->assertJsonPath('data.summary.amounts.0.amount', '7.00');
+        $filtered = $this->getJson($url.'&product_id='.$this->productId)->assertOk()
+            ->assertJsonPath('data.product_id', $this->productId)
+            ->assertJsonPath('data.summary.weighing_count', 2)
+            ->assertJsonPath('data.summary.amounts.0.amount', '3.00')
+            ->assertJsonPath('data.days.0.products.1.display_name', 'Pavo · Grande')->json('data');
+        $this->getJson('/api/v1/despacho-productos/reporte-mayorista?date_from=2026-09-05')->assertOk()
+            ->assertJsonPath('data.summary.dispatched_count', 1)
+            ->assertJsonPath('data.summary.amounts.0.amount', '100.00');
+
+        $pdf = null;
+        View::composer('reports.product-dispatch-general', function ($view) use (&$pdf): void {
+            $pdf = $view->getData();
+        });
+        $this->actingAs($this->user)->get('/despacho-productos/reporte-general/pdf?date_from=2026-09-05&product_id='.$this->productId)
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertSame($filtered['days'], $pdf['report']['days']);
+        $this->assertSame('Pavo', $pdf['filterProduct']);
+    }
+
     public function test_report_excludes_deleted_tickets_other_branches_and_other_companies(): void
     {
         $this->createTicket('2026-09-05 12:00:00', [['amount' => '10.00']]);
@@ -407,6 +440,8 @@ class ProductDispatchGeneralReportTest extends TestCase
             ->assertSee('Reporte general')
             ->assertSee('name="date_from"', false)
             ->assertSee('name="date_to"', false)
+            ->assertSee('name="product_id"', false)
+            ->assertSee('puestos 1 y 2')
             ->assertSee('Hasta en blanco')
             ->assertSee('Descargar PDF')
             ->assertSee('despacho-productos-reporte-general.js', false)

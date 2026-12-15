@@ -17,7 +17,7 @@
 .pdgr-button { flex-shrink: 0; min-height: 49px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 11px 20px; border: 1px solid #365d7e; border-radius: 11px; color: #d8e9f7; background: #0b2031; font: inherit; font-size: .88rem; font-weight: 700; line-height: 1.4; text-decoration: none; cursor: pointer; touch-action: manipulation; }
 .pdgr-button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .pdgr-button:hover:not(:disabled) { border-color: #5f8bae; background: #14324a; }
-.pdgr-button:focus-visible, .pdgr-field input:focus-visible, .pdgr-table-wrap:focus-visible { outline: 3px solid #77cda7; outline-offset: 3px; }
+.pdgr-button:focus-visible, .pdgr-field :is(input, select):focus-visible, .pdgr-table-wrap:focus-visible { outline: 3px solid #77cda7; outline-offset: 3px; }
 .pdgr-button:disabled { opacity: .45; cursor: default; }
 .pdgr-button-primary { border-color: #3dce78; color: #04170b; background: linear-gradient(180deg, #20c76a, #10984c); }
 .pdgr-button-primary:hover:not(:disabled) { border-color: #65e29b; color: #04170b; background: linear-gradient(180deg, #40dd83, #17ab57); }
@@ -29,15 +29,15 @@
 .pdgr-query-heading h2 { margin-top: 4px; }
 .pdgr-branch { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid #315d48; border-radius: 30px; color: #8fd8ac; background: #10261c; font-size: .8rem; font-weight: 600; }
 .pdgr-branch::before { content: ""; flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: #65d797; }
-.pdgr-filter-grid { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(170px, 1fr) auto auto; align-items: end; gap: 14px; }
+.pdgr-filter-grid { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(160px, 1fr) minmax(185px, 1.5fr) auto auto; align-items: end; gap: 14px; }
 .pdgr-field { display: grid; gap: 8px; margin: 0; min-width: 0; color: #c8d7e7; font-size: .84rem; font-weight: 650; }
 .pdgr-field > span { display: flex; align-items: center; gap: 7px; }
 .pdgr-field b { color: #65d797; }
 .pdgr-field small { color: #a0b4c7; font-size: .72rem; font-weight: 400; }
-.pdgr-field input { width: 100%; min-width: 0; height: 49px; padding: 10px 13px; border: 1px solid #30485f; border-radius: 10px; color: #f7fbff; background: #08111a; font: inherit; font-size: 1rem; font-weight: 550; color-scheme: dark; }
-.pdgr-field input:focus { border-color: #63d898; box-shadow: 0 0 0 3px rgba(72, 204, 132, .18); }
-.pdgr-field input:disabled { opacity: .6; }
-.pdgr-field input[aria-invalid="true"] { border-color: #e26b63; box-shadow: 0 0 0 2px rgba(226, 107, 99, .14); }
+.pdgr-field :is(input, select) { width: 100%; min-width: 0; height: 49px; padding: 10px 13px; border: 1px solid #30485f; border-radius: 10px; color: #f7fbff; background: #08111a; font: inherit; font-size: 1rem; font-weight: 550; color-scheme: dark; }
+.pdgr-field :is(input, select):focus { border-color: #63d898; box-shadow: 0 0 0 3px rgba(72, 204, 132, .18); }
+.pdgr-field :is(input, select):disabled { opacity: .6; }
+.pdgr-field :is(input, select)[aria-invalid="true"] { border-color: #e26b63; box-shadow: 0 0 0 2px rgba(226, 107, 99, .14); }
 .pdgr-shell .pdgr-hint { margin-top: 12px; color: #a0b4c7; font-size: .8rem; line-height: 1.5; }
 .pdgr-message { margin-top: 16px; padding: 12px 16px; border: 1px solid #315d48; border-radius: 11px; color: #a7e4bd; background: #10261c; font-size: .88rem; line-height: 1.5; }
 .pdgr-message.is-error { border-color: #7c423f; color: #ffc2bd; background: #2d1414; }
@@ -101,6 +101,10 @@
   .pdgr-summary-card > strong { font-size: 2rem; }
   .pdgr-summary-card.is-amount > strong { font-size: 1.85rem; }
 }
+@media (max-width: 940px) {
+  .pdgr-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pdgr-product-filter { grid-column: 1 / -1; }
+}
 @media (max-width: 680px) {
   .pdgr-shell { width: calc(100% - 24px); padding-top: 20px; }
   .pdgr-header { align-items: flex-start; gap: 17px; }
@@ -110,7 +114,7 @@
   .pdgr-query { padding: 20px 17px 17px; }
   .pdgr-query-heading { align-items: flex-start; gap: 12px; }
   .pdgr-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; }
-  .pdgr-field input { padding: 10px 8px; font-size: .92rem; }
+  .pdgr-field :is(input, select) { padding: 10px 8px; font-size: .92rem; }
   .pdgr-report-heading { align-items: stretch; gap: 16px; }
   .pdgr-report-heading h2 { font-size: 1.4rem; }
   .pdgr-summary { gap: 10px; }

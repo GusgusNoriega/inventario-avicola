@@ -13,7 +13,7 @@ class ProductDispatchGeneralReportService
      * @param  object{id: int, nombre: string, codigo: string, zona_horaria: string}  $branch
      * @return array<string, mixed>
      */
-    public function report(int $companyId, object $branch, string $from, string $to): array
+    public function report(int $companyId, object $branch, string $from, string $to, ?int $filterProductId = null): array
     {
         $timezone = (string) ($branch->zona_horaria ?: config('app.timezone'));
         $storageTimezone = (string) config('app.timezone');
@@ -27,7 +27,9 @@ class ProductDispatchGeneralReportService
             ->join('pesadas_despacho_productos as weighings', 'weighings.ticket_despacho_producto_id', '=', 'tickets.id')
             ->where('tickets.empresa_id', $companyId)
             ->where('tickets.sucursal_id', (int) $branch->id)
+            ->whereIn('tickets.puesto', [1, 2])
             ->where('tickets.estado', TicketDespachoProducto::STATUS_REGISTERED)
+            ->when($filterProductId, fn ($query) => $query->where('weighings.producto_despacho_id', $filterProductId))
             ->where('tickets.registrado_at', '>=', $start)
             ->where('tickets.registrado_at', '<', $end)
             ->orderBy('tickets.registrado_at')
@@ -113,6 +115,7 @@ class ProductDispatchGeneralReportService
 
         return [
             'period' => ['from' => $from, 'to' => $to],
+            'product_id' => $filterProductId,
             'today' => $now->toDateString(),
             'branch' => [
                 'id' => (int) $branch->id,

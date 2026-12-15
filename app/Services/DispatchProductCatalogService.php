@@ -7,6 +7,7 @@ use App\Models\ProductoDespacho;
 use App\Models\User;
 use App\Models\VariacionProductoDespacho;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -15,6 +16,15 @@ use Throwable;
 
 class DispatchProductCatalogService
 {
+    /** Incluye los inactivos para poder consultar movimientos históricos. */
+    public function reportProducts(User $user): Collection
+    {
+        return ProductoDespacho::query()
+            ->where('empresa_id', $user->empresa_id)
+            ->orderBy('nombre')
+            ->get(['id', 'nombre', 'estado']);
+    }
+
     /**
      * @param  array<string, mixed>  $data
      */

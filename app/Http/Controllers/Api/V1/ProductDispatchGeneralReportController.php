@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\ProductDispatch\ListProductDispatchGeneralReportRequest;
+use App\Http\Requests\ProductDispatch\ListProductDispatchReportRequest;
 use App\Services\OperationContextService;
 use App\Services\ProductDispatchGeneralReportService;
 use Illuminate\Http\JsonResponse;
@@ -15,7 +15,7 @@ class ProductDispatchGeneralReportController extends Controller
         private readonly ProductDispatchGeneralReportService $reports,
     ) {}
 
-    public function show(ListProductDispatchGeneralReportRequest $request): JsonResponse
+    public function show(ListProductDispatchReportRequest $request): JsonResponse
     {
         $companyId = $this->context->companyId($request);
         $branch = $this->context->branch($request);
@@ -27,6 +27,7 @@ class ProductDispatchGeneralReportController extends Controller
                 $branch,
                 $validated['date_from'],
                 $validated['date_to'],
+                $validated['product_id'] ?? null,
             ),
         ]);
     }

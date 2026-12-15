@@ -91,7 +91,15 @@ body.product-catalog-page {
 
 @media (min-width: 1120px) {
   .product-dispatch-menu-grid[data-dual="1"] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .product-dispatch-menu-grid[data-dual="1"] > .product-dispatch-menu-card {
+    grid-column: span 2;
+  }
+
+  .product-dispatch-menu-grid[data-dual="1"] > .product-dispatch-menu-card:nth-last-child(-n+4) {
+    grid-column: span 3;
   }
 }
 

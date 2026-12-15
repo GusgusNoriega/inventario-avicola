@@ -102,6 +102,25 @@ despacho mayorista también conserva borradores y preferencias en el navegador.
 La API de recepción offline permite descargar catálogos y sincronizar registros;
 la aplicación externa que trabaja sin conexión se implementa por separado.
 
+## Reportes de Despacho de productos
+
+- **Reporte general** (`/despacho-productos/reporte-general`) reúne los tickets
+  vigentes de los puestos 1 y 2 por día, producto y subproducto.
+- **Reporte mayorista** (`/despacho-productos/reporte-mayorista`) compara las
+  etiquetas y los kilos recibidos y despachados por producto. **Entradas**
+  muestra cada pesada de recepción mayorista y **Salidas** muestra cada
+  etiqueta de camiones con su ticket, cliente, referencia e importe.
+
+Elige **Desde**, **Hasta** y **Producto** y pulsa **Consultar**. Deja **Hasta**
+en blanco para un solo día. Puedes seleccionar un producto inactivo para
+revisar su historial. En el resumen mayorista también puedes pulsar el nombre
+del producto y luego abrir **Entradas** o **Salidas** con ese filtro.
+**Descargar PDF** incluye todas las páginas de la sección consultada.
+
+Las fechas corresponden al día local de la sucursal. Si una etiqueta se recibe
+un día y sale al siguiente, figura en cada reporte en la fecha de su movimiento.
+Los tickets eliminados quedan fuera de las salidas y del reporte general.
+
 ## Etiquetas de recepción
 
 En **Despacho de productos → Recibir productos → Configurar etiqueta** puedes

@@ -5,8 +5,9 @@ namespace App\Http\Requests\ProductDispatch;
 use App\Services\OperationContextService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
-class ListProductDispatchGeneralReportRequest extends FormRequest
+class ListProductDispatchReportRequest extends FormRequest
 {
     public function authorize(): bool
     {
@@ -19,6 +20,10 @@ class ListProductDispatchGeneralReportRequest extends FormRequest
         return [
             'date_from' => ['required', 'date_format:Y-m-d'],
             'date_to' => ['required', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+            'product_id' => [
+                'bail', 'nullable', 'integer', 'min:1',
+                Rule::exists('productos_despacho', 'id')->where('empresa_id', $this->user()->empresa_id),
+            ],
             'preview' => ['nullable', 'boolean'],
         ];
     }
@@ -50,6 +55,7 @@ class ListProductDispatchGeneralReportRequest extends FormRequest
             'date_to.required' => 'Selecciona la fecha final del reporte.',
             'date_to.date_format' => 'La fecha final no tiene un formato válido.',
             'date_to.after_or_equal' => 'La fecha final debe ser igual o posterior a la fecha inicial.',
+            'product_id.*' => 'Selecciona un producto de esta empresa.',
             'preview.boolean' => 'La opción de previsualización no es válida.',
         ];
     }

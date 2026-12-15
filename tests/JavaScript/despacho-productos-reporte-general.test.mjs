@@ -98,6 +98,26 @@ test("el PDF usa el periodo visible completo y reemplaza parámetros previos", (
   assert.throws(() => buildProductDispatchGeneralPdfUrl("/reporte/pdf", null), TypeError);
 });
 
+test("el filtro por producto cambia la consulta y el PDF, incluidos los productos históricos", async () => {
+  const requests = [];
+  const app = mounted(async (path) => {
+    requests.push(path);
+    const result = report();
+    if (path.includes("product_id=12")) result.data.product_id = 12;
+    return result;
+  });
+  await app.ready;
+  app.get("Product").value = "12";
+  app.get("Product").emit("change");
+  assert.equal(app.get("DownloadPdf").disabled, true);
+  assert.equal(await app.loadReport(), true);
+  assert.match(requests[1], /date_from=2026-09-05&date_to=2026-09-05&product_id=12/);
+  assert.equal(app.get("DownloadPdf").disabled, false);
+  assert.match(buildProductDispatchGeneralPdfUrl("/pdf", { date_from: "2026-09-05", product_id: 12 }), /product_id=12/);
+  assert.doesNotMatch(buildProductDispatchGeneralPdfUrl("/pdf?product_id=5", { date_from: "2026-09-05" }), /product_id/);
+  assert.equal(validateProductDispatchGeneralFilters({ date_from: "2026-09-05", product_id: "0" }).valid, false);
+});
+
 test("formatea cantidades grandes sin perder precisión y conserva tres decimales en pesos", () => {
   assert.equal(formatProductDispatchGeneralNumber("9007199254740993123"), "9,007,199,254,740,993,123");
   assert.equal(formatProductDispatchGeneralNumber("1250.010", 3), "1,250.010");

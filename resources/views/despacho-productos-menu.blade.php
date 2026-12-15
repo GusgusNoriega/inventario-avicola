@@ -205,11 +205,24 @@
             </svg>
           </span>
           <span class="product-dispatch-menu-copy">
-            <small>Resumen diario y descarga PDF</small>
+            <small>Despacho de productos 1 y 2</small>
             <strong>Reporte general</strong>
-            <span>Consulta por día las cantidades, pesos e importes de cada producto, con totales diarios y filtro por fechas.</span>
+            <span>Consulta cantidades, pesos e importes por día y producto de los puestos 1 y 2. Descarga el PDF.</span>
           </span>
           <span class="product-dispatch-menu-action">Ver reporte <span aria-hidden="true">→</span></span>
+        </a>
+        <a class="product-dispatch-menu-card card is-statement" href="{{ route('despacho-productos.reporte-mayorista') }}">
+          <span class="product-dispatch-menu-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false">
+              <path d="M4 3h16v18H4zM9 7v10m-3-3 3 3 3-3M15 17V7m-3 3 3-3 3 3"></path>
+            </svg>
+          </span>
+          <span class="product-dispatch-menu-copy">
+            <small>Recepción y camiones</small>
+            <strong>Reporte mayorista</strong>
+            <span>Compara entradas y salidas por producto, revisa cada etiqueta y descarga los reportes en PDF.</span>
+          </span>
+          <span class="product-dispatch-menu-action">Ver movimientos <span aria-hidden="true">→</span></span>
         </a>
       </nav>
     </section>
