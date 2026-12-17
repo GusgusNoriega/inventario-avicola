@@ -35,7 +35,12 @@ Los parámetros físicos del navegador son locales al equipo. `PUT /api/v1/despa
 
 ## Recibir productos
 
-En **Despacho de productos → Recibir productos**, abre la aplicación en HTTPS o localhost y autoriza el equipo una vez. Usa **USB serial** si la balanza aparece como puerto COM, incluso si está emparejada por Bluetooth clásico. El botón **Bluetooth** sirve para BLE.
+En **Despacho de productos → Recibir productos**, abre la aplicación en HTTPS o localhost. En la cabecera elige cómo se conecta tu balanza.
+
+- **BLE** usa Bluetooth de bajo consumo. Pulsa **Conectar BLE** y selecciona la balanza.
+- **Serial BT/USB** usa Bluetooth clásico, puerto COM o USB serial. Para Bluetooth clásico, empareja la balanza primero con el equipo. Pulsa **Conectar serial** y selecciona el puerto.
+
+La elección se guarda al pulsar el método, incluso si cancelas el permiso. Cada método recuerda su equipo y sus ajustes en este navegador para la sucursal actual. Al cambiar de método se descarta el peso anterior y se intenta recuperar únicamente la conexión elegida.
 
 En **Ajustes** puedes comparar el último mensaje recibido con el peso en kg. Antes de registrar, comprueba el resultado con un peso conocido. Si los números llegan sin unidad se interpretan como kg y si falta el separador decimal se toman como enteros. Ajusta solo lo que falte según el indicador.
 
@@ -50,6 +55,6 @@ Si no aparece un peso, comprueba el modo de envío del indicador. Para serial, r
 
 En envío continuo se espera el indicador estable o dos valores coincidentes. Usa **Un peso por pulsación** únicamente si el indicador envía una pesada estable al pulsar su botón. Tras registrar un producto, retíralo y espera dos lecturas de cero separadas por al menos 250 ms.
 
-Al salir, el navegador libera la conexión. Al volver a la misma sucursal intenta recuperar el equipo autorizado y espera un peso nuevo. **Desconectar** detiene los intentos mientras sigues en la vista. **Olvidar balanza** borra la preferencia de recepción y restablece sus ajustes. Si el navegador ya no da acceso, carece de reconexión BLE o presenta puertos indistinguibles, vuelve a seleccionar el equipo.
+Al salir, el navegador libera la conexión. Al volver a la misma sucursal intenta recuperar el equipo autorizado y espera un peso nuevo. **Desconectar** pausa los intentos de esa conexión. **Olvidar balanza** borra el equipo y restablece los ajustes del método seleccionado. El otro método conserva su configuración. Si el navegador ya no da acceso, carece de reconexión BLE o presenta puertos indistinguibles, vuelve a seleccionar el equipo.
 
 El endpoint `POST /api/v1/despacho-productos/recepciones` recibe el peso convertido en `weight_kg` con tres decimales. Las capturas físicas usan `BALANZA_DESPACHO_PRODUCTOS` y envían `scale_reading` con `raw_frame`, `connection_mode` (`serial` o `ble`), `device_name` y `captured_at`. Las recepciones manuales omiten `scale_reading`.

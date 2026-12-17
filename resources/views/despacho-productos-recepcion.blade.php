@@ -26,14 +26,18 @@
       </div>
       <div class="pr-header-actions">
         <span id="prScaleStatus" class="pr-status-chip is-offline"><i aria-hidden="true"></i><span>Balanza sin conectar</span></span>
-        <button id="prConnectBle" class="pr-action-button" type="button" aria-label="Conectar balanza por Bluetooth" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12-6 4V2l6 4L6 18"/></svg>
-          Bluetooth
-        </button>
-        <button id="prConnectSerial" class="pr-action-button" type="button" aria-label="Conectar balanza por puerto serial USB o Bluetooth clásico" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18V2m-3 3 3-3 3 3M6 10v3l6 4m6-8v2l-6 4"/><circle cx="12" cy="20" r="2"/><circle cx="6" cy="9" r="1.5"/><path d="M16.5 6h3v3h-3z"/></svg>
-          USB serial
-        </button>
+        <div id="prScaleMode" class="pr-mode-switch pr-scale-mode" role="group" aria-label="Conexión de la balanza">
+          <button type="button" data-pr-scale-mode="ble" aria-pressed="false" title="Bluetooth de bajo consumo" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12-6 4V2l6 4L6 18"/></svg>
+            BLE
+          </button>
+          <button type="button" data-pr-scale-mode="serial" aria-pressed="false" title="Bluetooth clásico, puerto COM o USB serial" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18V2m-3 3 3-3 3 3M6 10v3l6 4m6-8v2l-6 4"/><circle cx="12" cy="20" r="2"/><circle cx="6" cy="9" r="1.5"/><path d="M16.5 6h3v3h-3z"/></svg>
+            Serial BT/USB
+          </button>
+        </div>
+        <button id="prConnectBle" class="pr-action-button" type="button" disabled hidden>Conectar BLE</button>
+        <button id="prConnectSerial" class="pr-action-button" type="button" disabled hidden>Conectar serial</button>
         <button id="prDisconnectScale" class="pr-action-button" type="button" hidden>Desconectar</button>
         <a class="pr-module-link" href="{{ route('despacho-productos.menu') }}" aria-label="Volver al módulo Despacho de productos">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v7H4zM13 5h7v7h-7zM4 14h7v5H4zM13 14h7v5h-7z"></path></svg>
@@ -168,9 +172,9 @@
               </select>
             </label>
           </div>
-          <details>
-            <summary>USB serial y Bluetooth clásico</summary>
-            <p class="pr-dialog-intro">Usa los valores del indicador. Si aparece como puerto COM, elige USB serial en la pantalla principal.</p>
+          <details data-pr-settings="serial">
+            <summary>Serial BT/USB</summary>
+            <p class="pr-dialog-intro">Para Bluetooth clásico, empareja primero la balanza con el equipo. Usa los parámetros del puerto COM o USB que indique el fabricante.</p>
             <div class="pr-scale-fields">
               <label>Velocidad en baudios
                 <select name="baudRate">
@@ -214,7 +218,7 @@
                   <option value="line">Salto de línea o control</option>
                   <option value="equal">Signo igual (=)</option>
                   <option value="fixed">Longitud fija</option>
-                  <option value="ble">Una notificación BLE</option>
+                  <option value="ble" data-pr-settings="ble">Una notificación BLE</option>
                 </select>
               </label>
               <label id="prScaleWidth" hidden>Caracteres por peso
@@ -223,9 +227,9 @@
             </div>
             <p class="pr-dialog-intro">Usa «Un peso por pulsación» solo si la balanza imprime un peso estable al pulsar su botón. Después de cada recepción confirma el cero con dos envíos.</p>
           </details>
-          <details>
-            <summary>Bluetooth BLE personalizado</summary>
-            <p class="pr-dialog-intro">Deja los campos vacíos para detectar los perfiles habituales. Si el fabricante indica otros UUID para enviar texto, escríbelos y vuelve a seleccionar la balanza por Bluetooth.</p>
+          <details data-pr-settings="ble">
+            <summary>Perfil BLE personalizado</summary>
+            <p class="pr-dialog-intro">Deja los campos vacíos para detectar los perfiles habituales. Si el fabricante indica otros UUID para enviar texto, escríbelos y vuelve a pulsar «Conectar BLE».</p>
             <div class="pr-scale-fields">
               <label>UUID del servicio
                 <input name="service" type="text" maxlength="36" placeholder="Ej. FFE0" data-pdd-keyboard="text" readonly inputmode="none" virtualkeyboardpolicy="manual">

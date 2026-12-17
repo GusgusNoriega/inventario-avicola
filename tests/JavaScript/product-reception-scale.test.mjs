@@ -309,6 +309,146 @@ function bleDevice(id, serviceId, properties = { notify: true }) {
   return { device, characteristic };
 }
 
+test("la elección persiste antes del permiso y cancelar BLE no reactiva el puerto recordado", async t => {
+  const f = serialFixture(t);
+  const serial = f.create();
+  await serial.connectSerial();
+  await serial.destroy();
+  f.prefs.selectMode("ble");
+  const load = () => receptionScalePreferences(7, { connectionMode: "SERIAL" }, f.storage);
+  assert.equal(load().mode, "ble");
+  assert.equal(receptionScalePreferences(8, {}, f.storage).mode, "serial");
+  let checks = 0;
+  f.serial.getPorts = async () => { checks++; return f.ports; };
+  const bluetooth = {
+    requestDevice: async () => { throw new DOMException("Cancel", "NotFoundError"); }
+  };
+  const options = { navigator: { serial: f.serial, bluetooth } };
+  const ble = f.prefs.createController(options);
+  t.after(() => ble.destroy());
+  assert.equal(await ble.connectBle(), false);
+  assert.match(ble.state.statusMessage, /cancelada/);
+  assert.equal(load().mode, "ble");
+  const next = load().createController(options);
+  t.after(() => next.destroy());
+  assert.equal(await next.restoreAuthorizedConnection(), false);
+  f.serial.dispatchEvent(new Event("connect"));
+  await pause(35);
+  assert.equal(checks, 0);
+  assert.equal(f.requests, 1);
+  assert.equal(f.port.openings.length, 1);
+  assert.equal(next.state.autoConnectMode, null);
+});
+
+test("Serial BT y BLE conservan permisos y formatos separados sin reutilizar la pesada", async t => {
+  const f = serialFixture(t, { decimals: 3 });
+  f.port.getInfo = () => ({ bluetoothServiceClassId: "00001101-0000-1000-8000-00805f9b34fb" });
+  const { device, characteristic } = bleDevice("elegida", "0000ffe0");
+  let blePickers = 0;
+  let bleRestores = 0;
+  const bluetooth = {
+    async requestDevice() { blePickers++; return device; },
+    async getDevices() { bleRestores++; return [device]; }
+  };
+  const create = prefs => {
+    const scale = prefs.createController({ navigator: { serial: f.serial, bluetooth } });
+    t.after(() => scale.destroy());
+    return scale;
+  };
+  const serial = create(f.prefs);
+  serial.configureSerial({ baudRate: 2400 });
+  assert.equal(await serial.connectSerial(), true);
+  await f.port.send("ST,NT,+0001250\r");
+  assert.equal(serial.state.currentWeightKg, 1.25);
+  f.prefs.selectMode("ble");
+  await serial.destroy();
+  assert.equal(f.port.readable, null);
+  f.prefs.saveFormat({ framing: "ble", decimals: 2 });
+  const ble = create(f.prefs);
+  assert.equal(ble.state.currentWeightKg, null);
+  assert.equal(await ble.connectBle(), true);
+  characteristic.send("ST,NT,000250");
+  assert.equal(ble.state.currentWeightKg, 2.5);
+  f.prefs.selectMode("serial");
+  await ble.destroy();
+  assert.equal(device.gatt.connected, false);
+
+  const reload = receptionScalePreferences(7, { connectionMode: "BLE" }, f.storage);
+  assert.equal(reload.mode, "serial");
+  assert.equal(reload.format.framing, "auto");
+  assert.equal(reload.format.decimals, "3");
+  const next = create(reload);
+  assert.equal(await next.restoreAuthorizedConnection(), true);
+  assert.equal(bleRestores, 0);
+  assert.equal(f.port.openings[1].baudRate, 2400);
+  characteristic.send("ST,NT,004500");
+  assert.equal(next.state.isCaptureReady, false);
+  await f.port.send("ST,NT,+0003500\r");
+  assert.equal(next.state.currentWeightKg, 3.5);
+  await next.forgetConnection();
+  await next.destroy();
+  reload.selectMode("ble");
+  assert.equal(reload.format.framing, "ble");
+  assert.equal(reload.format.decimals, "2");
+  const last = create(reload);
+  assert.equal(await last.restoreAuthorizedConnection(), true);
+  assert.equal(last.state.currentWeightKg, null);
+  assert.equal(bleRestores, 1);
+  assert.equal(blePickers, 1);
+  assert.equal(f.requests, 1);
+});
+
+test("una búsqueda BLE que termina tarde no interrumpe la conexión serial elegida", async t => {
+  const f = serialFixture(t);
+  const { device, characteristic } = bleDevice("guardada", "0000ffe0");
+  f.prefs.selectMode("ble");
+  const first = f.prefs.createController({ navigator: { bluetooth: { requestDevice: async () => device } } });
+  await first.connectBle();
+  await first.destroy();
+  let resolveConnection;
+  device.gatt.connect = () => new Promise(resolve => {
+    resolveConnection = () => { device.gatt.connected = true; resolve(device.gatt); };
+  });
+  const old = f.prefs.createController({ navigator: { bluetooth: { getDevices: async () => [device] } } });
+  const pending = old.restoreAuthorizedConnection();
+  await settle();
+  assert.equal(old.state.isConnecting, true);
+  f.prefs.selectMode("serial");
+  const closing = old.destroy();
+  const serial = f.create();
+  assert.equal(await serial.connectSerial(), true);
+  await f.port.send("ST,NT,+2 kg\r");
+  resolveConnection();
+  assert.equal(await pending, false);
+  await closing;
+  characteristic.send("ST,NT,+3 kg\r");
+  assert.equal(device.gatt.connected, false);
+  assert.equal(serial.state.currentWeightKg, 2);
+  assert.equal(receptionScalePreferences(7, {}, f.storage).mode, "serial");
+});
+
+test("al actualizar, conserva la conexión BLE de recepción y los baudios anteriores de serial", async t => {
+  const storage = memory();
+  const key = "sistema-pollos-product-reception-scale-v1-branch-1";
+  storage.setItem(key, JSON.stringify({ autoConnectMode: "ble", bleDeviceId: "propia", serialOptions: { baudRate: 1200 } }));
+  storage.setItem(key + "-format", JSON.stringify({ framing: "ble", service: "FFE0", characteristic: "FFE1" }));
+  const prefs = receptionScalePreferences(1, {}, storage);
+  assert.equal(prefs.mode, "ble");
+  const ble = prefs.createController({ navigator: {} });
+  t.after(() => ble.destroy());
+  assert.equal(ble.state.bleDeviceId, "propia");
+  assert.equal(prefs.format.framing, "ble");
+  prefs.selectMode("serial");
+  const serial = prefs.createController({ navigator: {} });
+  t.after(() => serial.destroy());
+  assert.equal(serial.state.autoConnectMode, null);
+  assert.equal(serial.state.serialOptions.baudRate, 1200);
+  assert.equal(prefs.format.framing, "auto");
+  assert.equal(prefs.format.service, "");
+  assert.throws(() => prefs.selectMode("otro"), /BLE o Serial/);
+  assert.equal(receptionScalePreferences(1, {}, storage).mode, "serial");
+});
+
 test("BLE recupera por ID el perfil de texto personalizado y tolera que readValue falle", async t => {
   const storage = memory();
   const { device, characteristic } = bleDevice("elegida", "0000ab12", { notify: true, read: true });
@@ -324,6 +464,7 @@ test("BLE recupera por ID el perfil de texto personalizado y tolera que readValu
   };
   const options = { navigator: { bluetooth }, secureContext: true };
   const prefs = receptionScalePreferences(1, {}, storage);
+  prefs.selectMode("ble");
   prefs.saveFormat({ service: "AB12", characteristic: "AB13" });
   const first = prefs.createController(options);
   t.after(() => first.destroy());
@@ -349,6 +490,7 @@ test("BLE de texto sin salto de línea admite paquetes repetidos y el modo de un
   for (const format of [{}, { framing: "ble", transmission: "single" }]) {
     const { device, characteristic } = bleDevice("uart", "0000ffe0");
     const prefs = receptionScalePreferences(3, {}, memory());
+    prefs.selectMode("ble");
     prefs.saveFormat(format);
     const scale = prefs.createController({ navigator: { bluetooth: { requestDevice: async () => device } }, secureContext: true });
     t.after(() => scale.destroy());
@@ -371,6 +513,7 @@ test("sin getDevices, BLE reutiliza el dispositivo al volver desde la caché y r
   let requests = 0;
   const options = { navigator: { bluetooth: { requestDevice() { requests++; return device; } } }, secureContext: true };
   const prefs = receptionScalePreferences(1, {}, storage);
+  prefs.selectMode("ble");
   const first = prefs.createController(options);
   await first.connectBle();
   await first.destroy();

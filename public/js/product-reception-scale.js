@@ -139,16 +139,26 @@ function storedJson(storage, key) {
   }
 }
 
+function formatForMode(mode, values = {}) {
+  if (mode === "ble") return receptionScaleFormat(values);
+  return receptionScaleFormat({
+    ...values, service: "", characteristic: "", framing: values.framing === "ble" ? "auto" : values.framing
+  });
+}
+
 export function receptionScalePreferences(branchId, configuration, local) {
-  const storageKey = "sistema-pollos-product-reception-scale-v1-branch-" + branchId;
-  const formatKey = storageKey + "-format";
+  const serialKey = "sistema-pollos-product-reception-scale-v1-branch-" + branchId;
+  const bleKey = serialKey + "-ble";
+  const modeKey = serialKey + "-mode";
   const memory = new Map();
   let persistent = true;
   const storage = {
     getItem(key) {
       if (persistent) {
         try {
-          return (local ?? globalThis.localStorage).getItem(key);
+          const value = (local ?? globalThis.localStorage).getItem(key);
+          memory.set(key, value);
+          return value;
         } catch {
           persistent = false;
         }
@@ -171,28 +181,52 @@ export function receptionScalePreferences(branchId, configuration, local) {
   } catch {
     serialDefaults = normalizeRetailSerialOptions();
   }
-  // Antes recepción y despacho 1 compartían la clave. Copiarla solo al
-  // iniciar recepción por primera vez, sin modificar la del otro puesto.
-  if (storage.getItem(storageKey) == null) {
-    const previous = storedJson(storage, productDispatchStation(1).scaleKey(branchId));
-    storage.setItem(storageKey, JSON.stringify(previous?.autoConnectMode ? previous : { serialOptions: serialDefaults }));
+  let mode = storage.getItem(modeKey);
+  if (mode !== "ble" && mode !== "serial") {
+    // La clave original pasa a ser la de serial. Si antes se usaba BLE,
+    // trasladar el equipo sin perder los parámetros del puerto. Solo se
+    // consulta despacho 1 cuando recepción todavía no tiene preferencia.
+    const previousKey = storage.getItem(serialKey) == null ? productDispatchStation(1).scaleKey(branchId) : serialKey;
+    const previous = storedJson(storage, previousKey);
+    if (previous?.autoConnectMode === "ble") storage.setItem(bleKey, JSON.stringify(previous));
+    const serial = previous?.autoConnectMode === "serial"
+      ? previous : { serialOptions: previous?.serialOptions || serialDefaults };
+    storage.setItem(serialKey, JSON.stringify(serial));
+    const sharedFormat = storedJson(storage, serialKey + "-format");
+    if (sharedFormat) storage.setItem(bleKey + "-format", JSON.stringify(sharedFormat));
+    mode = previous?.autoConnectMode || String(configuration?.connectionMode).toLowerCase();
+    mode = mode === "ble" ? "ble" : "serial";
+    storage.setItem(modeKey, mode);
   }
-  let format;
-  try {
-    format = receptionScaleFormat(storedJson(storage, formatKey) || {});
-  } catch {
-    format = receptionScaleFormat();
+  function profileKey() {
+    return mode === "ble" ? bleKey : serialKey;
+  }
+  function loadFormat() {
+    try {
+      return formatForMode(mode, storedJson(storage, profileKey() + "-format") || {});
+    } catch {
+      return receptionScaleFormat();
+    }
   }
   const bleSession = {};
   return {
     serialDefaults,
-    get format() { return format; },
+    get mode() { return mode; },
+    selectMode(value) {
+      if (value !== "ble" && value !== "serial") throw new Error("Elige BLE o Serial para la balanza.");
+      mode = value;
+      storage.setItem(modeKey, mode);
+    },
+    get format() { return loadFormat(); },
     get persistent() { return persistent; },
     saveFormat(values) {
-      format = receptionScaleFormat(values);
-      storage.setItem(formatKey, JSON.stringify(format));
+      storage.setItem(profileKey() + "-format", JSON.stringify(formatForMode(mode, values)));
     },
     createController(options = {}) {
+      // No registrar eventos ni abrir selectores del otro transporte.
+      const browser = options.navigator ?? globalThis.navigator;
+      const navigator = mode === "ble" ? { bluetooth: browser?.bluetooth } : { serial: browser?.serial };
+      const format = loadFormat();
       const bleProfiles = [...RETAIL_SCALE_BLE_PROFILES];
       if (format.service) {
         bleProfiles.unshift({
@@ -201,7 +235,8 @@ export function receptionScalePreferences(branchId, configuration, local) {
         });
       }
       return new RetailScaleController({
-        ...options, storage, storageKey, bleProfiles, bleSession, requireUniquePort: true,
+        ...options, navigator, storage, storageKey: profileKey(), bleProfiles,
+        bleSession: mode === "ble" ? bleSession : null, requireUniquePort: true,
         textProtocol: {
           createDecoder: () => scaleDecoder(format.encoding),
           delimiter: format.framing === "equal" ? /[\r\n\x00\x02-\x04=]/ : /[\r\n\x00\x02-\x04\x1c-\x1e]/,

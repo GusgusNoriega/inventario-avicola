@@ -3,7 +3,7 @@ import { bindProductDispatchNumericKeypad } from "./despacho-productos-keyboards
 import { bindReceptionPager } from "./product-dispatch-reception-pager.js";
 import { bindReceptionDeletion, receptionDeleteAction } from "./product-reception-delete.js";
 import { normalizeRetailSerialOptions } from "./despacho-minorista-balanza.js?v=20261217-1";
-import { receptionScaleFormat, receptionScalePreferences } from "./product-reception-scale.js?v=20261217-1";
+import { receptionScaleFormat, receptionScalePreferences } from "./product-reception-scale.js?v=20261217-2";
 import {
   normalizeQuickProductIds,
   productInitial
@@ -20,6 +20,8 @@ const elements = {
   branch: document.querySelector("#prBranchName"),
   clock: document.querySelector("#prClock"),
   scaleStatus: document.querySelector("#prScaleStatus"),
+  scaleModes: document.querySelectorAll("#prScaleMode [data-pr-scale-mode]"),
+  scaleTitle: document.querySelector("#prScaleTitle"),
   connectBle: document.querySelector("#prConnectBle"),
   connectSerial: document.querySelector("#prConnectSerial"),
   disconnectScale: document.querySelector("#prDisconnectScale"),
@@ -192,10 +194,17 @@ function scaleHint(reading, showStorageWarning = true) {
   const { capabilities, isConnected, inputStatus } = reading;
   if (!capabilities) return "";
   if (!capabilities.secureContext) return "Abre la aplicación en HTTPS o localhost para conectar la balanza.";
-  if (!capabilities.serial && !capabilities.bluetooth) return "Este navegador no ofrece Bluetooth ni puerto serial. Prueba Chrome o Edge en el equipo de la balanza.";
+  const ble = state.scalePreferences.mode === "ble";
+  if (ble && !capabilities.bluetooth) return "Este navegador no ofrece BLE. Usa un navegador con Web Bluetooth.";
+  if (!ble && !capabilities.serial) return "Este navegador no ofrece puertos seriales. Usa Chrome o Edge con Web Serial.";
   if (!isConnected) {
     if (reading.autoConnectMode === "ble" && !capabilities.bluetoothRestore && reading.status === "offline" && !state.scalePaused) {
-      return "Pulsa Bluetooth para volver a seleccionar la balanza guardada.";
+      return "Pulsa «Conectar BLE» para volver a seleccionar la balanza guardada.";
+    }
+    if (!reading.autoConnectMode && reading.status === "offline") {
+      return ble
+        ? "Usa BLE para balanzas con Bluetooth de bajo consumo."
+        : "Usa Serial para Bluetooth clásico emparejado, puerto COM o USB.";
     }
     return reading.statusMessage;
   }
@@ -215,11 +224,15 @@ function renderScaleMonitor(reading, label) {
   elements.scalePreview.textContent = `${reading.isFresh ? formatWeight(reading.currentWeightKg) : "—"} kg`;
   elements.scaleRaw.textContent = reading.lastRaw || "Sin datos";
   const memory = state.scalePreferences?.persistent
-    ? "La balanza y sus ajustes se recuerdan en este navegador para esta sucursal."
+    ? "Este navegador recuerda la balanza y los ajustes de cada conexión por sucursal."
     : "El navegador bloqueó el almacenamiento de esta preferencia.";
   elements.scaleHelp.textContent = [scaleHint(reading, false).replace(/([^.!?])$/, "$1."), memory].filter(Boolean).join(" ");
   elements.forgetScale.hidden = !reading.autoConnectMode;
   elements.scaleForm.querySelector("fieldset").disabled = Boolean(reading.isConnecting || state.scaleBusy);
+}
+
+function canSelectScaleMode(reading) {
+  return Boolean(state.scale && !state.saving && !state.pendingSubmission && (!state.scaleBusy || reading.isConnecting));
 }
 
 function renderScale() {
@@ -227,11 +240,12 @@ function renderScale() {
   updateScaleZeroGate(reading);
   const status = reading.status || "offline";
   elements.scaleStatus.className = `pr-status-chip is-${status}`;
-  const modeLabel = reading.connectionMode === "serial" ? "Serial" : "Bluetooth";
+  const mode = state.scalePreferences?.mode;
+  const modeLabel = mode === "ble" ? "BLE" : "Serial";
   const statusText = status === "connected"
     ? `${modeLabel} conectada`
     : status === "connecting"
-      ? "Conectando balanza…"
+      ? `Conectando ${modeLabel}…`
       : status === "error"
         ? "Error de balanza"
         : reading.autoConnectMode && !state.scalePaused ? "Balanza guardada" : "Balanza sin conectar";
@@ -247,17 +261,25 @@ function renderScale() {
   }
   elements.readingState.textContent = readingLabel;
   elements.scaleWeight.innerHTML = `${reading.isFresh ? formatWeight(reading.currentWeightKg) : "—"}<small>kg</small>`;
-  elements.connectBle.hidden = elements.connectSerial.hidden = Boolean(reading.isConnected);
+  const canSelect = canSelectScaleMode(reading);
+  for (const button of elements.scaleModes) {
+    button.setAttribute("aria-pressed", String(button.dataset.prScaleMode === mode));
+    button.disabled = !canSelect;
+  }
+  elements.connectBle.hidden = mode !== "ble" || reading.isConnected;
+  elements.connectSerial.hidden = mode !== "serial" || reading.isConnected;
   elements.deviceName.textContent = scaleHint(reading);
   elements.deviceName.title = reading.lastRaw || "";
+  const supported = reading.capabilities?.secureContext
+    && (mode === "ble" ? reading.capabilities.bluetooth : reading.capabilities.serial);
   elements.deviceName.classList.toggle("is-warning", status === "error" || ["invalid", "stale"].includes(reading.inputStatus)
-    || Boolean(reading.capabilities && !reading.capabilities.secureContext));
-  const locked = !state.scale || state.scaleBusy || reading.isConnecting || Boolean(state.pendingSubmission);
-  elements.connectBle.disabled = locked || !reading.capabilities?.secureContext || !reading.capabilities?.bluetooth;
-  elements.connectSerial.disabled = locked || !reading.capabilities?.secureContext || !reading.capabilities?.serial;
+    || Boolean(reading.capabilities && !supported));
+  const busy = !canSelect || reading.isConnecting;
+  elements.connectBle.disabled = busy || !supported || mode !== "ble";
+  elements.connectSerial.disabled = busy || !supported || mode !== "serial";
   elements.disconnectScale.hidden = !reading.isConnected;
-  elements.disconnectScale.disabled = locked;
-  elements.scaleSettings.disabled = locked;
+  elements.disconnectScale.disabled = busy;
+  elements.scaleSettings.disabled = busy;
   renderScaleMonitor(reading, statusText);
 }
 
@@ -632,7 +654,8 @@ function initializeScale() {
 async function restoreScale() {
   const scale = state.scale;
   const reading = currentScaleReading();
-  if (!scale || state.scalePaused || state.scaleBusy || state.pageHidden || !reading.autoConnectMode || reading.isConnecting) return;
+  if (!scale || state.scalePaused || state.scaleBusy || state.pageHidden || reading.isConnecting
+    || reading.autoConnectMode !== state.scalePreferences.mode) return;
   try {
     await scale.restoreAuthorizedConnection();
   } catch (error) {
@@ -657,7 +680,9 @@ async function load() {
     renderProducts();
     renderHistory();
     const scale = catalog.scales?.[0] || catalog.scale;
-    state.scalePreferences = receptionScalePreferences(state.branch?.id || "default", scale?.configuration);
+    state.scalePreferences = receptionScalePreferences(state.branch?.id || "default", {
+      ...scale?.configuration, connectionMode: scale?.connection_mode
+    });
     state.loading = false;
     initializeScale();
     setMessage(state.products.length
@@ -838,13 +863,32 @@ async function lookupTicketByBarcode(event) {
   }
 }
 
-async function connectScale(mode) {
+function selectScaleMode(mode) {
+  const previous = state.scale;
+  if (!canSelectScaleMode(currentScaleReading()) || mode === state.scalePreferences.mode) return;
+  // Guardar antes de pedir permisos. destroy corta de inmediato las lecturas
+  // y los reintentos, aunque el navegador siga buscando el equipo anterior.
+  state.scalePreferences.selectMode(mode);
+  state.scale = null;
+  state.scaleBusy = false;
+  state.scalePaused = false;
+  void previous.destroy();
+  initializeScale();
+  if (state.scalePreferences.persistent) {
+    setMessage("Comprueba que el peso coincida con el indicador antes de registrar.");
+  } else {
+    setMessage("El navegador bloqueó el almacenamiento. La elección solo se conserva en esta vista.", "error");
+  }
+}
+
+async function connectScale() {
   const scale = state.scale;
-  if (!scale || state.scaleBusy || state.pendingSubmission) return;
+  if (!scale || state.scaleBusy || state.saving || state.pendingSubmission) return;
+  const mode = state.scalePreferences.mode;
   state.scalePaused = false;
   state.scaleBusy = true;
   renderScale();
-  setMessage(mode === "ble" ? "Selecciona tu balanza Bluetooth…" : "Selecciona el puerto de la balanza…");
+  setMessage(mode === "ble" ? "Selecciona tu balanza BLE…" : "Selecciona el puerto Bluetooth clásico, COM o USB de la balanza…");
   try {
     const connected = await (mode === "ble" ? scale.connectBle() : scale.connectSerial());
     if (scale !== state.scale) return;
@@ -868,6 +912,13 @@ async function connectScale(mode) {
 
 function openScaleSettings() {
   if (!state.scale || state.scaleBusy || state.pendingSubmission) return;
+  const mode = state.scalePreferences.mode;
+  elements.scaleTitle.textContent = mode === "ble" ? "Ajustes de balanza BLE" : "Ajustes de balanza serial";
+  for (const section of elements.scaleForm.querySelectorAll("[data-pr-settings]")) {
+    section.hidden = section.dataset.prSettings !== mode;
+    if (section.matches("option")) section.disabled = section.hidden;
+    for (const field of section.querySelectorAll("input, select")) field.disabled = section.hidden;
+  }
   const fields = elements.scaleForm.elements;
   const serial = currentScaleReading().serialOptions;
   if (![...fields.baudRate.options].some(option => Number(option.value) === serial.baudRate)) {
@@ -888,12 +939,13 @@ async function applyScaleSettings(forget = false) {
   try {
     const values = Object.fromEntries(new FormData(elements.scaleForm));
     const format = receptionScaleFormat(forget ? {} : values);
-    const serial = forget ? state.scalePreferences.serialDefaults : normalizeRetailSerialOptions(values);
+    const serial = state.scalePreferences.mode === "serial"
+      ? (forget ? state.scalePreferences.serialDefaults : normalizeRetailSerialOptions(values)) : null;
     state.scaleBusy = true;
     renderScale();
     await scale.disconnect({ forget });
     if (state.scale !== scale) return;
-    scale.configureSerial(serial);
+    if (serial) scale.configureSerial(serial);
     state.scalePreferences.saveFormat(format);
     await scale.destroy();
     if (state.scale !== scale) return;
@@ -903,7 +955,7 @@ async function applyScaleSettings(forget = false) {
     elements.scaleDialog.close();
     initializeScale();
     setMessage(forget
-      ? "Se olvidó la balanza y se restablecieron sus ajustes en recepción."
+      ? "Se olvidó la balanza y se restablecieron los ajustes de esta conexión."
       : "Ajustes aplicados. Comprueba que el peso coincida con el indicador.", "success");
   } catch (error) {
     if (state.scale !== scale) return;
@@ -958,8 +1010,11 @@ root.addEventListener("click", (event) => {
   if (dialog?.open) dialog.close();
 });
 
-elements.connectBle.addEventListener("click", () => void connectScale("ble"));
-elements.connectSerial.addEventListener("click", () => void connectScale("serial"));
+for (const button of elements.scaleModes) {
+  button.addEventListener("click", () => selectScaleMode(button.dataset.prScaleMode));
+}
+elements.connectBle.addEventListener("click", () => void connectScale());
+elements.connectSerial.addEventListener("click", () => void connectScale());
 elements.scaleSettings.addEventListener("click", openScaleSettings);
 elements.scaleForm.elements.framing.addEventListener("change", event => {
   elements.scaleWidth.hidden = event.target.value !== "fixed";
