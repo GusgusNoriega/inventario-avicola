@@ -145,7 +145,7 @@
           <strong>Cargando ticket y catálogo…</strong>
         </div>
 
-        <div id="pdtEditorContent" class="pdt-editor-content" hidden>
+        <fieldset id="pdtEditorContent" class="pdt-editor-content" hidden disabled>
           <section class="pdt-editor-section" aria-labelledby="pdtGeneralTitle">
             <div class="pdt-editor-section-heading">
               <span aria-hidden="true">1</span>
@@ -235,12 +235,25 @@
             <div><span>Peso neto</span><strong id="pdtEditTotalNet">0.00 kg</strong></div>
             <div class="is-amount"><span>Nuevo total</span><strong id="pdtEditTotalAmount">—</strong></div>
           </section>
-        </div>
+        </fieldset>
+
+        <fieldset id="pdtPriceContent" class="pdt-editor-content" hidden disabled>
+          <p id="pdtPriceHint" class="pdt-price-hint"></p>
+          <div id="pdtPriceRows" class="pdt-editor-lines"></div>
+          <label class="pdt-field" for="pdtPriceReason">
+            <span>Motivo de la corrección <small>(opcional)</small></span>
+            <textarea id="pdtPriceReason" rows="2" minlength="3" maxlength="250" data-pdd-keyboard="text" readonly inputmode="none" virtualkeyboardpolicy="manual"></textarea>
+          </label>
+        </fieldset>
 
         <p id="pdtEditorMessage" class="pdt-editor-message" role="status" aria-live="polite"></p>
       </div>
 
       <footer class="pdt-editor-actions">
+        <div id="pdtPriceTotals" class="pdt-price-totals" hidden>
+          <span>Total anterior <strong id="pdtPricePreviousTotal"></strong></span>
+          <span aria-live="polite">Nuevo total <strong id="pdtPriceNewTotal"></strong></span>
+        </div>
         <button class="btn btn-ghost" type="button" data-pdt-close-editor>Cancelar</button>
         <button id="pdtSaveTicket" class="btn btn-primary" type="submit" disabled>Guardar corrección</button>
       </footer>

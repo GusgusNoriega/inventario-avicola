@@ -17,6 +17,8 @@ import { isTruckDispatchTicket, printProductDispatchTicket } from "./despacho-pr
 
 const ALLOWED_PAGE_SIZES = [10, 20, 50];
 const MAX_READ_WEIGHT_KG = 999999999.999;
+const MAX_TICKET_CENTS = 99_999_999_999_999;
+const MAX_TRUCK_PRICE = 9_999_999_999.9999;
 let editorLineSequence = 0;
 
 function positiveInteger(value, fallback = 0) {
@@ -284,6 +286,59 @@ export function buildProductDispatchTicketDeletePayload(ticket = {}) {
   };
 }
 
+export function ticketPriceRows(ticket) {
+  const truck = isTruckDispatchTicket(ticket);
+  const decimals = truck ? 4 : 2;
+  const rows = new Map();
+  for (const line of ticket.weighings) {
+    const key = truck ? line.product.id : line.id;
+    if (!rows.has(key)) {
+      rows.set(key, { lines: [], decimals, unit_price: Number(line.unit_price).toFixed(decimals) });
+    }
+    rows.get(key).lines.push(line);
+  }
+  return Array.from(rows.values(), row => {
+    // Incluso la etiqueta más liviana debe redondear al menos a un centavo.
+    const minimumBasis = Math.min(...row.lines.map(priceBasisThousandths));
+    const scale = 10 ** decimals;
+    row.min = Math.ceil(5 * scale / minimumBasis) / scale;
+    row.max = truck ? MAX_TRUCK_PRICE : PRODUCT_DISPATCH_MAX_UNIT_PRICE;
+    return row;
+  });
+}
+
+function priceBasisThousandths(line) {
+  return line.price_mode === "POR_UNIDAD" ? line.quantity * 1000 : Math.round(line.net_weight_kg * 1000);
+}
+
+export function ticketPriceRowCents(row) {
+  const price = Number(row.unit_price);
+  if (!Number.isFinite(price) || price < row.min || price > row.max || Number(price.toFixed(row.decimals)) !== price) return null;
+  const scaledPrice = BigInt(Math.round(price * 10000));
+  let cents = 0n;
+  for (const line of row.lines) {
+    if (price === Number(line.unit_price)) {
+      cents += BigInt(Math.round(Number(line.amount) * 100));
+      continue;
+    }
+    // Redondear cada pesada a centavos antes de sumar las etiquetas del producto.
+    const amount = (BigInt(priceBasisThousandths(line)) * scaledPrice + 50000n) / 100000n;
+    if (amount < 1n) return null;
+    cents += amount;
+  }
+  return cents > MAX_TICKET_CENTS ? null : Number(cents);
+}
+
+export function buildTicketPricesPayload(ticket, rows, reason = "") {
+  return {
+    version: ticket.version,
+    correction_reason: reason.trim(),
+    prices: rows.flatMap(({ lines, unit_price }) => lines
+      .filter(line => Number(line.unit_price) !== Number(unit_price))
+      .map(line => ({ id: line.id, unit_price }))),
+  };
+}
+
 export function productDispatchEditorFingerprint(draft = {}) {
   return JSON.stringify({
     ticket_title: String(draft.ticket_title || ""),
@@ -374,6 +429,13 @@ function mountProductDispatchTickets() {
       editorSubtitle: document.querySelector("#pdtEditorSubtitle"),
       editorLoading: document.querySelector("#pdtEditorLoading"),
       editorContent: document.querySelector("#pdtEditorContent"),
+      priceContent: document.querySelector("#pdtPriceContent"),
+      priceHint: document.querySelector("#pdtPriceHint"),
+      priceRows: document.querySelector("#pdtPriceRows"),
+      priceReason: document.querySelector("#pdtPriceReason"),
+      priceTotals: document.querySelector("#pdtPriceTotals"),
+      pricePreviousTotal: document.querySelector("#pdtPricePreviousTotal"),
+      priceNewTotal: document.querySelector("#pdtPriceNewTotal"),
       ticketTitle: document.querySelector("#pdtTicketTitle"),
       listNumber: document.querySelector("#pdtListNumber"),
       client: document.querySelector("#pdtClient"),
@@ -400,6 +462,7 @@ function mountProductDispatchTickets() {
       catalogReady: false,
       catalogPromise: null,
       editorTicket: null,
+      priceRows: null,
       editorTicketId: null,
       editorLoading: false,
       editorRevision: 0,
@@ -630,6 +693,10 @@ function mountProductDispatchTickets() {
             <span>Fecha operativa: ${escapeHtml(formatDate(ticket.operating_date || ticket.fecha_operativa))}</span>
           </div>
           <div class="pdt-ticket-actions">
+            <button class="pdt-ticket-action is-prices" type="button" data-pdt-edit-prices="${ticketId}" aria-label="Editar precios del ticket ${escapeHtml(code)}" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h9l9 9-9 9-9-9z"></path><circle cx="8" cy="8" r="1.5"></circle></svg>
+              Editar precios
+            </button>
             ${truck ? "" : `<button class="pdt-ticket-action is-edit" type="button" data-pdt-edit-ticket="${ticketId}" aria-label="Editar ticket ${escapeHtml(code)}">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-.8 4.8L8 20l11-11-4-4L4 16zM13.8 6.2l4 4"></path></svg>
               Editar
@@ -897,7 +964,9 @@ function mountProductDispatchTickets() {
     }
 
     function hasUnsavedEditorChanges() {
-      if (!state.editorTicket || state.editorLoading || state.editorBaseline === null) return false;
+      if (!state.editorTicket || state.editorLoading) return false;
+      if (state.priceRows) return hasPriceChanges() || Boolean(elements.priceReason.value.trim());
+      if (state.editorBaseline === null) return false;
       syncGeneralEditorValues();
       return productDispatchEditorFingerprint(state.editorTicket) !== state.editorBaseline;
     }
@@ -911,9 +980,19 @@ function mountProductDispatchTickets() {
       if (elements.editorDialog.open) elements.editorDialog.close();
     }
 
+    function hasPriceChanges() {
+      return state.priceRows.some(row => row.lines.some(line => Number(row.unit_price) !== Number(line.unit_price)));
+    }
+
+    function updateSaveButton() {
+      elements.saveTicket.disabled = state.saving || state.editorLoading || !state.editorTicket
+        || (state.priceRows && !hasPriceChanges());
+      elements.saveTicket.textContent = state.saving ? "Guardando…" : (state.priceRows ? "Guardar precios" : "Guardar corrección");
+    }
+
     function setEditorBusy(busy) {
       state.saving = busy;
-      elements.saveTicket.disabled = busy || state.editorLoading || !state.editorTicket;
+      updateSaveButton();
       elements.addLine.disabled = busy || (state.editorTicket?.weighings.length || 0) >= 100;
       elements.editorForm.querySelectorAll("input, select, textarea, button").forEach((control) => {
         if (control.matches("[data-pdt-close-editor]")) {
@@ -929,20 +1008,25 @@ function mountProductDispatchTickets() {
           }
         }
       });
-      elements.saveTicket.textContent = busy ? "Guardando…" : "Guardar corrección";
     }
 
-    function showEditorLoading(ticketId) {
+    function showEditorLoading(ticketId, pricesOnly) {
       state.editorLoading = true;
       state.editorTicket = null;
       state.editorBaseline = null;
       state.editorTicketId = ticketId;
-      elements.editorTitle.textContent = "Editar ticket";
+      state.priceRows = pricesOnly ? [] : null;
+      elements.editorDialog.classList.toggle("is-prices", pricesOnly);
+      elements.editorTitle.textContent = pricesOnly ? "Editar precios" : "Editar ticket";
       elements.editorSubtitle.textContent = "Cargando detalle…";
       elements.editorContent.hidden = true;
+      elements.editorContent.disabled = true;
+      elements.priceContent.hidden = true;
+      elements.priceContent.disabled = true;
+      elements.priceTotals.hidden = true;
       elements.editorLoading.hidden = false;
-      elements.editorLoading.innerHTML = '<span class="pdt-spinner" aria-hidden="true"></span><strong>Cargando ticket y catálogo…</strong>';
-      elements.saveTicket.disabled = true;
+      elements.editorLoading.innerHTML = '<span class="pdt-spinner" aria-hidden="true"></span><strong>Cargando ticket…</strong>';
+      updateSaveButton();
       setEditorMessage("");
     }
 
@@ -1126,6 +1210,93 @@ function mountProductDispatchTickets() {
       return options.join("");
     }
 
+    function renderPriceRow(row, index) {
+      const ticket = state.editorTicket;
+      const truck = isTruckDispatchTicket(ticket);
+      const line = row.lines[0];
+      const names = lineProduct(line);
+      const name = [names.product, names.variation].filter(Boolean).join(" · ");
+      const count = row.lines.length;
+      const reference = truck
+        ? `${count} ${count === 1 ? "etiqueta" : "etiquetas"}`
+        : `Pesada ${line.number}`;
+      const quantity = row.lines.reduce((sum, item) => sum + Number(item.quantity), 0);
+      const weight = row.lines.reduce((sum, item) => sum + Math.round(item.net_weight_kg * 1000), 0) / 1000;
+      const basis = line.price_mode === "POR_UNIDAD"
+        ? `${formatInteger(quantity)} ${quantity === 1 ? "unidad" : "unidades"}`
+        : `${truckWeightFormatter.format(weight)} kg netos`;
+      const label = `Precio ${priceModeLabel(line.price_mode)} (${currencyLabel(ticket.currency)})`;
+      const current = `${currencyLabel(ticket.currency)} ${truckPriceFormatter.format(line.unit_price)}`;
+      const step = 1 / 10 ** row.decimals;
+      return `<article class="pdt-edit-line pdt-price-row">
+        <div class="pdt-price-product">
+          <strong>${escapeHtml(name)}</strong>
+          <span>${escapeHtml(reference)} · ${escapeHtml(basis)}</span>
+          <span>Precio anterior <b>${escapeHtml(current)}</b></span>
+        </div>
+        <label class="pdt-field">
+          <span>${escapeHtml(label)}</span>
+          <input type="number" min="${row.min}" step="${step}" max="${row.max}" value="${escapeHtml(row.unit_price)}"
+            data-pdt-price-index="${index}" data-pdd-keypad-label="${escapeHtml(name)} · ${escapeHtml(reference)}"
+            data-pdd-keypad-value-label="${escapeHtml(label)}" data-pdd-keypad-value-name="precio"
+            data-pdd-keypad-hint="${escapeHtml(basis)} · Precio anterior ${escapeHtml(current)}"
+            required data-pdd-keyboard="numeric" readonly inputmode="none" virtualkeyboardpolicy="manual">
+        </label>
+        <div class="pdt-calculated-field"><span>Importe</span><strong data-pdt-price-amount></strong></div>
+      </article>`;
+    }
+
+    function renderPriceTotals() {
+      const currency = state.editorTicket.currency;
+      const amounts = state.priceRows.map(ticketPriceRowCents);
+      elements.priceRows.querySelectorAll("[data-pdt-price-amount]").forEach((output, index) => {
+        const cents = amounts[index];
+        output.textContent = cents === null ? "—" : formatMoney(cents / 100, currency);
+      });
+      const total = amounts.reduce((sum, cents) => sum + cents, 0);
+      const valid = !amounts.includes(null) && total <= MAX_TICKET_CENTS;
+      elements.priceNewTotal.textContent = valid ? formatMoney(total / 100, currency) : "—";
+      updateSaveButton();
+      return valid;
+    }
+
+    function populatePriceEditor(ticket) {
+      if (!ticket.weighings?.length) throw new Error("El ticket no tiene pesadas para corregir.");
+      state.editorTicket = ticket;
+      state.priceRows = ticketPriceRows(ticket);
+      state.editorLoading = false;
+      elements.editorDialog.classList.add("is-prices");
+      elements.editorTitle.textContent = `Editar precios · ${ticket.code}`;
+      elements.editorSubtitle.textContent = ticketCustomerDisplay(ticket);
+      elements.priceHint.textContent = isTruckDispatchTicket(ticket)
+        ? "El precio se aplica a todas las etiquetas del mismo producto en este ticket. No cambia el catálogo."
+        : "Toca el precio de la pesada que quieres corregir. El cambio solo afecta a este ticket.";
+      elements.priceRows.innerHTML = state.priceRows.map(renderPriceRow).join("");
+      elements.priceReason.value = "";
+      elements.pricePreviousTotal.textContent = formatMoney(ticket.totals.amount, ticket.currency);
+      elements.editorLoading.hidden = true;
+      elements.priceContent.hidden = false;
+      elements.priceContent.disabled = false;
+      elements.priceTotals.hidden = false;
+      renderPriceTotals();
+      elements.priceRows.querySelector("input")?.focus({ preventScroll: true });
+    }
+
+    function validatePriceEditor() {
+      clearEditorValidation();
+      if (!hasPriceChanges()) return false;
+      const reason = elements.priceReason.value.trim();
+      if (reason && reason.length < 3) {
+        return markInvalid(elements.priceReason, "Si escribes un motivo, debe tener al menos 3 caracteres.");
+      }
+      if (!renderPriceTotals()) {
+        setEditorMessage("Revisa los precios. Cada pesada debe sumar al menos 0,01 y el total no puede superar 999.999.999.999,99.", "error");
+        elements.editorMessage.scrollIntoView({ block: "nearest" });
+        return false;
+      }
+      return true;
+    }
+
     function populateEditor(ticket) {
       state.editorTicket = ticket;
       state.editorLoading = false;
@@ -1140,6 +1311,7 @@ function mountProductDispatchTickets() {
       elements.correctionReason.value = "";
       elements.editorLoading.hidden = true;
       elements.editorContent.hidden = false;
+      elements.editorContent.disabled = false;
       setEditorMessage("Revisa todos los datos. El motivo de corrección es opcional.");
       renderEditorLines();
       updateTimeChangeWarning();
@@ -1149,25 +1321,21 @@ function mountProductDispatchTickets() {
       window.setTimeout(() => elements.ticketTitle.focus(), 0);
     }
 
-    async function loadEditor(ticketId, trigger = null) {
+    async function loadEditor(ticketId, trigger = null, pricesOnly = false) {
       if (!ticketId || state.editorLoading || state.saving) return;
       const revision = ++state.editorRevision;
-      showEditorLoading(ticketId);
+      showEditorLoading(ticketId, pricesOnly);
       openEditorDialog(trigger);
       try {
         const [, response] = await Promise.all([
-          ensureCatalog(true),
+          pricesOnly ? null : ensureCatalog(true),
           apiRequest(`${apiBase}/tickets/${ticketId}`),
         ]);
         if (revision !== state.editorRevision || !elements.editorDialog.open) return;
-        if (isTruckDispatchTicket(ticketFromResponse(response))) {
-          closeEditorDialog({ force: true });
-          setMessage("Los tickets de camiones solo se pueden reimprimir o eliminar.");
-          return;
-        }
-        const ticket = normalizeProductDispatchTicketForEditor(response);
-        if (!ticket.id) throw new Error("El servidor no devolvió un ticket válido.");
-        populateEditor(ticket);
+        const ticket = ticketFromResponse(response);
+        if (!positiveInteger(ticket.id)) throw new Error("El servidor no devolvió un ticket válido.");
+        if (pricesOnly || isTruckDispatchTicket(ticket)) populatePriceEditor(ticket);
+        else populateEditor(normalizeProductDispatchTicketForEditor(ticket));
       } catch (error) {
         console.error(error);
         if (revision !== state.editorRevision || !elements.editorDialog.open) return;
@@ -1318,14 +1486,17 @@ function mountProductDispatchTickets() {
 
     async function saveEditor(event) {
       event.preventDefault();
-      if (state.saving || state.editorLoading || !state.editorTicket || !validateEditor()) return;
+      if (state.saving || state.editorLoading || !state.editorTicket) return;
+      if (state.priceRows ? !validatePriceEditor() : !validateEditor()) return;
       const ticketId = state.editorTicket.id;
       const ticketCode = state.editorTicket.code;
-      const payload = buildProductDispatchTicketUpdatePayload(state.editorTicket);
+      const payload = state.priceRows
+        ? buildTicketPricesPayload(state.editorTicket, state.priceRows, elements.priceReason.value)
+        : buildProductDispatchTicketUpdatePayload(state.editorTicket);
       setEditorBusy(true);
       setEditorMessage("Guardando la corrección y recalculando el ticket…");
       try {
-        await apiRequest(`${apiBase}/tickets/${ticketId}`, {
+        await apiRequest(`${apiBase}/tickets/${ticketId}${state.priceRows ? "/precios" : ""}`, {
           method: "PUT",
           body: JSON.stringify(payload),
         });
@@ -1346,6 +1517,7 @@ function mountProductDispatchTickets() {
           ? "Este ticket cambió después de abrirlo. Cierra el editor, vuelve a abrirlo y aplica nuevamente la corrección."
           : errorMessage(error, "No se pudo guardar la corrección.");
         setEditorMessage(message, "error");
+        elements.editorMessage.scrollIntoView({ block: "nearest" });
       } finally {
         if (elements.editorDialog.open) setEditorBusy(false);
       }
@@ -1481,6 +1653,11 @@ function mountProductDispatchTickets() {
         void loadTickets({ page: request.page || 1, filters: request });
         return;
       }
+      const prices = event.target.closest("[data-pdt-edit-prices]");
+      if (prices) {
+        void loadEditor(positiveInteger(prices.dataset.pdtEditPrices), prices, true);
+        return;
+      }
       const edit = event.target.closest("[data-pdt-edit-ticket]");
       if (edit) {
         void loadEditor(positiveInteger(edit.dataset.pdtEditTicket), edit);
@@ -1498,6 +1675,15 @@ function mountProductDispatchTickets() {
         const ticketVersion = String(remove.dataset.pdtTicketVersion || "");
         void deleteTicket(ticketId, ticketCode, ticketVersion, remove);
       }
+    });
+
+    elements.priceRows.addEventListener("input", (event) => {
+      const row = state.priceRows?.[event.target.dataset.pdtPriceIndex];
+      if (!row || state.saving) return;
+      row.unit_price = event.target.value;
+      event.target.closest(".pdt-price-row").classList.toggle("is-changed", Number(row.unit_price) !== Number(row.lines[0].unit_price));
+      setEditorMessage("");
+      renderPriceTotals();
     });
 
     elements.addLine.addEventListener("click", () => {
@@ -1576,7 +1762,7 @@ function mountProductDispatchTickets() {
       if (event.target.closest("[data-pdt-retry-editor]")) {
         const ticketId = state.editorTicketId;
         state.editorLoading = false;
-        void loadEditor(ticketId);
+        void loadEditor(ticketId, null, Boolean(state.priceRows));
       }
     });
 
@@ -1589,6 +1775,7 @@ function mountProductDispatchTickets() {
       state.editorRevision += 1;
       state.editorLoading = false;
       state.editorTicket = null;
+      state.priceRows = null;
       state.editorBaseline = null;
       const returnFocus = state.returnFocus;
       state.returnFocus = null;

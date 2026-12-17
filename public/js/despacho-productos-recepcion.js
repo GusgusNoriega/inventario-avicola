@@ -2,10 +2,10 @@ import { apiRequest } from "./api-client.js";
 import { bindProductDispatchNumericKeypad } from "./despacho-productos-keyboards.js";
 import { bindReceptionPager } from "./product-dispatch-reception-pager.js";
 import { bindReceptionDeletion, receptionDeleteAction } from "./product-reception-delete.js";
-import { RetailScaleController } from "./despacho-minorista-balanza.js?v=20261207-2";
+import { normalizeRetailSerialOptions } from "./despacho-minorista-balanza.js?v=20261217-1";
+import { receptionScaleFormat, receptionScalePreferences } from "./product-reception-scale.js?v=20261217-1";
 import {
   normalizeQuickProductIds,
-  productDispatchStation,
   productInitial
 } from "./despacho-productos-despacho-utils.js?v=20261207-3";
 import {
@@ -16,7 +16,6 @@ import {
 
 const root = document.querySelector("#productReception");
 const apiBase = root?.dataset.apiBase || "/despacho-productos";
-const station = productDispatchStation(1);
 const elements = {
   branch: document.querySelector("#prBranchName"),
   clock: document.querySelector("#prClock"),
@@ -24,6 +23,16 @@ const elements = {
   connectBle: document.querySelector("#prConnectBle"),
   connectSerial: document.querySelector("#prConnectSerial"),
   disconnectScale: document.querySelector("#prDisconnectScale"),
+  scaleSettings: document.querySelector("#prScaleSettings"),
+  scaleDialog: document.querySelector("#prScaleDialog"),
+  scaleForm: document.querySelector("#prScaleForm"),
+  scaleConnection: document.querySelector("#prScaleConnection"),
+  scalePreview: document.querySelector("#prScalePreview"),
+  scaleRaw: document.querySelector("#prScaleRaw"),
+  scaleHelp: document.querySelector("#prScaleHelp"),
+  scaleError: document.querySelector("#prScaleError"),
+  scaleWidth: document.querySelector("#prScaleWidth"),
+  forgetScale: document.querySelector("#prForgetScale"),
   quickProducts: document.querySelector("#prQuickProducts"),
   configureProducts: document.querySelector("#prConfigureProducts"),
   chooseAllProducts: document.querySelector("#prChooseAllProducts"),
@@ -83,6 +92,10 @@ const state = {
   lookingUpBarcode: false,
   barcodeLookupTimer: null,
   scale: null,
+  scalePreferences: null,
+  scalePaused: false,
+  scaleBusy: false,
+  pageHidden: false,
   mode: "scale",
   loading: true,
   saving: false,
@@ -169,10 +182,44 @@ function selectedProductId() {
 
 function updateScaleZeroGate(reading) {
   if (!state.needsZeroAfterReceipt || !reading.isFresh || !Number.isFinite(reading.currentWeightKg)) return;
-  if (reading.currentWeightKg <= 0.005) {
+  if (reading.currentWeightKg === 0) {
     state.needsZeroAfterReceipt = false;
     setMessage("La balanza confirmó cero. Ya puedes colocar el siguiente producto.", "success");
   }
+}
+
+function scaleHint(reading, showStorageWarning = true) {
+  const { capabilities, isConnected, inputStatus } = reading;
+  if (!capabilities) return "";
+  if (!capabilities.secureContext) return "Abre la aplicación en HTTPS o localhost para conectar la balanza.";
+  if (!capabilities.serial && !capabilities.bluetooth) return "Este navegador no ofrece Bluetooth ni puerto serial. Prueba Chrome o Edge en el equipo de la balanza.";
+  if (!isConnected) {
+    if (reading.autoConnectMode === "ble" && !capabilities.bluetoothRestore && reading.status === "offline" && !state.scalePaused) {
+      return "Pulsa Bluetooth para volver a seleccionar la balanza guardada.";
+    }
+    return reading.statusMessage;
+  }
+  if (inputStatus === "invalid") return "No se reconoce el peso. Revisa el mensaje y el formato en Ajustes.";
+  if (inputStatus === "stale") return "Sin lecturas recientes. Verifica el envío de peso y los ajustes de la balanza.";
+  if (state.needsZeroAfterReceipt) return "Retira el producto y espera a que la balanza confirme cero.";
+  if (showStorageWarning && !state.scalePreferences.persistent) return "El navegador bloqueó el almacenamiento. La conexión solo se conservará en esta vista.";
+  if (reading.connectionMode === "ble" && !capabilities.bluetoothRestore) {
+    return "Este navegador puede pedirte seleccionar otra vez la balanza al volver.";
+  }
+  return [reading.deviceName, reading.profileLabel].filter(Boolean).join(" · ");
+}
+
+function renderScaleMonitor(reading, label) {
+  if (!elements.scaleDialog.open) return;
+  elements.scaleConnection.textContent = label;
+  elements.scalePreview.textContent = `${reading.isFresh ? formatWeight(reading.currentWeightKg) : "—"} kg`;
+  elements.scaleRaw.textContent = reading.lastRaw || "Sin datos";
+  const memory = state.scalePreferences?.persistent
+    ? "La balanza y sus ajustes se recuerdan en este navegador para esta sucursal."
+    : "El navegador bloqueó el almacenamiento de esta preferencia.";
+  elements.scaleHelp.textContent = [scaleHint(reading, false).replace(/([^.!?])$/, "$1."), memory].filter(Boolean).join(" ");
+  elements.forgetScale.hidden = !reading.autoConnectMode;
+  elements.scaleForm.querySelector("fieldset").disabled = Boolean(reading.isConnecting || state.scaleBusy);
 }
 
 function renderScale() {
@@ -187,29 +234,31 @@ function renderScale() {
       ? "Conectando balanza…"
       : status === "error"
         ? "Error de balanza"
-        : "Balanza sin conectar";
+        : reading.autoConnectMode && !state.scalePaused ? "Balanza guardada" : "Balanza sin conectar";
   elements.scaleStatus.querySelector("span").textContent = statusText;
   elements.weightOrigin.textContent = reading.isConnected ? `Peso en vivo · ${modeLabel}` : "Peso en vivo";
-  elements.readingState.textContent = state.needsZeroAfterReceipt
-    ? "Retira el producto y espera cero"
-    : reading.isCaptureReady
-      ? "Peso estable"
-      : reading.isConnecting
-        ? "Conectando…"
-        : reading.isConnected && reading.inputStatus === "unstable"
-          ? "Estabilizando…"
-          : reading.isConnected
-            ? "Esperando peso estable"
-            : "Esperando balanza";
+  const statuses = { invalid: "Revisar lectura", stale: "Sin señal", unstable: "Estabilizando…" };
+  let readingLabel = "Esperando balanza";
+  if (reading.isConnecting) readingLabel = "Conectando…";
+  if (reading.isConnected) {
+    readingLabel = statuses[reading.inputStatus] || "Esperando peso";
+    if (reading.isFresh) readingLabel = reading.currentWeightKg === 0 ? "En cero" : "Peso estable";
+    if (state.needsZeroAfterReceipt) readingLabel = "Esperando cero";
+  }
+  elements.readingState.textContent = readingLabel;
   elements.scaleWeight.innerHTML = `${reading.isFresh ? formatWeight(reading.currentWeightKg) : "—"}<small>kg</small>`;
   elements.connectBle.hidden = elements.connectSerial.hidden = Boolean(reading.isConnected);
-  elements.deviceName.textContent = state.needsZeroAfterReceipt
-    ? "Retira el producto recibido y coloca la balanza en cero para habilitar otra pesada."
-    : reading.deviceName || reading.statusMessage || "Conecta la balanza para recibir una lectura estable.";
-  elements.connectBle.disabled = reading.isConnecting || !reading.capabilities?.bluetooth || Boolean(state.pendingSubmission);
-  elements.connectSerial.disabled = reading.isConnecting || !reading.capabilities?.serial || Boolean(state.pendingSubmission);
+  elements.deviceName.textContent = scaleHint(reading);
+  elements.deviceName.title = reading.lastRaw || "";
+  elements.deviceName.classList.toggle("is-warning", status === "error" || ["invalid", "stale"].includes(reading.inputStatus)
+    || Boolean(reading.capabilities && !reading.capabilities.secureContext));
+  const locked = !state.scale || state.scaleBusy || reading.isConnecting || Boolean(state.pendingSubmission);
+  elements.connectBle.disabled = locked || !reading.capabilities?.secureContext || !reading.capabilities?.bluetooth;
+  elements.connectSerial.disabled = locked || !reading.capabilities?.secureContext || !reading.capabilities?.serial;
   elements.disconnectScale.hidden = !reading.isConnected;
-  elements.disconnectScale.disabled = reading.isConnecting || Boolean(state.pendingSubmission);
+  elements.disconnectScale.disabled = locked;
+  elements.scaleSettings.disabled = locked;
+  renderScaleMonitor(reading, statusText);
 }
 
 function ticketMarkup(ticket, lookup = false) {
@@ -561,22 +610,34 @@ function selectForDeletion(event) {
   openDeletion(ticket, formatDate(ticket.received_at), formatWeight(ticket.weight_kg));
 }
 
-function createScaleController(scaleConfiguration = {}) {
-  const controller = new RetailScaleController({
-    storageKey: "sistema-pollos-product-reception-scale-pending",
-    onReading: render,
+function initializeScale() {
+  if (state.pageHidden || state.scale || !state.scalePreferences) return;
+  let lastReading;
+  state.scale = state.scalePreferences.createController({
     onStatus: render,
-    onRaw: ({ raw }) => {
-      if (raw) elements.deviceName.title = `Trama: ${raw}`;
+    onReading({ state: reading }) {
+      // El controlador sigue renovando la fecha aunque no cambie la pantalla.
+      const previous = lastReading;
+      lastReading = reading;
+      if (previous && previous.currentWeightKg === reading.currentWeightKg
+        && previous.isFresh === reading.isFresh && previous.inputStatus === reading.inputStatus
+        && previous.lastRaw === reading.lastRaw) return;
+      render();
     }
   });
-  const storageKey = station.scaleKey(state.branch?.id || "default");
-  controller.setStorageKey(storageKey, { reload: true, persistCurrent: false });
-  if (!controller.getState().autoConnectMode && scaleConfiguration.configuration) {
-    controller.configureSerial(scaleConfiguration.configuration);
+  render();
+  void restoreScale();
+}
+
+async function restoreScale() {
+  const scale = state.scale;
+  const reading = currentScaleReading();
+  if (!scale || state.scalePaused || state.scaleBusy || state.pageHidden || !reading.autoConnectMode || reading.isConnecting) return;
+  try {
+    await scale.restoreAuthorizedConnection();
+  } catch (error) {
+    if (scale === state.scale) setMessage(error.message || "No se pudo restaurar la balanza.", "error");
   }
-  state.scale = controller;
-  return controller;
 }
 
 async function load() {
@@ -595,13 +656,13 @@ async function load() {
     elements.branch.textContent = state.branch?.name || "Sucursal actual";
     renderProducts();
     renderHistory();
-    const controller = createScaleController(catalog.scales?.[0] || catalog.scale || {});
+    const scale = catalog.scales?.[0] || catalog.scale;
+    state.scalePreferences = receptionScalePreferences(state.branch?.id || "default", scale?.configuration);
     state.loading = false;
-    render();
+    initializeScale();
     setMessage(state.products.length
       ? "Selecciona el producto y usa la balanza o ingresa el peso manualmente."
       : "No hay productos activos para recibir. Revisa el catálogo de productos.", state.products.length ? "" : "error");
-    void controller.restoreAuthorizedConnection().catch(() => {});
   } catch (error) {
     state.loading = false;
     renderProducts();
@@ -778,16 +839,78 @@ async function lookupTicketByBarcode(event) {
 }
 
 async function connectScale(mode) {
-  if (!state.scale) return;
+  const scale = state.scale;
+  if (!scale || state.scaleBusy || state.pendingSubmission) return;
+  state.scalePaused = false;
+  state.scaleBusy = true;
+  renderScale();
   setMessage(mode === "ble" ? "Selecciona tu balanza Bluetooth…" : "Selecciona el puerto de la balanza…");
   try {
-    if (mode === "ble") await state.scale.connectBle();
-    else await state.scale.connectSerial();
-    render();
-    setMessage("Balanza conectada.", "success");
+    const connected = await (mode === "ble" ? scale.connectBle() : scale.connectSerial());
+    if (scale !== state.scale) return;
+    const reading = currentScaleReading();
+    if (!connected || !reading.isConnected) {
+      state.scalePaused = true;
+      setMessage(reading.statusMessage || "No se pudo conectar la balanza.", "error");
+      return;
+    }
+    state.mode = "scale";
+    setMessage("Balanza conectada. Verifica el peso antes de registrar.", "success");
   } catch (error) {
-    render();
-    setMessage(error.message || "No se pudo conectar la balanza.", "error");
+    if (scale === state.scale) setMessage(error.message || "No se pudo conectar la balanza.", "error");
+  } finally {
+    if (scale === state.scale) {
+      state.scaleBusy = false;
+      render();
+    }
+  }
+}
+
+function openScaleSettings() {
+  if (!state.scale || state.scaleBusy || state.pendingSubmission) return;
+  const fields = elements.scaleForm.elements;
+  const serial = currentScaleReading().serialOptions;
+  if (![...fields.baudRate.options].some(option => Number(option.value) === serial.baudRate)) {
+    fields.baudRate.add(new Option(String(serial.baudRate)));
+  }
+  for (const [key, value] of Object.entries({ ...serial, ...state.scalePreferences.format })) {
+    fields.namedItem(key).value = value;
+  }
+  elements.scaleWidth.hidden = fields.framing.value !== "fixed";
+  elements.scaleError.hidden = true;
+  elements.scaleDialog.showModal();
+  renderScale();
+}
+
+async function applyScaleSettings(forget = false) {
+  const scale = state.scale;
+  if (!scale || state.scaleBusy || state.pendingSubmission) return;
+  try {
+    const values = Object.fromEntries(new FormData(elements.scaleForm));
+    const format = receptionScaleFormat(forget ? {} : values);
+    const serial = forget ? state.scalePreferences.serialDefaults : normalizeRetailSerialOptions(values);
+    state.scaleBusy = true;
+    renderScale();
+    await scale.disconnect({ forget });
+    if (state.scale !== scale) return;
+    scale.configureSerial(serial);
+    state.scalePreferences.saveFormat(format);
+    await scale.destroy();
+    if (state.scale !== scale) return;
+    state.scale = null;
+    state.scaleBusy = false;
+    state.scalePaused = forget;
+    elements.scaleDialog.close();
+    initializeScale();
+    setMessage(forget
+      ? "Se olvidó la balanza y se restablecieron sus ajustes en recepción."
+      : "Ajustes aplicados. Comprueba que el peso coincida con el indicador.", "success");
+  } catch (error) {
+    if (state.scale !== scale) return;
+    state.scaleBusy = false;
+    elements.scaleError.hidden = false;
+    elements.scaleError.textContent = error.message || "No se pudieron aplicar los ajustes.";
+    renderScale();
   }
 }
 
@@ -837,14 +960,32 @@ root.addEventListener("click", (event) => {
 
 elements.connectBle.addEventListener("click", () => void connectScale("ble"));
 elements.connectSerial.addEventListener("click", () => void connectScale("serial"));
+elements.scaleSettings.addEventListener("click", openScaleSettings);
+elements.scaleForm.elements.framing.addEventListener("change", event => {
+  elements.scaleWidth.hidden = event.target.value !== "fixed";
+});
+elements.scaleForm.addEventListener("submit", event => {
+  event.preventDefault();
+  void applyScaleSettings();
+});
+elements.forgetScale.addEventListener("click", () => void applyScaleSettings(true));
 elements.disconnectScale.addEventListener("click", async () => {
+  const scale = state.scale;
+  if (!scale || state.scaleBusy) return;
+  state.scalePaused = true;
+  state.scaleBusy = true;
+  renderScale();
   try {
-    await state.scale?.disconnect();
-    setMessage("Balanza desconectada.");
+    await scale.disconnect();
+    if (scale === state.scale) setMessage("Balanza desconectada. Se intentará reconectar al volver a esta vista.");
   } catch (error) {
-    setMessage(error.message || "No se pudo desconectar la balanza.", "error");
+    if (scale === state.scale) setMessage(error.message || "No se pudo desconectar la balanza.", "error");
+  } finally {
+    if (scale === state.scale) {
+      state.scaleBusy = false;
+      render();
+    }
   }
-  render();
 });
 elements.save.addEventListener("click", () => void saveReceipt());
 elements.configureSticker.addEventListener("click", () => {
@@ -913,6 +1054,23 @@ const updateClock = () => {
 
 updateClock();
 window.setInterval(updateClock, 15000);
-window.addEventListener("beforeunload", () => state.scale?.destroy?.(), { once: true });
+window.addEventListener("pagehide", () => {
+  state.pageHidden = true;
+  const scale = state.scale;
+  state.scale = null;
+  state.scaleBusy = false;
+  if (elements.scaleDialog.open) elements.scaleDialog.close();
+  void scale?.destroy();
+});
+window.addEventListener("pageshow", event => {
+  if (!event.persisted) return;
+  state.pageHidden = false;
+  state.scalePaused = false;
+  initializeScale();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) void restoreScale();
+});
+window.addEventListener("focus", () => void restoreScale());
 window.requestAnimationFrame(() => elements.barcodeLookupInput.focus({ preventScroll: true }));
 void load();

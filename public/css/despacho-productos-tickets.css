@@ -470,6 +470,17 @@ body.product-dispatch-tickets-page {
   background: #1c1230;
 }
 
+.pdt-ticket-action.is-prices {
+  border-color: #337454;
+  color: #a4e7c1;
+  background: #0b2419;
+}
+
+.pdt-ticket-action.is-prices:is(:hover, :focus-visible) {
+  border-color: #91e1b3;
+  color: #fff;
+}
+
 .pdt-ticket-action.is-delete {
   border-color: #7d4542;
   color: #ffaaa5;
@@ -822,6 +833,10 @@ body.product-dispatch-tickets-page {
 .pdt-editor-content {
   display: grid;
   gap: 16px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
 }
 
 .pdt-editor-section {
@@ -1101,6 +1116,82 @@ body.product-dispatch-tickets-page {
   touch-action: manipulation;
 }
 
+.pdt-editor-dialog.is-prices {
+  max-width: 860px;
+}
+
+.is-prices .pdt-editor-message:empty {
+  display: none;
+}
+
+.is-prices .pdt-editor-actions .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.pdt-price-hint {
+  margin: 0;
+  color: #a8bdd5;
+  line-height: 1.45;
+}
+
+.pdt-price-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 26%) minmax(130px, 23%);
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdt-price-product {
+  display: grid;
+  gap: 5px;
+}
+
+.pdt-price-product span,
+.pdt-price-totals span {
+  color: #9fb6c9;
+  font-size: 0.82rem;
+}
+
+.pdt-price-row .pdt-field input {
+  border-color: #7b62aa;
+  background: #17112a;
+  font-size: 1.1rem;
+}
+
+.pdt-price-row.is-changed .pdt-field input {
+  color: #a4e7c1;
+  border-color: #54a478;
+  background: #0b2419;
+}
+
+.pdt-price-row .pdt-calculated-field {
+  align-self: end;
+  min-height: 50px;
+}
+
+.pdt-price-totals:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-right: auto;
+}
+
+.pdt-price-totals strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.pdt-price-totals span:last-child strong {
+  font-size: 1.2rem;
+  color: #91e1b3;
+}
+
 @media (max-width: 1180px) {
   .pdt-filter-grid {
     grid-template-columns: minmax(280px, 1.5fr) repeat(2, minmax(155px, 0.75fr)) minmax(130px, 0.55fr);
@@ -1227,6 +1318,28 @@ body.product-dispatch-tickets-page {
   }
 }
 
+@media (max-width: 720px) {
+  .is-prices .pdt-editor-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .is-prices .pdt-editor-actions .btn {
+    min-width: 0;
+  }
+
+  .pdt-price-totals,
+  .pdt-price-product {
+    grid-column: 1 / -1;
+  }
+
+  .pdt-price-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding: 12px;
+  }
+}
+
 @media (max-width: 560px) {
   .pdt-summary,
   .pdt-filter-grid,
@@ -1270,7 +1383,7 @@ body.product-dispatch-tickets-page {
     grid-template-columns: 1fr 1fr;
   }
 
-  .pdt-ticket-action.is-delete {
+  .pdt-ticket-action.is-delete:nth-child(3) {
     grid-column: 1 / -1;
   }
 

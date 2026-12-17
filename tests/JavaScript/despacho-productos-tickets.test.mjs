@@ -7,10 +7,13 @@ import {
   buildProductDispatchTicketDeletePayload,
   buildProductDispatchTicketQuery,
   buildProductDispatchTicketUpdatePayload,
+  buildTicketPricesPayload,
   normalizeProductDispatchTicketForEditor,
   normalizeProductDispatchTicketsPayload,
   productDispatchEditorFingerprint,
   productDispatchTicketNavigation,
+  ticketPriceRowCents,
+  ticketPriceRows,
 } from "../../public/js/despacho-productos-tickets.js";
 
 const ticketManagerSource = readFileSync(
@@ -207,6 +210,76 @@ test("el payload de corrección recalcula merma y solo envía el contrato editab
   assert.equal(payload.weighings[0].waste_total_grams, 225);
   assert.equal("id" in payload.weighings[1], false);
   assert.equal(payload.weighings[1].price_mode, "POR_UNIDAD");
+});
+
+test("el ajuste de precios conserva pesadas independientes y usa el neto histórico o las unidades", () => {
+  const product = { id: 10, name: "Pavo" };
+  const ticket = {
+    version: "2026-12-15T10:42:30Z",
+    weighings: [
+      { id: 1, product, price_mode: "POR_KG", unit_price: 10, read_weight_kg: 3, net_weight_kg: 2.125, amount: 21.25 },
+      { id: 2, product, price_mode: "POR_KG", unit_price: 10, net_weight_kg: 1.5, amount: 15 },
+      { id: 3, product: { id: 12 }, price_mode: "POR_UNIDAD", unit_price: 0.75, quantity: 3, net_weight_kg: 0.5, amount: 2.25 },
+    ],
+  };
+  const rows = ticketPriceRows(ticket);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map(ticketPriceRowCents), [2125, 1500, 225]);
+  assert.deepEqual(buildTicketPricesPayload(ticket, rows).prices, []);
+
+  rows[0].unit_price = "10.12";
+  rows[2].unit_price = "0.85";
+  assert.deepEqual(rows.map(ticketPriceRowCents), [2151, 1500, 255]);
+  assert.deepEqual(buildTicketPricesPayload(ticket, rows, "  Cambio en caja  "), {
+    version: ticket.version,
+    correction_reason: "Cambio en caja",
+    prices: [{ id: 1, unit_price: "10.12" }, { id: 3, unit_price: "0.85" }],
+  });
+  assert.equal(ticket.weighings[0].unit_price, 10);
+});
+
+test("camiones agrupa por producto, respeta cuatro decimales y redondea por etiqueta", () => {
+  const label = { product: { id: 1 }, price_mode: "POR_KG", unit_price: 18.1234, net_weight_kg: 1.25, amount: 22.65 };
+  const ticket = {
+    dispatch_type: "CAMIONES", version: "2026-12-15T10:42:30Z",
+    weighings: [
+      { id: 1, ...label },
+      { id: 2, product: { id: 2 }, price_mode: "POR_UNIDAD", quantity: 1, unit_price: 0.75, amount: 0.75 },
+      { id: 3, ...label },
+    ],
+  };
+  const rows = ticketPriceRows(ticket);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].unit_price, "18.1234");
+  assert.equal(rows[0].min, 0.004);
+  assert.equal(rows[1].min, 0.005);
+  assert.deepEqual(rows.map(ticketPriceRowCents), [4530, 75]);
+  rows[0].unit_price = "2.0120";
+  assert.equal(ticketPriceRowCents(rows[0]), 504);
+  assert.deepEqual(buildTicketPricesPayload(ticket, rows).prices, [
+    { id: 1, unit_price: "2.0120" },
+    { id: 3, unit_price: "2.0120" },
+  ]);
+  rows[1].unit_price = "0.8551";
+  assert.equal(ticketPriceRowCents(rows[1]), 86);
+});
+
+test("la vista previa rechaza precios inválidos e importes fuera del rango permitido", () => {
+  const [row] = ticketPriceRows({ weighings: [
+    { id: 1, price_mode: "POR_KG", unit_price: 10, net_weight_kg: 0.125, amount: 1.25 },
+  ] });
+  assert.equal(row.min, 0.04);
+  row.unit_price = "0.04";
+  assert.equal(ticketPriceRowCents(row), 1);
+  for (const price of ["", "0", "-2", "0.01", "1.234", "10000000000"]) {
+    row.unit_price = price;
+    assert.equal(ticketPriceRowCents(row), null, price);
+  }
+  const [large] = ticketPriceRows({ weighings: [
+    { id: 2, price_mode: "POR_KG", unit_price: 1, net_weight_kg: 200, amount: 200 },
+  ] });
+  large.unit_price = "9999999999.99";
+  assert.equal(ticketPriceRowCents(large), null);
 });
 
 test("permite guardar una corrección sin motivo", () => {

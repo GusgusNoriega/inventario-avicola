@@ -159,12 +159,15 @@ body.product-reception-page {
 
 .pr-weight-caption { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--pr-muted); font-weight: 650; }
 .pr-weight-caption, .pr-manual-panel label > span:first-child, .pr-manual-panel > small, .pr-device-name { font-size: clamp(12px, 1vw, 15px); }
-#prReadingState { color: var(--pr-lime); text-align: right; }
+#prReadingState { margin-left: auto; color: var(--pr-lime); text-align: right; }
+#prScaleSettings { min-height: 36px; padding-inline: 10px; color: var(--pr-green); font-size: 12px; }
+#prScaleSettings svg { width: 16px; height: 16px; }
 .pr-weight-value, .pr-manual-input-wrap input { font: inherit; font-weight: 850; line-height: 1; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
 .pr-weight-value { display: flex; justify-content: center; align-items: baseline; gap: 10px; font-size: clamp(44px, min(10dvh, 6vw), 104px); }
 .pr-weight-value small, .pr-manual-input-wrap b { color: var(--pr-green); font-size: 24px; letter-spacing: normal; }
 .pr-device-name, .pr-manual-panel > small { margin: 0; color: var(--pr-muted); text-align: center; }
 .pr-device-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pr-device-name.is-warning { white-space: normal; color: var(--pr-red); }
 .pr-manual-panel { gap: 4px; grid-template-rows: 1fr auto; }
 .pr-manual-panel label { display: grid; grid-template-rows: auto 1fr; gap: 4px; align-self: stretch; font-weight: 700; }
 .pr-manual-input-wrap { display: flex; align-items: center; padding: 0 14px; border: 1px solid #85e0a564; border-radius: 12px; background: #071811; cursor: pointer; }
@@ -276,6 +279,32 @@ body.product-reception-page {
 .pr-dialog-cancel { border: 1px solid var(--pr-line); color: var(--pr-ink); background: var(--pr-panel-raised); }
 .pr-dialog-save { border: 0; color: #102015; background: linear-gradient(135deg, var(--pr-lime), var(--pr-green)); }
 .pr-dialog-save:disabled { opacity: .42; cursor: not-allowed; }
+
+.pr-scale-dialog { width: min(620px, calc(100vw - 24px)); max-height: 94dvh; overflow: auto; }
+.pr-scale-dialog form { display: block; padding: clamp(14px, 2.5vw, 24px); }
+.pr-scale-dialog fieldset { min-width: 0; margin: 18px 0 0; padding: 0; border: 0; }
+.pr-scale-dialog legend { padding: 0; font-size: 15px; font-weight: 800; }
+.pr-scale-monitor { display: grid; gap: 6px; margin-top: 15px; padding: 14px; border: 1px solid var(--pr-line); border-radius: 12px; background: #06130c; }
+.pr-scale-monitor > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.pr-scale-monitor strong { color: var(--pr-lime); font-size: 23px; font-variant-numeric: tabular-nums; }
+.pr-scale-monitor small { color: var(--pr-muted); }
+.pr-scale-monitor code, #prScaleConnection { overflow-wrap: anywhere; }
+.pr-scale-monitor code { max-height: 5em; overflow: auto; white-space: pre-wrap; color: var(--pr-green); }
+.pr-scale-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0 16px; }
+.pr-scale-fields label { display: grid; gap: 6px; min-width: 0; color: var(--pr-muted); font-size: 13px; font-weight: 650; }
+.pr-scale-fields :is(select, input) { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid var(--pr-line); border-radius: 10px; background: var(--pr-panel-raised); color: var(--pr-ink); font: inherit; }
+.pr-scale-dialog details { border-top: 1px solid var(--pr-line); font-size: 14px; }
+.pr-scale-dialog summary { padding-block: 14px; color: var(--pr-green); font-weight: 700; cursor: pointer; }
+.pr-scale-dialog summary + p { margin-top: 0; }
+.pr-scale-dialog .pr-dialog-actions { flex-wrap: wrap; margin-top: 16px; }
+#prForgetScale { margin-right: auto; color: var(--pr-red); }
+@media (max-width: 520px) {
+  .pr-scale-fields { grid-template-columns: minmax(0, 1fr); }
+  .pr-weight-caption { flex-wrap: wrap; gap: 5px; }
+  #prWeightOrigin { display: none; }
+  #prReadingState { margin-left: 0; text-align: left; }
+  .pr-scale-dialog .pr-dialog-actions button { flex-grow: 1; }
+}
 
 .pr-sticker-dialog { width: min(730px, calc(100vw - 28px)); max-height: 94dvh; overflow-y: auto; }
 .pr-sticker-dialog fieldset { min-width: 0; margin: 0; padding: clamp(14px, 2.5vw, 22px); border: 0; }

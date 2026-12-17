@@ -382,8 +382,8 @@ class ProductDispatchOperationService
                 ->lockForUpdate()
                 ->findOrFail($ticketId);
 
-            if ($ticket->isTruckDispatch()) {
-                abort(409, 'Los tickets de camiones solo se pueden reimprimir o eliminar.');
+            if ($ticket->isTruckDispatch() && ! isset($data['prices'])) {
+                abort(409, 'En los tickets de camiones solo puedes editar los precios.');
             }
 
             $this->assertCurrentVersion($ticket, (string) $data['version']);
@@ -397,6 +397,14 @@ class ProductDispatchOperationService
             $ticket->load(['sucursal', 'cliente', 'creador']);
             $ticket->setRelation('pesadas', $existingWeighings->values());
             $before = $this->ticketAuditValues($ticket);
+            $correctionReason = trim((string) ($data['correction_reason'] ?? ''));
+
+            if (isset($data['prices'])) {
+                $this->applyTicketPrices($ticket, $existingWeighings, $data['prices']);
+
+                return $this->finishCorrection($ticket, $actor, $before, $correctionReason, $ip);
+            }
+
             $requestedClientId = filled($data['client_id'] ?? null)
                 ? (int) $data['client_id']
                 : null;
@@ -517,11 +525,6 @@ class ProductDispatchOperationService
                 $ticket->puesto,
             );
             $totals = $this->totals($prepared);
-            $nextUpdatedAt = now()->startOfSecond();
-
-            if ($ticket->updated_at && $nextUpdatedAt->getTimestamp() <= $ticket->updated_at->getTimestamp()) {
-                $nextUpdatedAt = $ticket->updated_at->copy()->addSecond();
-            }
 
             $ticket->fill([
                 'numero_lista' => (int) $data['list_number'],
@@ -549,8 +552,7 @@ class ProductDispatchOperationService
                 'total' => $totals['amount'],
                 'registrado_at' => $registeredAt,
             ]);
-            $ticket->setUpdatedAt($nextUpdatedAt);
-            $ticket->save();
+            $this->saveTicketWithNewVersion($ticket);
             DB::table('tickets_despacho_productos')
                 ->where('id', $ticket->id)
                 ->update(['fecha_operativa' => $operatingDate->format('Y-m-d')]);
@@ -623,35 +625,132 @@ class ProductDispatchOperationService
                 }
             }
 
-            $updatedTicket = $this->loadTicket($ticket->fresh());
-            $correctionReason = trim((string) ($data['correction_reason'] ?? ''));
-            $this->saleDocuments->sync(
-                $companyId,
-                $updatedTicket,
-                $actor,
-                $ip,
-                $correctionReason !== '' ? $correctionReason : null,
-            );
-            $after = $this->ticketAuditValues($updatedTicket);
+            return $this->finishCorrection($ticket, $actor, $before, $correctionReason, $ip);
+        }, 3);
+    }
 
-            if ($correctionReason !== '') {
-                $after['correction_reason'] = $correctionReason;
-                $after['motivo_correccion'] = $correctionReason;
+    /**
+     * @param  Collection<int, PesadaDespachoProducto>  $weighings
+     * @param  list<array{id: int, unit_price: numeric}>  $prices
+     */
+    private function applyTicketPrices(TicketDespachoProducto $ticket, Collection $weighings, array $prices): void
+    {
+        $truck = $ticket->isTruckDispatch();
+        foreach ($prices as $index => $input) {
+            $line = $weighings->get((int) $input['id']);
+            if (! $line) {
+                throw ValidationException::withMessages([
+                    "prices.{$index}.id" => 'La pesada seleccionada no pertenece a este ticket.',
+                ]);
             }
 
-            $this->audit->record(
-                $companyId,
-                (int) $actor->id,
-                'tickets_despacho_productos',
-                (int) $updatedTicket->id,
-                'CORREGIR',
-                $before,
-                $after,
-                $ip,
-            );
+            $price = (string) $input['unit_price'];
+            if (! $truck && preg_match('/\.\d{3,}$/', $price)) {
+                throw ValidationException::withMessages([
+                    "prices.{$index}.unit_price" => 'El precio puede tener hasta dos decimales.',
+                ]);
+            }
+            $price = bcadd($price, '0', 4);
+            if ($price === $line->precio_venta_snapshot) {
+                continue;
+            }
 
-            return $updatedTicket;
-        }, 3);
+            // Use the original billing basis, including any historical waste or tare.
+            $basis = $line->modo_precio_snapshot === ProductoDespacho::PRICE_MODE_KG
+                ? $line->peso_neto_kg
+                : (string) $line->cantidad;
+            $amount = bcadd(bcmul($basis, $price, 7), '0.005', 2);
+            if (bccomp($amount, '0.01', 2) < 0) {
+                throw ValidationException::withMessages([
+                    "prices.{$index}.unit_price" => "El importe de la pesada {$line->numero} debe ser de al menos 0.01.",
+                ]);
+            }
+
+            $line->fill([
+                'precio_venta_snapshot' => $price,
+                'origen_precio' => $price === $line->precio_catalogo_snapshot
+                    ? PesadaDespachoProducto::PRICE_CATALOG
+                    : PesadaDespachoProducto::PRICE_MANUAL,
+                'importe' => $amount,
+            ]);
+        }
+
+        $total = '0.00';
+        $productPrices = [];
+        foreach ($weighings as $line) {
+            if ($truck) {
+                $productPrices[$line->producto_despacho_id] ??= $line->precio_venta_snapshot;
+                if ($productPrices[$line->producto_despacho_id] !== $line->precio_venta_snapshot) {
+                    throw ValidationException::withMessages([
+                        'prices' => 'Todas las etiquetas del mismo producto deben tener el mismo precio en la carga.',
+                    ]);
+                }
+            }
+            $total = bcadd($total, $line->importe, 2);
+        }
+
+        if (bccomp($total, (string) self::MAX_TOTAL_AMOUNT, 2) > 0) {
+            throw ValidationException::withMessages([
+                'prices' => 'El importe acumulado del ticket excede el máximo permitido.',
+            ]);
+        }
+
+        $changes = $weighings->filter(fn (PesadaDespachoProducto $line): bool => $line->isDirty('precio_venta_snapshot'));
+        if ($changes->isEmpty()) {
+            throw ValidationException::withMessages(['prices' => 'Cambia al menos un precio antes de guardar.']);
+        }
+        foreach ($changes as $line) {
+            $line->save();
+        }
+        $ticket->fill(['subtotal' => $total, 'total' => $total]);
+        $this->saveTicketWithNewVersion($ticket);
+    }
+
+    private function saveTicketWithNewVersion(TicketDespachoProducto $ticket): void
+    {
+        $nextUpdatedAt = now()->startOfSecond();
+        if ($ticket->updated_at && $nextUpdatedAt->getTimestamp() <= $ticket->updated_at->getTimestamp()) {
+            $nextUpdatedAt = $ticket->updated_at->copy()->addSecond();
+        }
+        $ticket->setUpdatedAt($nextUpdatedAt);
+        $ticket->save();
+    }
+
+    /** @param  array<string, mixed>  $before */
+    private function finishCorrection(
+        TicketDespachoProducto $ticket,
+        User $actor,
+        array $before,
+        string $correctionReason,
+        ?string $ip,
+    ): TicketDespachoProducto {
+        $companyId = (int) $ticket->empresa_id;
+        $updatedTicket = $this->loadTicket($ticket->fresh());
+        $this->saleDocuments->sync(
+            $companyId,
+            $updatedTicket,
+            $actor,
+            $ip,
+            $correctionReason !== '' ? $correctionReason : null,
+        );
+        $after = $this->ticketAuditValues($updatedTicket);
+        if ($correctionReason !== '') {
+            $after['correction_reason'] = $correctionReason;
+            $after['motivo_correccion'] = $correctionReason;
+        }
+
+        $this->audit->record(
+            $companyId,
+            (int) $actor->id,
+            'tickets_despacho_productos',
+            (int) $updatedTicket->id,
+            'CORREGIR',
+            $before,
+            $after,
+            $ip,
+        );
+
+        return $updatedTicket;
     }
 
     /**
@@ -715,15 +814,8 @@ class ProductDispatchOperationService
                 $actor,
                 $ip,
             );
-            $nextUpdatedAt = now()->startOfSecond();
-
-            if ($ticket->updated_at && $nextUpdatedAt->getTimestamp() <= $ticket->updated_at->getTimestamp()) {
-                $nextUpdatedAt = $ticket->updated_at->copy()->addSecond();
-            }
-
             $ticket->estado = TicketDespachoProducto::STATUS_DELETED;
-            $ticket->setUpdatedAt($nextUpdatedAt);
-            $ticket->save();
+            $this->saveTicketWithNewVersion($ticket);
             $ticket->setRelation('pesadas', $weighings);
 
             $this->audit->record(

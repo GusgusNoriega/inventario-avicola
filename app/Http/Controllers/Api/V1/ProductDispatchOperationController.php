@@ -9,6 +9,7 @@ use App\Http\Requests\ProductDispatch\StoreProductDispatchTicketRequest;
 use App\Http\Requests\ProductDispatch\StoreProductDispatchTruckTicketRequest;
 use App\Http\Requests\ProductDispatch\UpdateProductDispatchConfigurationRequest;
 use App\Http\Requests\ProductDispatch\UpdateProductDispatchCustomerDisplayImageRequest;
+use App\Http\Requests\ProductDispatch\UpdateProductDispatchTicketPricesRequest;
 use App\Http\Requests\ProductDispatch\UpdateProductDispatchTicketRequest;
 use App\Models\Balanza;
 use App\Models\ProductoDespacho;
@@ -357,6 +358,20 @@ class ProductDispatchOperationController extends Controller
 
     public function update(
         UpdateProductDispatchTicketRequest $request,
+        int $ticket,
+    ): JsonResponse {
+        return $this->saveCorrection($request, $ticket);
+    }
+
+    public function updatePrices(
+        UpdateProductDispatchTicketPricesRequest $request,
+        int $ticket,
+    ): JsonResponse {
+        return $this->saveCorrection($request, $ticket);
+    }
+
+    private function saveCorrection(
+        UpdateProductDispatchTicketRequest|UpdateProductDispatchTicketPricesRequest $request,
         int $ticket,
     ): JsonResponse {
         $companyId = $this->context->companyId($request);

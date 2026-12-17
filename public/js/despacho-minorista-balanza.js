@@ -206,18 +206,18 @@ function candidateRole(text, start, end) {
     { role: "tare", pattern: /\b(?:TARE|TARA|TW)\b/g }
   ];
   const candidates = [];
+  const firstRole = text.search(/\b(?:NET|NETO|NT|NW|GROSS|BRUTO|GS|GW|TARE|TARA|TW)\b/i);
+  const suffixes = firstRole >= 0 && text.search(/\d/) < firstRole;
 
   roles.forEach(({ role, pattern }) => {
     let label = pattern.exec(context);
     while (label) {
       const labelStart = contextStart + label.index;
       const labelEnd = labelStart + label[0].length;
-      const distance = labelEnd <= start
-        ? start - labelEnd
-        : labelStart >= end
-          ? labelStart - end + 4
-          : 0;
-      candidates.push({ role, distance });
+      // En "12 kg NET 2 kg TARE", NET pertenece al primer valor.
+      if (suffixes ? labelStart >= end : labelEnd <= start) {
+        candidates.push({ role, distance: suffixes ? labelStart - end : start - labelEnd });
+      }
       label = pattern.exec(context);
     }
   });
@@ -420,6 +420,8 @@ export function parseRetailScalePayload(payload, parser = "text") {
         stableHint: true
       };
     }
+    // Los bytes de una medición SIG inválida no son dígitos de una trama de texto.
+    return { rawText: bytesToHex(bytes), weightKg: null, rawValue: null, role: null, rejectionReason: "invalid", stableHint: false };
   }
 
   const analyzed = analyzeIndustrialScaleText(decodedText);
@@ -519,7 +521,8 @@ function normalizeSerialPortInfo(info) {
     usbProductId: Number.isInteger(usbProductId) && usbProductId >= 0 ? usbProductId : null,
     bluetoothServiceClassId: bluetoothServiceClassId || null,
     matchIndex: Number.isInteger(matchIndex) && matchIndex >= 0 ? matchIndex : null,
-    portIndex: Number.isInteger(portIndex) && portIndex >= 0 ? portIndex : null
+    portIndex: Number.isInteger(portIndex) && portIndex >= 0 ? portIndex : null,
+    ...(info.ambiguous === true ? { ambiguous: true } : {})
   };
 
   return normalized.usbVendorId !== null
@@ -634,8 +637,17 @@ function manualWeightToKg(value) {
 export class RetailScaleController {
   constructor(options = {}) {
     this._navigator = options.navigator ?? globalThis.navigator ?? null;
-    this._storage = options.storage ?? globalThis.localStorage ?? null;
+    try {
+      this._storage = options.storage ?? globalThis.localStorage ?? null;
+    } catch {
+      this._storage = null;
+    }
     this._storageKey = String(options.storageKey || RETAIL_SCALE_STORAGE_KEY);
+    // Las vistas sin protocolo propio conservan el encuadre estricto por CR/LF.
+    this._textProtocol = options.textProtocol || {};
+    this._bleProfiles = options.bleProfiles || RETAIL_SCALE_BLE_PROFILES;
+    this._bleSession = options.bleSession;
+    this._requireUniquePort = Boolean(options.requireUniquePort);
     this._pairedStorageKeys = [];
     this._secureContext = typeof options.secureContext === "boolean"
       ? options.secureContext
@@ -963,10 +975,13 @@ export class RetailScaleController {
     this._connection = null;
     this._connectionGeneration += 1;
     this._abortConnectionImmediately(connection);
-    this._persist(true);
+    if (this._persistTimer) this._persist(true);
     this._navigator?.serial?.removeEventListener?.("connect", this._serialConnectHandler);
     this._navigator?.serial?.removeEventListener?.("disconnect", this._serialDisconnectHandler);
     this._callbacks = { onReading: null, onStatus: null, onRaw: null };
+    this._state.status = "offline";
+    this._state.connectionMode = null;
+    this._invalidateReading("stale", { clearStable: true });
 
     const pendingOperations = this._operationQueue.catch(() => undefined);
     this._destroyPromise = pendingOperations.then(async () => {
@@ -1274,6 +1289,7 @@ export class RetailScaleController {
       && !this._nextStableReadingStartsNewIdentity
       && this._state.readingSource === source
       && Number.isFinite(this._state.currentWeightKg)
+      && (this._state.currentWeightKg === 0) === (normalizedWeight === 0)
       && Math.abs(this._state.currentWeightKg - normalizedWeight) <= WEIGHT_STABILITY_TOLERANCE_KG;
     if (matchesCommittedReading) {
       return this._commitStableReading(normalizedWeight, options);
@@ -1281,6 +1297,8 @@ export class RetailScaleController {
 
     const pendingMatches = this._pendingReading
       && this._pendingReading.source === source
+      && now - this._pendingReading.lastAt <= READING_FRESHNESS_MS
+      && (this._pendingReading.weightKg === 0) === (normalizedWeight === 0)
       && Math.abs(this._pendingReading.weightKg - normalizedWeight) <= WEIGHT_STABILITY_TOLERANCE_KG;
 
     if (pendingMatches) {
@@ -1317,7 +1335,9 @@ export class RetailScaleController {
       return false;
     }
 
-    const parsed = parseRetailScalePayload(payload, options.parser || "text");
+    const parsed = options.parser === "text" && this._textProtocol.parse
+      ? this._textProtocol.parse(payload, options)
+      : parseRetailScalePayload(payload, options.parser || "text");
     this._setRaw(parsed.rawText, options.source);
 
     if (options.connection && !this._isCurrentConnection(options.connection)) {
@@ -1392,7 +1412,7 @@ export class RetailScaleController {
     try {
       const device = options.device || await bluetooth.requestDevice({
         acceptAllDevices: true,
-        optionalServices: RETAIL_SCALE_BLE_SERVICE_UUIDS
+        optionalServices: [...new Set(this._bleProfiles.map(profile => profile.service))]
       });
       this._assertActive();
       const deviceName = device?.name || "BLE sin nombre";
@@ -1417,7 +1437,7 @@ export class RetailScaleController {
         watchdogTimer: null,
         isPolling: false,
         notifyActive: false,
-        decoder: new TextDecoder("utf-8"),
+        decoder: this._textProtocol.createDecoder?.() ?? new TextDecoder(),
         buffer: "",
         discardUntilDelimiter: false
       };
@@ -1429,7 +1449,6 @@ export class RetailScaleController {
 
       this._setStatus("connecting", `Conectando a ${deviceName}...`, {
         connectionMode: "ble",
-        deviceName,
         lastError: null
       });
 
@@ -1456,21 +1475,30 @@ export class RetailScaleController {
 
       if (found.canNotify) {
         found.characteristic.addEventListener?.("characteristicvaluechanged", connection.valueHandler);
-        await found.characteristic.startNotifications();
+        try {
+          await found.characteristic.startNotifications();
+          connection.notifyActive = true;
+        } catch (error) {
+          found.characteristic.removeEventListener?.("characteristicvaluechanged", connection.valueHandler);
+          if (!found.canRead) throw error;
+        }
         if (!this._isCurrentConnection(connection)) return false;
-        connection.notifyActive = true;
       }
 
       if (found.canRead) {
-        const value = await found.characteristic.readValue();
+        let value;
+        try {
+          value = await found.characteristic.readValue();
+        } catch (error) {
+          // Algunos adaptadores anuncian lectura pero solo envían notificaciones.
+          if (!connection.notifyActive) throw error;
+        }
         if (!this._isCurrentConnection(connection)) return false;
-        this._handleBleValue(connection, value, found.profile.parser);
+        if (value) this._handleBleValue(connection, value, found.profile.parser);
+        if (!connection.notifyActive) this._startBlePolling(connection);
       }
 
-      if (!found.canNotify && found.canRead) {
-        this._startBlePolling(connection);
-      }
-
+      if (this._bleSession) this._bleSession.device = device;
       this._state.autoConnectMode = "ble";
       this._state.bleDeviceId = String(device.id || "");
       this._state.serialPortInfo = null;
@@ -1501,7 +1529,7 @@ export class RetailScaleController {
   }
 
   async _findBleCharacteristic(server) {
-    for (const profile of RETAIL_SCALE_BLE_PROFILES) {
+    for (const profile of this._bleProfiles) {
       let service = null;
       try {
         service = await server.getPrimaryService(profile.service);
@@ -1588,7 +1616,6 @@ export class RetailScaleController {
     await this._disconnectTransport({ forget: false, updateStatus: false });
     this._invalidateReading("unknown", { clearStable: true });
     const restoring = Boolean(options.restoring);
-    this._state.serialOptions = serialOptions;
     this._setStatus("connecting", restoring
       ? "Restaurando puerto serial de la balanza..."
       : "Selecciona el puerto serial de la balanza...", {
@@ -1618,14 +1645,17 @@ export class RetailScaleController {
         connectedAt: Date.now(),
         reader: null,
         readPromise: null,
-        decoder: new TextDecoder("utf-8"),
+        decoder: this._textProtocol.createDecoder?.() ?? new TextDecoder(),
         buffer: "",
         discardUntilDelimiter: false,
         watchdogTimer: null
       };
       this._connection = connection;
       await this._rememberSerialPort(port);
+      if (!this._isCurrentConnection(connection)) return false;
 
+      this._state.serialOptions = serialOptions;
+      if (this._bleSession) this._bleSession.device = null;
       this._state.autoConnectMode = "serial";
       this._state.bleDeviceId = "";
       this._state.profileId = "web-serial";
@@ -1677,8 +1707,10 @@ export class RetailScaleController {
     const rememberedMatchIndex = matchingPorts.findIndex((candidate) => candidate === port);
     const rememberedPortIndex = authorizedPorts.findIndex((candidate) => candidate === port);
 
+    const ambiguous = getSerialPortInfo(port) ? matchingPorts.length > 1 : authorizedPorts.length > 1;
     this._state.serialPortInfo = normalizeSerialPortInfo({
       ...portInfo,
+      ambiguous: this._requireUniquePort && ambiguous,
       matchIndex: rememberedMatchIndex >= 0 ? rememberedMatchIndex : null,
       portIndex: rememberedPortIndex >= 0 ? rememberedPortIndex : null
     });
@@ -1721,8 +1753,14 @@ export class RetailScaleController {
       return;
     }
 
+    if (connection.frameTimer) globalThis.clearTimeout(connection.frameTimer);
     let remaining = text;
-    const nextDelimiter = (source) => source.match(/\r\n|\r|\n/);
+    const { delimiter = /\r\n|\r|\n/, idleMs, width, blePacket } = this._textProtocol;
+    const nextDelimiter = (source) => source.match(delimiter);
+    const publish = (frame, idle = false) => {
+      if (!frame.trim()) return;
+      this._handlePayload(frame, { parser: "text", source: options.source, connection, idle });
+    };
     const reportOversizedFrame = (frame) => {
       const discarded = String(frame || "").slice(-MAX_RAW_LENGTH);
       this._setRaw(
@@ -1739,14 +1777,49 @@ export class RetailScaleController {
       remaining = remaining.slice(delimiter.index + delimiter[0].length);
     }
 
+    // Un puerto serial entrega fragmentos arbitrarios. Solo en BLE se puede
+    // configurar una notificación como mensaje completo sin terminador.
+    if (options.source === "ble" && !connection.hasTerminator && !nextDelimiter(remaining)) {
+      if (blePacket && remaining.length <= MAX_SERIAL_BUFFER_LENGTH) {
+        publish(remaining);
+        return;
+      }
+      if (idleMs && connection.buffer === remaining && remaining.trim().length >= 3) {
+        // Dos notificaciones iguales pueden llegar antes del plazo de silencio.
+        const previous = connection.buffer;
+        connection.buffer = "";
+        publish(previous, true);
+        publish(remaining, true);
+        return;
+      }
+    }
+
     while (remaining && this._isCurrentConnection(connection)) {
       const delimiter = nextDelimiter(remaining);
+      if (width && connection.buffer.length + (delimiter?.index ?? remaining.length) >= width) {
+        const needed = width - connection.buffer.length;
+        const frame = connection.buffer + remaining.slice(0, needed);
+        connection.buffer = "";
+        remaining = remaining.slice(needed);
+        publish(frame);
+        continue;
+      }
       if (!delimiter) {
         connection.buffer = `${connection.buffer}${remaining}`;
         if (connection.buffer.length > MAX_SERIAL_BUFFER_LENGTH) {
           reportOversizedFrame(connection.buffer);
           connection.buffer = "";
           connection.discardUntilDelimiter = true;
+        } else if (idleMs && !connection.hasTerminator && !width && connection.buffer.trim()) {
+          // Una pausa puede separar envíos sin terminador. Una vez visto un
+          // cierre explícito se espera siempre, incluso entre paquetes lentos.
+          connection.frameTimer = globalThis.setTimeout(() => {
+            if (!this._isCurrentConnection(connection)) return;
+            const frame = connection.buffer;
+            connection.buffer = "";
+            connection.frameTimer = null;
+            publish(frame, true);
+          }, idleMs);
         }
         return;
       }
@@ -1754,15 +1827,15 @@ export class RetailScaleController {
       const frame = `${connection.buffer}${remaining.slice(0, delimiter.index)}`;
       connection.buffer = "";
       remaining = remaining.slice(delimiter.index + delimiter[0].length);
+      connection.hasTerminator = true;
 
       if (frame.length > MAX_SERIAL_BUFFER_LENGTH) {
         reportOversizedFrame(frame);
-      } else if (frame.trim()) {
-        this._handlePayload(frame, {
-          parser: "text",
-          source: options.source,
-          connection
-        });
+      } else if (frame.trim() && (width || delimiter[0] === "\x02")) {
+        // Un nuevo STX descarta lo anterior. Nunca convertir una fracción en peso.
+        this._invalidateReading("invalid", { clearStable: false });
+      } else {
+        publish(frame);
       }
     }
 
@@ -1771,7 +1844,8 @@ export class RetailScaleController {
   async _readSerial(connection) {
     try {
       while (!connection.abort && connection.port.readable) {
-        const reader = connection.port.readable.getReader();
+        const stream = connection.port.readable;
+        const reader = stream.getReader();
         connection.reader = reader;
 
         try {
@@ -1794,6 +1868,7 @@ export class RetailScaleController {
             connection.reader = null;
           }
         }
+        if (connection.port.readable === stream) break;
       }
     } catch (error) {
       if (!connection.abort && this._connection === connection) {
@@ -1862,10 +1937,13 @@ export class RetailScaleController {
         return false;
       }
       if (!port) {
-        if (this._serialRestoreRequiresManualSelection(ports)) {
+        const manualSelection = this._serialRestoreRequiresManualSelection(ports);
+        if (manualSelection) {
           this._autoReconnectEnabled = false;
         }
-        this._setStatus("offline", "No se pudo identificar de forma inequívoca el puerto guardado. Selecciónalo manualmente.", {
+        this._setStatus("offline", manualSelection
+          ? "No se pudo identificar el puerto guardado. Selecciónalo manualmente."
+          : "Esperando el puerto guardado. Conecta la balanza o vuelve a elegir el puerto.", {
           connectionMode: null,
           lastError: null
         });
@@ -1881,6 +1959,10 @@ export class RetailScaleController {
 
     const bluetooth = this._navigator?.bluetooth;
     if (!bluetooth?.getDevices) {
+      const device = this._bleSession?.device;
+      if (device?.id && device.id === this._state.bleDeviceId) {
+        return this._connectBle({ device, restoring: true });
+      }
       this._autoReconnectEnabled = false;
       this._setStatus("offline", "La reconexión BLE automática no está disponible en este navegador. Pulsa Conectar BLE.", {
         connectionMode: null,
@@ -1944,7 +2026,7 @@ export class RetailScaleController {
 
   _findRememberedSerialPort(ports) {
     const savedInfo = this._state.serialPortInfo;
-    if (!savedInfo) return null;
+    if (!savedInfo || (this._requireUniquePort && savedInfo.ambiguous)) return null;
 
     const hasIdentifiers = savedInfo.usbVendorId !== null
       || savedInfo.usbProductId !== null
@@ -1954,6 +2036,7 @@ export class RetailScaleController {
       const matches = ports.filter((port) => {
         return serialPortIdentifiersMatch(getSerialPortInfo(port), savedInfo);
       });
+      if (this._requireUniquePort && matches.length > 1) return null;
       if (matches.length === 1) {
         // Un ordinal mayor que cero demuestra que al guardar había más de un
         // adaptador idéntico. Si ahora solo queda uno, no se puede asegurar que
@@ -1981,12 +2064,13 @@ export class RetailScaleController {
     }
 
     // Sin ningún identificador solo un puerto autorizado es inequívoco.
+    if (this._requireUniquePort && getSerialPortInfo(ports[0])) return null;
     return ports.length === 1 ? ports[0] : null;
   }
 
   _serialRestoreRequiresManualSelection(ports) {
     const savedInfo = this._state.serialPortInfo;
-    if (!savedInfo) return true;
+    if (!savedInfo || (this._requireUniquePort && savedInfo.ambiguous)) return true;
 
     const hasIdentifiers = savedInfo.usbVendorId !== null
       || savedInfo.usbProductId !== null
@@ -2027,6 +2111,10 @@ export class RetailScaleController {
   }
 
   _stopConnectionTimers(connection) {
+    if (connection?.frameTimer) {
+      globalThis.clearTimeout(connection.frameTimer);
+      connection.frameTimer = null;
+    }
     if (connection?.pollingTimer) {
       globalThis.clearInterval(connection.pollingTimer);
       connection.pollingTimer = null;
@@ -2120,8 +2208,11 @@ export class RetailScaleController {
     await this._releaseConnection(connection);
 
     this._state.connectionMode = null;
+    this._state.lastRaw = "";
+    this._state.lastRawAt = null;
 
     if (options.forget) {
+      if (this._bleSession) this._bleSession.device = null;
       this._state.autoConnectMode = null;
       this._state.deviceName = "";
       this._state.bleDeviceId = "";

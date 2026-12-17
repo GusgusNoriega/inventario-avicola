@@ -1415,6 +1415,13 @@ class ProductDispatchOperationApiTest extends TestCase
 
         $this->artisan('modulos', ['accion' => 'desactivar', 'modulo' => 'MODULO_DESPACHO_PRODUCTOS_2'])->assertSuccessful();
         $ticket = $tickets[2];
+        $ticket = $this->putJson($first.'/tickets/'.$ticket['id'].'/precios', [
+            'version' => $ticket['version'],
+            'prices' => [['id' => $ticket['weighings'][0]['id'], 'unit_price' => '19.50']],
+        ])->assertOk()->assertJsonPath('data.station', 2)
+            ->assertJsonPath('data.weighings.0.weight_source', Balanza::CODE_PRODUCT_DISPATCH_2)
+            ->assertJsonPath('data.weighings.0.unit_price', 19.5)
+            ->json('data');
         $this->putJson($first.'/tickets/'.$ticket['id'], $this->updatePayload($ticket, [
             'registered_at' => $ticket['registered_at_local'],
             'list_number' => 2,
@@ -1847,6 +1854,10 @@ class ProductDispatchOperationApiTest extends TestCase
             $this->payload($this->clientId, [$this->weighing(product: $this->eggs)]),
         )->assertCreated()->json('data');
         $update = $this->updatePayload($ownTicket);
+        $prices = [
+            'version' => $ownTicket['version'],
+            'prices' => [['id' => $ownTicket['weighings'][0]['id'], 'unit_price' => '1.25']],
+        ];
         $otherBranchId = DB::table('sucursales')->insertGetId([
             'empresa_id' => $this->user->empresa_id,
             'codigo' => 'OTRA-TICKETS',
@@ -1865,6 +1876,8 @@ class ProductDispatchOperationApiTest extends TestCase
         $this->getJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}")
             ->assertNotFound();
         $this->putJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}", $update)
+            ->assertNotFound();
+        $this->putJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}/precios", $prices)
             ->assertNotFound();
         $this->deleteJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}", [
             'version' => $ownTicket['version'],
@@ -1905,6 +1918,8 @@ class ProductDispatchOperationApiTest extends TestCase
             ->assertNotFound();
         $this->putJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}", $update)
             ->assertNotFound();
+        $this->putJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}/precios", $prices)
+            ->assertNotFound();
         $this->deleteJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}", [
             'version' => $ownTicket['version'],
         ])->assertNotFound();
@@ -1915,6 +1930,138 @@ class ProductDispatchOperationApiTest extends TestCase
             'sucursal_id' => $this->branchId,
             'total' => $ownTicket['totals']['amount'],
         ]);
+    }
+
+    public function test_price_correction_uses_saved_weights_and_units_and_preserves_the_scale_reading(): void
+    {
+        $ticket = $this->postJson('/api/v1/despacho-productos/tickets', $this->payload($this->clientId, [
+            [
+                ...$this->weighing($this->turkey, $this->largeTurkey, readWeight: '4.500'),
+                'tare_grams' => 130,
+                'weight_source' => Balanza::CODE_PRODUCT_DISPATCH,
+                'scale_reading' => [
+                    'raw_frame' => 'ST,GS,+004.500kg',
+                    'connection_mode' => 'serial',
+                    'device_name' => 'COM7',
+                    'captured_at' => now('America/Lima')->subMinute()->toIso8601String(),
+                ],
+            ],
+            $this->weighing($this->eggs, quantity: 3),
+            $this->weighing($this->eggs, quantity: 2),
+        ]))->assertCreated()->json('data');
+        [$kg, $units, $untouched] = $ticket['weighings'];
+        $reading = PesadaDespachoProducto::findOrFail($kg['id'])->lectura_balanza_id;
+        $this->assertNotNull($reading);
+        $this->largeTurkey->update(['estado' => VariacionProductoDespacho::STATUS_INACTIVE, 'precio_venta' => '25.0000']);
+        $path = "/api/v1/despacho-productos/tickets/{$ticket['id']}";
+        $payload = [
+            'version' => $ticket['version'],
+            'correction_reason' => 'Precio acordado con el cliente',
+            'prices' => [
+                ['id' => $units['id'], 'unit_price' => '0.85'],
+                ['id' => $kg['id'], 'unit_price' => '19.90'],
+            ],
+        ];
+        $updated = $this->putJson($path.'/precios', $payload)
+            ->assertOk()
+            ->assertJsonPath('data.registered_at', $ticket['registered_at'])
+            ->assertJsonPath('data.client.id', $this->clientId)
+            ->assertJsonPath('data.weighings.0.net_weight_kg', 4.4)
+            ->assertJsonPath('data.weighings.0.weighed_at', $kg['weighed_at'])
+            ->assertJsonPath('data.weighings.0.weight_source', $kg['weight_source'])
+            ->assertJsonPath('data.weighings.0.catalog_price', $kg['catalog_price'])
+            ->assertJsonPath('data.weighings.0.price_origin', PesadaDespachoProducto::PRICE_MANUAL)
+            ->assertJsonPath('data.weighings.0.amount', 87.56)
+            ->assertJsonPath('data.weighings.1.amount', 2.55)
+            ->assertJsonPath('data.weighings.2', $untouched)
+            ->assertJsonPath('data.totals.subtotal', 91.61)
+            ->assertJsonPath('data.totals.amount', 91.61)
+            ->json('data');
+        $this->assertNotSame($ticket['version'], $updated['version']);
+        $this->assertDatabaseHas('pesadas_despacho_productos', ['id' => $kg['id'], 'lectura_balanza_id' => $reading]);
+        $this->assertSame('25.0000', $this->largeTurkey->fresh()->precio_venta);
+        $this->assertSame('0.7500', $this->eggs->fresh()->precio_venta);
+        $this->assertDatabaseHas('comprobantes', ['total' => 91.61, 'saldo_pendiente' => 91.61]);
+        $this->assertDatabaseHas('comprobante_detalles', ['precio_kg' => 19.90, 'subtotal' => 87.56]);
+        $this->assertDatabaseHas('comprobante_detalles', ['precio_unitario' => 0.85, 'subtotal' => 2.55]);
+        $this->assertDatabaseHas('comprobante_tickets_despacho_productos', ['importe_aplicado' => 91.61]);
+        $audit = DB::table('auditoria_eventos')->where('entidad', 'tickets_despacho_productos')
+            ->where('accion', 'CORREGIR')->sole();
+        $this->assertSame('20.0000', json_decode($audit->datos_antes, true)['pesadas'][0]['precio_venta_snapshot']);
+        $after = json_decode($audit->datos_despues, true);
+        $this->assertSame('19.9000', $after['pesadas'][0]['precio_venta_snapshot']);
+        $this->assertSame($payload['correction_reason'], $after['correction_reason']);
+        $this->putJson($path.'/precios', $payload)->assertConflict();
+        $this->getJson($path)->assertOk()->assertJsonPath('data.weighings.0.unit_price', 19.9);
+        $this->getJson('/api/v1/despacho-productos/tickets')->assertOk()->assertJsonPath('data.summary.amount', 91.61);
+    }
+
+    public function test_truck_price_correction_rounds_each_label_and_keeps_the_reception_links(): void
+    {
+        $ticket = $this->postJson(self::TRUCK_TICKETS, $this->truckPayload([
+            $this->truckItem($this->turkey, '1.250'),
+            $this->truckItem($this->eggs),
+            $this->truckItem($this->turkey, '1.250'),
+        ]))->assertCreated()->json('data');
+        [$first, $unit, $last] = $ticket['weighings'];
+        $path = "/api/v1/despacho-productos/tickets/{$ticket['id']}/precios";
+        $this->putJson($path, [
+            'version' => $ticket['version'],
+            'prices' => [['id' => $first['id'], 'unit_price' => '2.0120']],
+        ])->assertUnprocessable()->assertJsonValidationErrors('prices');
+
+        $updated = $this->putJson($path, [
+            'version' => $ticket['version'],
+            'prices' => [
+                ['id' => $first['id'], 'unit_price' => '2.0120'],
+                ['id' => $last['id'], 'unit_price' => '2.0120'],
+                ['id' => $unit['id'], 'unit_price' => '0.8551'],
+            ],
+        ])->assertOk()->assertJsonPath('data.totals.amount', 5.90)
+            ->assertJsonPath('data.weighings.0.amount', 2.52)
+            ->assertJsonPath('data.weighings.1.unit_price', 0.8551)
+            ->assertJsonPath('data.weighings.1.amount', 0.86)
+            ->assertJsonPath('data.weighings.2.amount', 2.52)
+            ->json('data');
+        foreach ($ticket['weighings'] as $index => $line) {
+            foreach (['id', 'barcode', 'reception_id', 'weight_source', 'net_weight_kg', 'catalog_price'] as $key) {
+                $this->assertSame($line[$key], $updated['weighings'][$index][$key]);
+            }
+            $this->getJson(self::TRUCK_LABELS.$line['barcode'])->assertUnprocessable();
+        }
+        $this->assertDatabaseHas('comprobante_detalles', ['precio_unitario' => 0.8551, 'subtotal' => 0.86]);
+        $this->putJson($path, [
+            'version' => $updated['version'],
+            'prices' => [['id' => $unit['id'], 'unit_price' => '0.7500']],
+        ])->assertOk()->assertJsonPath('data.weighings.1.price_origin', PesadaDespachoProducto::PRICE_CATALOG)
+            ->assertJsonPath('data.totals.amount', 5.79);
+    }
+
+    public function test_price_correction_rejects_invalid_prices_and_foreign_or_duplicate_lines(): void
+    {
+        $path = '/api/v1/despacho-productos/tickets';
+        $ticket = $this->postJson($path, $this->payload(null, [$this->weighing($this->turkey, readWeight: '0.100')]))
+            ->assertCreated()->json('data');
+        $other = $this->postJson($path, $this->payload(null, [$this->weighing($this->turkey)]))
+            ->assertCreated()->json('data');
+        $price = ['id' => $ticket['weighings'][0]['id'], 'unit_price' => '15.00'];
+        $url = "{$path}/{$ticket['id']}/precios";
+        foreach (['0', '-1', '0.01', '1.234', '1.23456', '10000000000', '18.00'] as $invalid) {
+            $this->putJson($url, [
+                'version' => $ticket['version'],
+                'prices' => [[...$price, 'unit_price' => $invalid]],
+            ])->assertUnprocessable();
+        }
+        foreach ([
+            [],
+            [$price, $price],
+            [[...$price, 'quantity' => 3]],
+            [$price, [...$price, 'id' => $other['weighings'][0]['id']]],
+        ] as $invalid) {
+            $this->putJson($url, ['version' => $ticket['version'], 'prices' => $invalid])->assertUnprocessable();
+        }
+        $this->getJson("{$path}/{$ticket['id']}")->assertOk()->assertJsonPath('data.version', $ticket['version'])
+            ->assertJsonPath('data.weighings', $ticket['weighings']);
     }
 
     public function test_ticket_correction_recalculates_every_projection_and_can_add_and_remove_lines(): void
@@ -2348,6 +2495,11 @@ class ProductDispatchOperationApiTest extends TestCase
             $payload,
         )->assertUnprocessable();
 
+        $this->putJson("/api/v1/despacho-productos/tickets/{$ticket['id']}/precios", [
+            'version' => $ticket['version'],
+            'prices' => [['id' => $weighingId, 'unit_price' => '0.40']],
+        ])->assertUnprocessable()->assertJsonValidationErrors('weighings');
+
         $this->assertDatabaseHas('tickets_despacho_productos', [
             'id' => $ticket['id'],
             'titulo_ticket_snapshot' => $ticket['ticket_title'],
@@ -2380,6 +2532,22 @@ class ProductDispatchOperationApiTest extends TestCase
             'entidad' => 'tickets_despacho_productos',
             'entidad_id' => (string) $ticket['id'],
             'accion' => 'CORREGIR',
+        ]);
+
+        $this->putJson("/api/v1/despacho-productos/tickets/{$ticket['id']}/precios", [
+            'version' => $ticket['version'],
+            'prices' => [['id' => $weighingId, 'unit_price' => '0.50']],
+        ])->assertOk()->assertJsonPath('data.totals.amount', 50);
+        $this->assertDatabaseHas('comprobantes', [
+            'id' => $documentId,
+            'total' => 50,
+            'saldo_pendiente' => 0,
+            'estado' => 'PAGADO',
+        ]);
+        $this->assertDatabaseHas('pago_aplicaciones', [
+            'pago_id' => $paymentId,
+            'comprobante_id' => $documentId,
+            'importe_aplicado' => 50,
         ]);
     }
 
@@ -3244,6 +3412,7 @@ class ProductDispatchOperationApiTest extends TestCase
         $this->getJson('/api/v1/despacho-productos/tickets')->assertForbidden();
         $this->getJson('/api/v1/despacho-productos/tickets/1')->assertForbidden();
         $this->putJson('/api/v1/despacho-productos/tickets/1', [])->assertForbidden();
+        $this->putJson('/api/v1/despacho-productos/tickets/1/precios', [])->assertForbidden();
         $this->deleteJson('/api/v1/despacho-productos/tickets/1', [])->assertForbidden();
     }
 

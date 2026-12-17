@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Balanza;
 use App\Models\ProductoDespacho;
 use App\Models\TicketDespachoProducto;
 use App\Models\User;
@@ -96,6 +97,39 @@ class ProductDispatchWholesaleReportTest extends TestCase
         $this->getJson(self::API.$filter.'&date_from=2026-12-14&date_to=2026-12-15')->assertOk()
             ->assertJsonPath('data.summary.received_weight_kg', '3.359')
             ->assertJsonPath('data.summary.dispatched_weight_kg', '3.359');
+    }
+
+    public function test_reception_keeps_the_original_scale_message_and_counts_each_converted_weight_once(): void
+    {
+        foreach (['serial' => 'ST,NT,+0001250', 'ble' => 'ST,GS,+1250 g'] as $mode => $frame) {
+            $payload = [
+                'product_id' => $this->turkey->id,
+                'reference_id' => (string) Str::uuid(),
+                'weight_source' => Balanza::CODE_PRODUCT_DISPATCH,
+                'weight_kg' => '1.250',
+                'scale_reading' => [
+                    'connection_mode' => $mode,
+                    'device_name' => 'Balanza de recepción',
+                    'raw_frame' => $frame,
+                    'captured_at' => now()->toISOString(),
+                ],
+            ];
+            $ticketId = $this->postJson(self::RECEIPTS, $payload)->assertCreated()
+                ->assertJsonPath('data.ticket.weight_kg', '1.250')->json('data.ticket.id');
+            $this->postJson(self::RECEIPTS, $payload)->assertOk()
+                ->assertJsonPath('data.already_registered', true);
+            $this->assertDatabaseHas('lecturas_balanza', [
+                'id' => DB::table('recepciones_despacho_productos')->where('id', $ticketId)->value('lectura_balanza_id'),
+                'modo_conexion' => $mode,
+                'trama_cruda' => $frame,
+                'peso_kg' => 1.25,
+            ]);
+        }
+
+        $this->assertDatabaseCount('lecturas_balanza', 2);
+        $this->getJson(self::API)->assertOk()
+            ->assertJsonPath('data.summary.received_count', 2)
+            ->assertJsonPath('data.summary.received_weight_kg', '2.500');
     }
 
     public function test_a_deleted_truck_ticket_does_not_consume_or_duplicate_a_receipt_and_currencies_stay_separate(): void

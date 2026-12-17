@@ -32,3 +32,24 @@ Fuentes permitidas por endpoint:
 - Minorista 2: `MANUAL`, `BALANZA_MINORISTA_2`.
 
 Los parámetros físicos del navegador son locales al equipo. `PUT /api/v1/despacho-minorista[-2]/configuracion` permite omitir `scale` y enviar solo `default_adjustment_code` más `adjustments`; así el frontend puede guardar reglas de peso sin sincronizar baudios, puerto o dispositivo entre computadoras.
+
+## Recibir productos
+
+En **Despacho de productos → Recibir productos**, abre la aplicación en HTTPS o localhost y autoriza el equipo una vez. Usa **USB serial** si la balanza aparece como puerto COM, incluso si está emparejada por Bluetooth clásico. El botón **Bluetooth** sirve para BLE.
+
+En **Ajustes** puedes comparar el último mensaje recibido con el peso en kg. Antes de registrar, comprueba el resultado con un peso conocido. Si los números llegan sin unidad se interpretan como kg y si falta el separador decimal se toman como enteros. Ajusta solo lo que falte según el indicador.
+
+| Mensaje | Ajuste | Peso en pantalla |
+| --- | --- | --- |
+| `ST,NT,+001,250kg` | Automático | 1,25 kg |
+| `1250 g` | Automático | 1,25 kg |
+| `0001250` | Gramos sin decimales, o kg con tres decimales implícitos | 1,25 kg |
+| `052.100` | Orden invertido | 1,25 kg |
+
+Si no aparece un peso, comprueba el modo de envío del indicador. Para serial, revisa la velocidad, la paridad y los bits de datos y parada. Si los números llegan seguidos sin separador ni pausa, elige **Longitud fija** e indica los caracteres de cada mensaje. Para BLE de texto puedes indicar el servicio y la característica del fabricante. El perfil BLE Weight Scale usa su propia codificación binaria. Los protocolos propietarios que necesitan comandos o un controlador específico requieren una integración adicional.
+
+En envío continuo se espera el indicador estable o dos valores coincidentes. Usa **Un peso por pulsación** únicamente si el indicador envía una pesada estable al pulsar su botón. Tras registrar un producto, retíralo y espera dos lecturas de cero separadas por al menos 250 ms.
+
+Al salir, el navegador libera la conexión. Al volver a la misma sucursal intenta recuperar el equipo autorizado y espera un peso nuevo. **Desconectar** detiene los intentos mientras sigues en la vista. **Olvidar balanza** borra la preferencia de recepción y restablece sus ajustes. Si el navegador ya no da acceso, carece de reconexión BLE o presenta puertos indistinguibles, vuelve a seleccionar el equipo.
+
+El endpoint `POST /api/v1/despacho-productos/recepciones` recibe el peso convertido en `weight_kg` con tres decimales. Las capturas físicas usan `BALANZA_DESPACHO_PRODUCTOS` y envían `scale_reading` con `raw_frame`, `connection_mode` (`serial` o `ble`), `device_name` y `captured_at`. Las recepciones manuales omiten `scale_reading`.

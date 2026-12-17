@@ -26,11 +26,11 @@
       </div>
       <div class="pr-header-actions">
         <span id="prScaleStatus" class="pr-status-chip is-offline"><i aria-hidden="true"></i><span>Balanza sin conectar</span></span>
-        <button id="prConnectBle" class="pr-action-button" type="button" aria-label="Conectar balanza por Bluetooth">
+        <button id="prConnectBle" class="pr-action-button" type="button" aria-label="Conectar balanza por Bluetooth" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12-6 4V2l6 4L6 18"/></svg>
           Bluetooth
         </button>
-        <button id="prConnectSerial" class="pr-action-button" type="button" aria-label="Conectar balanza por puerto serial USB">
+        <button id="prConnectSerial" class="pr-action-button" type="button" aria-label="Conectar balanza por puerto serial USB o Bluetooth clásico" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18V2m-3 3 3-3 3 3M6 10v3l6 4m6-8v2l-6 4"/><circle cx="12" cy="20" r="2"/><circle cx="6" cy="9" r="1.5"/><path d="M16.5 6h3v3h-3z"/></svg>
           USB serial
         </button>
@@ -74,7 +74,14 @@
         </div>
 
         <section id="prScalePanel" class="pr-weight-panel" aria-label="Lectura de balanza">
-          <div class="pr-weight-caption"><span id="prWeightOrigin">Peso en vivo</span><span id="prReadingState">Esperando balanza</span></div>
+          <div class="pr-weight-caption">
+            <span id="prWeightOrigin">Peso en vivo</span>
+            <span id="prReadingState">Esperando balanza</span>
+            <button id="prScaleSettings" class="pr-action-button" type="button" aria-label="Ajustes de balanza" aria-haspopup="dialog" aria-controls="prScaleDialog" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 18h10m4 0h4"/><circle cx="9" cy="6" r="2.5"/><circle cx="15" cy="18" r="2.5"/></svg>
+              Ajustes
+            </button>
+          </div>
           <output id="prScaleWeight" class="pr-weight-value" aria-label="Peso estable de la balanza">—<small>kg</small></output>
           <p id="prDeviceName" class="pr-device-name">Conecta la balanza para recibir una lectura estable.</p>
         </section>
@@ -132,6 +139,112 @@
         <x-product-reception-pager target="prHistoryList" label="Páginas de recepciones recientes" />
       </aside>
     </section>
+
+    <dialog id="prScaleDialog" class="pr-dialog pr-scale-dialog" aria-labelledby="prScaleTitle">
+      <form id="prScaleForm">
+        <header class="pr-dialog-head">
+          <div><p>Recibir productos</p><h2 id="prScaleTitle">Ajustes de balanza</h2></div>
+          <button type="button" data-pr-close="prScaleDialog" aria-label="Cerrar">×</button>
+        </header>
+        <div class="pr-scale-monitor">
+          <div><span id="prScaleConnection"></span><strong id="prScalePreview">— kg</strong></div>
+          <small>Último mensaje de la balanza</small>
+          <code id="prScaleRaw">Sin datos</code>
+        </div>
+        <p id="prScaleHelp" class="pr-dialog-intro"></p>
+        <fieldset>
+          <legend>Peso recibido</legend>
+          <div class="pr-scale-fields">
+            <label>Si no indica la unidad
+              <select name="unit">
+                <option value="kg">Kilogramos (kg)</option><option value="g">Gramos (g)</option>
+                <option value="lb">Libras (lb)</option><option value="oz">Onzas (oz)</option>
+              </select>
+            </label>
+            <label>Si no indica el punto decimal
+              <select name="decimals">
+                <option value="0">Sin cambio · 1250</option><option value="1">1 decimal · 125,0</option>
+                <option value="2">2 decimales · 12,50</option><option value="3">3 decimales · 1,250</option>
+              </select>
+            </label>
+          </div>
+          <details>
+            <summary>USB serial y Bluetooth clásico</summary>
+            <p class="pr-dialog-intro">Usa los valores del indicador. Si aparece como puerto COM, elige USB serial en la pantalla principal.</p>
+            <div class="pr-scale-fields">
+              <label>Velocidad en baudios
+                <select name="baudRate">
+                  @foreach ([300, 600, 1200, 2400, 4800, 9600, 14400, 19200, 28800, 38400, 57600, 115200, 230400, 460800, 921600] as $rate)
+                    <option value="{{ $rate }}">{{ $rate }}</option>
+                  @endforeach
+                </select>
+              </label>
+              <label>Paridad
+                <select name="parity"><option value="none">Ninguna</option><option value="even">Par</option><option value="odd">Impar</option></select>
+              </label>
+              <label>Bits de datos
+                <select name="dataBits"><option>8</option><option>7</option></select>
+              </label>
+              <label>Bits de parada
+                <select name="stopBits"><option>1</option><option>2</option></select>
+              </label>
+              <label>Control de flujo
+                <select name="flowControl"><option value="none">Ninguno</option><option value="hardware">Hardware (RTS/CTS)</option></select>
+              </label>
+            </div>
+          </details>
+          <details>
+            <summary>Formato de los mensajes</summary>
+            <div class="pr-scale-fields">
+              <label>Envío de la balanza
+                <select name="transmission">
+                  <option value="continuous">Continuo · confirmar peso</option>
+                  <option value="single">Un peso por pulsación</option>
+                </select>
+              </label>
+              <label>Orden de los dígitos
+                <select name="order"><option value="normal">Normal</option><option value="reverse">Invertido · 052.1 → 1.250</option></select>
+              </label>
+              <label>Codificación del texto
+                <select name="encoding"><option value="auto">Automática</option><option value="utf-8">ASCII / UTF-8</option><option value="utf-16le">UTF-16 LE</option><option value="utf-16be">UTF-16 BE</option></select>
+              </label>
+              <label>Fin del mensaje
+                <select name="framing">
+                  <option value="auto">Automático · cierre o pausa</option>
+                  <option value="line">Salto de línea o control</option>
+                  <option value="equal">Signo igual (=)</option>
+                  <option value="fixed">Longitud fija</option>
+                  <option value="ble">Una notificación BLE</option>
+                </select>
+              </label>
+              <label id="prScaleWidth" hidden>Caracteres por peso
+                <input name="width" type="number" min="1" max="128" step="1" data-pdd-keyboard="numeric" readonly inputmode="none" virtualkeyboardpolicy="manual">
+              </label>
+            </div>
+            <p class="pr-dialog-intro">Usa «Un peso por pulsación» solo si la balanza imprime un peso estable al pulsar su botón. Después de cada recepción confirma el cero con dos envíos.</p>
+          </details>
+          <details>
+            <summary>Bluetooth BLE personalizado</summary>
+            <p class="pr-dialog-intro">Deja los campos vacíos para detectar los perfiles habituales. Si el fabricante indica otros UUID para enviar texto, escríbelos y vuelve a seleccionar la balanza por Bluetooth.</p>
+            <div class="pr-scale-fields">
+              <label>UUID del servicio
+                <input name="service" type="text" maxlength="36" placeholder="Ej. FFE0" data-pdd-keyboard="text" readonly inputmode="none" virtualkeyboardpolicy="manual">
+              </label>
+              <label>UUID de la característica
+                <input name="characteristic" type="text" maxlength="36" placeholder="Ej. FFE1" data-pdd-keyboard="text" readonly inputmode="none" virtualkeyboardpolicy="manual">
+              </label>
+            </div>
+          </details>
+          <p class="pr-dialog-intro">Guarda los cambios y compara el peso con el indicador antes de registrar productos.</p>
+          <p id="prScaleError" class="pr-message is-error" role="alert" hidden></p>
+          <footer class="pr-dialog-actions">
+            <button id="prForgetScale" class="pr-dialog-cancel" type="button">Olvidar balanza</button>
+            <button class="pr-dialog-cancel" type="button" data-pr-close="prScaleDialog">Cancelar</button>
+            <button class="pr-dialog-save" type="submit">Guardar ajustes</button>
+          </footer>
+        </fieldset>
+      </form>
+    </dialog>
 
     <dialog id="prStickerDialog" class="pr-dialog pr-sticker-dialog" aria-labelledby="prStickerTitle">
       <form id="prStickerForm">
