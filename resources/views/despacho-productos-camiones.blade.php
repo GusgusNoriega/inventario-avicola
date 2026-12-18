@@ -99,6 +99,22 @@
     </section>
     @include('partials.system-credit')
 
+    <dialog id="truckScanIssue" class="truck-modal pr-dialog" aria-labelledby="truckScanTitle" aria-describedby="truckScanReason">
+      <div class="truck-scan-review">
+        <header class="pr-dialog-head">
+          <h2 id="truckScanTitle" tabindex="-1" autofocus></h2>
+          <button type="button" data-close aria-label="Cerrar aviso">×</button>
+        </header>
+        <div class="truck-scan-body">
+          <p id="truckScanReason"></p>
+          <dl id="truckScanDetails"></dl>
+        </div>
+        <footer class="pr-dialog-actions">
+          <button type="button" class="pr-dialog-save" id="truckScanContinue" data-close>Volver al lector</button>
+        </footer>
+      </div>
+    </dialog>
+
     <dialog id="truckDestination" class="truck-modal pr-dialog" aria-labelledby="truckDestinationTitle">
       <div class="truck-editor">
         <header class="pr-dialog-head">

@@ -8,6 +8,7 @@ import { printProductDispatchTicket } from "./despacho-productos-ticket-printer.
 const root = document.querySelector("#truckDispatch");
 const apiBase = "/despacho-productos";
 const MAX_LABELS = 100;
+const SCANNER_PAUSE_MS = 500;
 const elements = {
   branch: document.querySelector("#truckBranch"),
   clock: document.querySelector("#truckClock"),
@@ -19,6 +20,11 @@ const elements = {
   message: document.querySelector("#truckMessage"),
   reload: document.querySelector("#truckReload"),
   reprint: document.querySelector("#truckReprint"),
+  scanIssue: document.querySelector("#truckScanIssue"),
+  scanTitle: document.querySelector("#truckScanTitle"),
+  scanReason: document.querySelector("#truckScanReason"),
+  scanDetails: document.querySelector("#truckScanDetails"),
+  scanContinue: document.querySelector("#truckScanContinue"),
   destination: document.querySelector("#truckDestination"),
   destinationTitle: document.querySelector("#truckDestinationTitle"),
   reference: document.querySelector("#truckReference"),
@@ -44,6 +50,7 @@ const loadItems = loadCards.map((card) => card.querySelector(".load-items"));
 const showLoadPages = [];
 let showClientPages;
 let showPricePages;
+let lastDigitAt = 0;
 
 const state = {
   branch: null,
@@ -55,6 +62,7 @@ const state = {
   saving: false,
   printing: false,
   queue: [],
+  scanIssues: [],
   destinationLoad: null,
   destinationClient: null,
   pendingAction: null,
@@ -156,7 +164,7 @@ function ownsStation() {
 
 function canScan() {
   return state.restored && !state.loading && !state.saving && !state.pendingAction
-    && !elements.destination.open && ownsStation();
+    && !elements.destination.open && !elements.scanIssue.open && ownsStation();
 }
 
 function focusScanner() {
@@ -374,56 +382,161 @@ function selectLoad(index, productName = "") {
     : `Escanea para la carga ${index + 1}.`);
 }
 
+function scanDate(value, timeZone) {
+  const date = new Date(value);
+  if (!value || !Number.isFinite(date.getTime())) return "Sin fecha";
+  const options = { dateStyle: "medium", timeStyle: "medium" };
+  try {
+    return date.toLocaleString("es-PE", { ...options, timeZone });
+  } catch {
+    return date.toLocaleString("es-PE", options);
+  }
+}
+
+function branchLabel(branch) {
+  return [branch?.name, branch?.code].filter(Boolean).join(" · ") || "Sin información";
+}
+
+function scanDetails({ barcode, ticket, reception_id, current_branch }) {
+  const rows = [];
+  if (ticket) {
+    rows.push(["Ticket de recepción", [ticket.code, `N.º ${ticket.id}`].filter(Boolean).join(" · "), true]);
+  } else if (reception_id) {
+    rows.push(["N.º leído en el código", reception_id, true]);
+  }
+  rows.push(["Código de barras", barcode, true]);
+  if (ticket) rows.push(["Sucursal de origen", branchLabel(ticket.branch), true]);
+  rows.push(["Sucursal actual", branchLabel(current_branch || state.branch)]);
+
+  if (ticket) {
+    const timeZone = ticket.branch?.timezone || state.branch?.timezone;
+    const dispatch = ticket.dispatch;
+    const status = ticket.deleted_at ? "Eliminada" : dispatch ? "Despachada" : "Sin despachar";
+    const source = ticket.weight_source === "MANUAL" ? "Manual" : "Balanza";
+    rows.push(
+      ["Producto", `${ticket.product_name}${ticket.product_active === false ? " (inactivo)" : ""}`],
+      ["Peso recibido", formatWeight(ticket.weight_kg)],
+      ["Fecha y hora de recepción", scanDate(ticket.received_at, timeZone)],
+      ["Registrado por", ticket.creator_name || "Sin información"],
+      ["Origen del peso", ticket.scale_reading_id ? `${source} · Lectura n.º ${ticket.scale_reading_id}` : source],
+      ["Estado de la recepción", status]
+    );
+    if (ticket.deleted_at) rows.push(["Fecha de eliminación", scanDate(ticket.deleted_at, timeZone)]);
+    if (dispatch) {
+      rows.push(
+        ["Ticket de despacho", dispatch.code, true],
+        ["Fecha y hora de despacho", scanDate(dispatch.registered_at, timeZone)],
+        ["Carga de salida", dispatch.list_number],
+        ["Placa o referencia", dispatch.truck_reference || "Sin referencia"]
+      );
+    }
+    if (ticket.unit_price != null && ticket.amount != null) {
+      rows.push(
+        ["Precio de catálogo", `${formatPrice(ticket.unit_price)} ${priceModeLabel(ticket.price_mode)}`],
+        ["Importe según catálogo", formatMoney(ticket.amount)]
+      );
+    }
+  }
+  return rows.map(([label, value, highlight]) => `<div${highlight ? ' class="scan-highlight"' : ""}>
+    <dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("");
+}
+
+function reportScanIssue(loadIndex, barcode, message, details = {}) {
+  state.scanIssues.push({ ...details, loadIndex, barcode, message });
+  setMessage(`Carga ${loadIndex + 1} · ${message}`, "error");
+}
+
+// Termina las lecturas ya recibidas antes de mostrar los avisos, uno por uno.
+function resumeScanner() {
+  if (state.queue.length || document.querySelector("dialog[open]")) return;
+  // Si la respuesta llega entre dos dígitos del siguiente código, deja terminar al lector.
+  if (state.scanIssues.length && elements.scanner.value && Date.now() - lastDigitAt < SCANNER_PAUSE_MS) {
+    window.setTimeout(resumeScanner, SCANNER_PAUSE_MS);
+    return;
+  }
+  const issue = state.scanIssues.shift();
+  if (!issue) {
+    focusScanner();
+    return;
+  }
+  elements.scanner.value = "";
+  elements.scanTitle.textContent = `No se agregó a la carga ${issue.loadIndex + 1}`;
+  elements.scanReason.textContent = issue.message;
+  elements.scanDetails.innerHTML = scanDetails(issue);
+  elements.scanContinue.textContent = state.scanIssues.length
+    ? `Siguiente aviso (${state.scanIssues.length})`
+    : "Volver al lector";
+  elements.scanIssue.showModal();
+  elements.scanDetails.parentElement.scrollTop = 0;
+  render();
+}
+
 function enqueueBarcode(rawBarcode) {
   elements.scanner.value = "";
   if (!canScan()) return;
   const barcode = String(rawBarcode).trim();
   if (!/^\d{13}$/.test(barcode)) {
-    setMessage("Código incompleto. Vuelve a escanear la etiqueta.", "error");
+    reportScanIssue(state.activeLoad, barcode, "Código incompleto. Vuelve a escanear los 13 dígitos de la etiqueta.");
+    resumeScanner();
     return;
   }
+  const pending = state.queue.find(entry => !entry.blocked && entry.barcode === barcode);
+  if (pending) {
+    pending.repeats.add(state.activeLoad);
+    setMessage(`Etiqueta repetida. Se está verificando para la carga ${pending.loadIndex + 1}.`, "error");
+    return;
+  }
+  // Consultar también las etiquetas bloqueadas localmente para mostrar el ticket actualizado.
   const duplicate = state.loads.findIndex(load => load.items.some(item => item.barcode === barcode));
-  const pending = state.queue.find(entry => entry.barcode === barcode);
-  if (duplicate >= 0 || pending) {
-    const index = pending?.loadIndex ?? duplicate;
-    setMessage(`Etiqueta repetida. Ya está en la carga ${index + 1}.`, "error");
-    return;
-  }
-  const queued = state.queue.filter(entry => entry.loadIndex === state.activeLoad).length;
-  if (currentLoad().items.length + queued >= MAX_LABELS) {
-    setMessage(`La carga ${currentLoad().number} admite hasta ${MAX_LABELS} etiquetas.`, "error");
-    return;
+  const queued = state.queue.filter(entry => !entry.blocked && entry.loadIndex === state.activeLoad).length;
+  let blocked = "";
+  if (duplicate >= 0) {
+    blocked = `Etiqueta repetida. Ya está en la carga ${duplicate + 1}.`;
+  } else if (currentLoad().items.length + queued >= MAX_LABELS) {
+    blocked = `La carga ${currentLoad().number} admite hasta ${MAX_LABELS} etiquetas.`;
   }
 
-  // La primera etiqueta permanece en la cola hasta recibir la respuesta.
-  state.queue.push({ barcode, loadIndex: state.activeLoad });
+  state.queue.push({ barcode, loadIndex: state.activeLoad, blocked, repeats: new Set() });
   if (state.queue.length === 1) void processQueue();
+  if (blocked) setMessage(blocked, "error");
 }
 
 async function processQueue() {
-  let failure = "";
-  setMessage("Verificando etiqueta…");
+  if (!state.scanIssues.length) setMessage("Verificando etiqueta…");
   render();
   while (state.queue.length) {
-    const { barcode, loadIndex } = state.queue[0];
+    const { barcode, loadIndex, blocked, repeats } = state.queue[0];
     try {
-      const response = await apiRequest(`${apiBase}/camiones/etiquetas/${barcode}`);
+      const response = await apiRequest(`${apiBase}/camiones/etiquetas/${barcode}`, { cache: "no-store" });
       if (!ownsStation()) return;
       const item = response?.data;
       if (item?.barcode !== barcode) throw new Error("El código recibido no coincide con la etiqueta.");
-      state.loads[loadIndex].items.push(normalizeItem(item));
-      persist();
-      renderLoadItems(loadIndex, true);
-      if (!failure) setMessage(`${item.product_name} · Carga ${loadIndex + 1}`, "success");
+      if (blocked) {
+        reportScanIssue(loadIndex, barcode, blocked, { ticket: item });
+      } else {
+        state.loads[loadIndex].items.push(normalizeItem(item));
+        persist();
+        renderLoadItems(loadIndex, true);
+        if (!state.scanIssues.length) setMessage(`${item.product_name} · Carga ${loadIndex + 1}`, "success");
+      }
+      for (const index of repeats) {
+        reportScanIssue(index, barcode, `Etiqueta repetida. Ya está en la carga ${loadIndex + 1}.`, { ticket: item });
+      }
     } catch (error) {
-      failure = `Carga ${loadIndex + 1} · ${errorMessage(error, `No se pudo leer ${barcode}.`)}`;
-      setMessage(failure, "error");
+      if (!ownsStation()) return;
+      const details = error.data?.barcode === barcode ? error.data : {};
+      const message = error instanceof TypeError
+        ? "No se pudo verificar el ticket. Revisa la conexión y vuelve a escanear."
+        : errorMessage(error, "No se pudo verificar el ticket. Vuelve a escanear.");
+      for (const index of new Set([loadIndex, ...repeats])) {
+        reportScanIssue(index, barcode, [blocked, message].filter(Boolean).join(" "), details);
+      }
     } finally {
       state.queue.shift();
       render();
     }
   }
-  focusScanner();
+  resumeScanner();
 }
 
 function openDestination(index) {
@@ -641,7 +754,6 @@ function restoreDrafts() {
 }
 
 function bindScanner() {
-  let lastDigitAt = 0;
   elements.scanner.addEventListener("input", () => {
     const digits = elements.scanner.value.replace(/\D/g, "");
     elements.scanner.value = digits;
@@ -663,7 +775,7 @@ function bindScanner() {
       if (scanner.value.length === 13) enqueueBarcode(scanner.value);
     } else if (event.key === "Enter" || event.key === "Tab") {
       // Consumir el sufijo inmediato del lector sin impedir la navegación por Tab.
-      if (!scanner.value && Date.now() - lastDigitAt > 500) return;
+      if (!scanner.value && Date.now() - lastDigitAt > SCANNER_PAUSE_MS) return;
       event.preventDefault();
       if (scanner.value) enqueueBarcode(scanner.value);
     } else if (event.target === scanner && ["Backspace", "Delete", "Escape"].includes(event.key)) {
@@ -702,7 +814,7 @@ function bindScanner() {
   keypad.addEventListener("close", () => {
     priceDigits = 0;
     state.priceEditor = null;
-    focusScanner();
+    resumeScanner();
   });
 }
 
@@ -771,10 +883,14 @@ function bindEvents() {
     const close = event.target.closest("[data-close]");
     if (close && !state.saving) close.closest("dialog")?.close();
   });
+  elements.scanIssue.addEventListener("close", () => {
+    render();
+    resumeScanner();
+  });
   elements.destination.addEventListener("close", () => {
     state.destinationLoad = null;
     render();
-    focusScanner();
+    resumeScanner();
   });
   elements.confirm.addEventListener("cancel", (event) => {
     if (state.saving) event.preventDefault();
@@ -782,7 +898,7 @@ function bindEvents() {
   elements.confirm.addEventListener("close", () => {
     state.pendingAction = null;
     render();
-    focusScanner();
+    resumeScanner();
   });
   elements.reprint.addEventListener("click", () => {
     if (state.lastTicket) printTicket(state.lastTicket);

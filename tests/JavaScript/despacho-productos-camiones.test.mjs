@@ -7,7 +7,12 @@ import { createUuid, currencyLabel, escapeHtml, formatMoney as dispatchMoney, pr
 
 const source = readFileSync(new URL("../../public/js/despacho-productos-camiones.js", import.meta.url), "utf8");
 const [first, second, third] = ["9900000000011", "9900000000028", "9900000000035"];
-const item = barcode => ({ barcode, product_id: 1, product_name: "Pavo", weight_kg: 1.125, unit_price: 2, amount: 2.25 });
+const item = barcode => ({
+  barcode, id: Number(barcode.slice(2, 12)), code: "REC-" + barcode.slice(4, 12),
+  product_id: 1, product_name: "Pavo", weight_kg: 1.125, weight_source: "MANUAL", unit_price: 2, amount: 2.25,
+  branch: { id: 1, name: "Principal", timezone: "America/Lima" },
+  received_at: "2026-12-15T17:15:00Z", creator_name: "Rosa"
+});
 
 // Ejercita los controladores de la vista con respuestas de red diferidas y sin impresora real.
 async function fixture(saved = [], preferences = new Map(), userId = "42") {
@@ -17,7 +22,7 @@ async function fixture(saved = [], preferences = new Map(), userId = "42") {
     const handlers = new Map();
     const classes = new Set();
     return {
-      value: "", dataset: {},
+      value: "", dataset: {}, parentElement: {},
       style: { setProperty() {} },
       classList: {
         toggle: (name, value) => value ? classes.add(name) : classes.delete(name),
@@ -45,13 +50,13 @@ async function fixture(saved = [], preferences = new Map(), userId = "42") {
   get("truckDispatch").querySelectorAll = () => cards;
   const query = document.querySelector;
   document.querySelector = selector => selector === "dialog[open]"
-    ? ["truckDestination", "truckConfirm", "pddNumericKeypad"].some(id => get(id).open)
+    ? ["truckDestination", "truckConfirm", "truckScanIssue", "pddNumericKeypad"].some(id => get(id).open)
     : query(selector);
   const requests = [];
   const printed = [];
   let commit;
   const context = {
-    document, window: { setInterval() {} }, createUuid, currencyLabel, escapeHtml, dispatchMoney, priceModeLabel,
+    document, window: { setInterval() {}, setTimeout }, createUuid, currencyLabel, escapeHtml, dispatchMoney, priceModeLabel,
     claimDispatchStation: async () => () => true,
     localStorage: {
       getItem: key => key.includes("truck-v1-") ? JSON.stringify(saved) : preferences.get(key),
@@ -71,10 +76,10 @@ async function fixture(saved = [], preferences = new Map(), userId = "42") {
     },
     apiRequest(path, options) {
       if (path.endsWith("/catalogo")) {
-        return Promise.resolve({ data: { branch: { id: 1, timezone: "America/Lima" }, clients: [{ id: 7, name: "Mercado" }] } });
+        return Promise.resolve({ data: { branch: { id: 1, name: "Principal", timezone: "America/Lima" }, clients: [{ id: 7, name: "Mercado" }] } });
       }
       return new Promise((resolve, reject) => {
-        requests.push({ path, body: options && JSON.parse(options.body), resolve, reject });
+        requests.push({ path, body: options?.body && JSON.parse(options.body), resolve, reject });
       });
     },
     printProductDispatchTicket(ticket, options) {
@@ -154,10 +159,108 @@ test("cada escaneo conserva su carga y una repetición en vuelo no desvía ni bl
   assert.deepEqual(drafts().map(load => load.items.map(i => i.barcode)), [[first], [second, third], []]);
   const html = cards[1].querySelector(".load-items").innerHTML;
   assert.ok(html.indexOf(third) < html.indexOf(second));
+  assert.equal(get("truckScanIssue").open, true);
+  assert.match(get("truckScanTitle").textContent, /carga 2/);
+  assert.match(get("truckScanReason").textContent, /repetida.*carga 1/);
+  assert.match(get("truckScanDetails").innerHTML, /REC-00000001/);
+  get("truckScanIssue").close();
   assert.equal(cards[0].querySelector("[data-action=save]").disabled, false);
   scan(first);
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 4);
+  requests[3].resolve({ data: item(first) });
+  await settle();
+  assert.match(get("truckScanReason").textContent, /repetida.*carga 1/);
+  assert.deepEqual(drafts().map(load => load.items.length), [1, 2, 0]);
   assert.equal(get("truckScanner").value, "");
+});
+
+test("el aviso de otra sucursal identifica la recepción y la salida, sin agregar la etiqueta ni mezclar las cargas", async () => {
+  const { scan, key, tap, requests, get, drafts, focused } = await fixture();
+  tap(2);
+  scan(first);
+  tap(1);
+  scan(second);
+  const ticket = {
+    ...item(first), product_name: "Pavo <grande>", weight_source: "BALANZA_DESPACHO_PRODUCTOS", scale_reading_id: 77,
+    branch: { id: 2, name: "Norte & Sur", code: "NS", timezone: "America/Lima" },
+    dispatch: { code: "CM-42", list_number: 2, truck_reference: "ABC-123", registered_at: "2026-12-16T10:01:00Z" }
+  };
+  const message = "El ticket pertenece a otra sucursal (Norte & Sur).";
+  requests[0].reject({ message, data: { barcode: first, reason: "other_branch", ticket } });
+  await settle();
+  requests[1].resolve({ data: item(second) });
+  await settle();
+  assert.deepEqual(drafts().map(load => load.items.length), [0, 1, 0]);
+  assert.equal(get("truckScanIssue").open, true);
+  assert.equal(get("truckScanReason").textContent, message);
+  assert.match(get("truckScanTitle").textContent, /carga 3/);
+  const html = get("truckScanDetails").innerHTML;
+  for (const text of [first, "REC-00000001", "N.º 1", "Norte &amp; Sur", "NS", "Principal", "Pavo &lt;grande&gt;",
+    "1.125 kg", "Rosa", "Balanza", "77", "12:15:00", "CM-42", "ABC-123", "Despachada", "S/ 2.25"]) {
+    assert.ok(html.includes(text), text);
+  }
+  assert.equal(key("9"), false);
+  get("truckScanIssue").close();
+  assert.equal(focused(), get("truckScanner"));
+  assert.equal(get("truckTarget").textContent, "Carga 2");
+});
+
+test("varios rechazos conservan su código y motivo y no heredan los datos del ticket anterior", async () => {
+  const { scan, requests, get, drafts, focused } = await fixture();
+  scan(first);
+  scan(second);
+  scan(third);
+  requests[0].reject({ message: "Recepción eliminada.", data: {
+    barcode: first, ticket: { ...item(first), deleted_at: "2026-12-16T14:42:00Z" }
+  } });
+  await settle();
+  requests[1].reject({ message: "No existe un ticket.", data: { barcode: second, reception_id: 2, ticket: null } });
+  await settle();
+  requests[2].reject({ message: "No se pudo verificar la etiqueta." });
+  await settle();
+  assert.match(get("truckScanDetails").innerHTML, /Eliminada[\s\S]*9:42:00/);
+  assert.match(get("truckScanContinue").textContent, /Siguiente aviso/);
+  get("truckScanDetails").parentElement.scrollTop = 300;
+  get("truckScanIssue").close();
+  assert.equal(get("truckScanIssue").open, true);
+  assert.equal(get("truckScanDetails").parentElement.scrollTop, 0);
+  assert.match(get("truckScanReason").textContent, /No existe/);
+  assert.ok(get("truckScanDetails").innerHTML.includes(second));
+  assert.match(get("truckScanDetails").innerHTML, /N.º leído en el código<\/dt><dd>2/);
+  assert.doesNotMatch(get("truckScanDetails").innerHTML, /Pavo|REC-|Eliminada/);
+  get("truckScanIssue").close();
+  assert.ok(get("truckScanDetails").innerHTML.includes(third));
+  assert.match(get("truckScanReason").textContent, /No se pudo verificar/);
+  assert.equal(get("truckScanContinue").textContent, "Volver al lector");
+  get("truckScanIssue").close();
+  assert.equal(focused(), get("truckScanner"));
+  assert.deepEqual(drafts(), []);
+});
+
+test("un rechazo entre dos dígitos del siguiente escaneo deja terminar la lectura antes de mostrar el aviso", async () => {
+  const { scan, requests, get, drafts } = await fixture();
+  scan(first);
+  scan(second.slice(0, 5));
+  requests[0].reject({ message: "Etiqueta de otra sucursal." });
+  await settle();
+  assert.equal(get("truckScanner").value, second.slice(0, 5));
+  scan(second.slice(5));
+  requests[1].resolve({ data: item(second) });
+  await settle();
+  assert.deepEqual(drafts()[0].items.map(row => row.barcode), [second]);
+  assert.equal(get("truckScanIssue").open, true);
+  assert.match(get("truckScanDetails").innerHTML, /9900000000011/);
+});
+
+test("un código incompleto muestra lo leído y permite volver al escáner sin consultar ni modificar las cargas", async () => {
+  const { scan, key, requests, get, focused } = await fixture();
+  scan("99012");
+  key("Enter");
+  assert.match(get("truckScanReason").textContent, /13 dígitos/);
+  assert.match(get("truckScanDetails").innerHTML, /99012/);
+  assert.equal(requests.length, 0);
+  get("truckScanIssue").close();
+  assert.equal(focused(), get("truckScanner"));
 });
 
 test("tocar un producto selecciona su carga y muestra su nombre completo sin retirarlo", async () => {
@@ -342,6 +445,10 @@ test("el máximo de 100 etiquetas incluye las que aún está verificando el serv
   assert.match(get("truckMessage").textContent, /100 etiquetas/);
   requests[0].resolve({ data: item(first) });
   await settle();
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
+  requests[1].resolve({ data: item(second) });
+  await settle();
+  assert.match(get("truckScanReason").textContent, /100 etiquetas/);
+  assert.match(get("truckScanDetails").innerHTML, /REC-00000002/);
   assert.equal(drafts()[0].items.length, 100);
 });

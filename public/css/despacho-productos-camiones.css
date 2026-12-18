@@ -251,7 +251,38 @@
 .truck-modal .pr-dialog-actions button { min-height: 52px; font-size: 1em; }
 #truckChosen { margin-right: auto; overflow-wrap: anywhere; }
 #truckApply { flex: none; }
-#truckConfirm { width: min(690px, calc(100vw - 24px)); }
+#truckConfirm, #truckScanIssue { width: min(690px, calc(100vw - 24px)); }
+.truck-scan-review {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 22px);
+  padding: max(12px, var(--pr-inset));
+  gap: var(--load-gap);
+  overflow-wrap: anywhere;
+}
+.truck-scan-review .pr-dialog-head { flex-wrap: nowrap; }
+#truckScanTitle { outline: none; }
+.truck-scan-body { overflow-y: auto; overscroll-behavior: contain; }
+#truckScanReason {
+  margin: 0;
+  padding: 12px;
+  border-left: 4px solid var(--pr-red);
+  border-radius: 8px;
+  background: #ff797911;
+  color: var(--pr-red);
+  font-weight: 700;
+  line-height: 1.35;
+}
+#truckScanDetails {
+  margin: var(--load-gap) 0 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#truckScanDetails div { padding: 9px 12px; border-bottom: 1px solid var(--pr-line); }
+#truckScanDetails dt { font-size: var(--label); color: var(--pr-muted); }
+#truckScanDetails dd { margin: 3px 0 0; font-weight: 700; line-height: 1.25; }
+#truckScanDetails .scan-highlight { color: var(--pr-lime); background: var(--pr-panel); }
+#truckScanContinue { min-width: min(100%, 12em); }
 .truck-review {
   display: flex;
   flex-direction: column;
@@ -409,4 +440,9 @@
   .truck-entry button { min-width: 44px; padding: 0; }
   .load-count { font-size: .74em; }
   .load-totals strong { font-size: 1.35em; }
+}
+
+@media (max-width: 500px) {
+  #truckScanDetails { grid-template-columns: minmax(0, 1fr); }
+  #truckScanContinue { width: 100%; }
 }

@@ -112,11 +112,10 @@ class ProductDispatchTruckService
                 (string) $lockedBranch->zona_horaria,
                 (string) ($company->hora_corte_operativo ?: '21:00:00'),
             );
-            $receptions = $this->receptions(
+            $receptions = $this->lockReceptions(
                 $companyId,
                 (int) $lockedBranch->id,
                 $data['items'],
-                true,
             );
             $prices = $this->priceOverrides($data['price_overrides'] ?? []);
             $unknown = array_diff(array_keys($prices), $receptions->pluck('producto_despacho_id')->all());
@@ -238,13 +237,102 @@ class ProductDispatchTruckService
     }
 
     /**
-     * El escaneo es una consulta. Al confirmar el ticket se vuelven a leer y
-     * bloquear todas las etiquetas, en el mismo orden para cualquier columna.
+     * Solo el diagnóstico del lector puede consultar otras sucursales de la
+     * empresa y recepciones eliminadas. Nunca se usa para registrar una carga.
      *
-     * @param  list<array{barcode: string, price_mode?: string, unit_price?: numeric}>  $items
+     * @return array{reason: ?string, message: ?string, ticket: ?array<string, mixed>, reception_id: ?int}
+     */
+    public function inspectLabel(int $companyId, int $branchId, string $barcode): array
+    {
+        $id = ProductReceptionBarcode::ticketId($barcode);
+        if ($id === null) {
+            return [
+                'reason' => 'invalid_barcode',
+                'message' => 'El código de barras no es una etiqueta de recepción válida. Vuelve a escanearla.',
+                'ticket' => null,
+                'reception_id' => null,
+            ];
+        }
+
+        $reception = ProductDispatchReception::withTrashed()
+            ->where('empresa_id', $companyId)
+            ->with([
+                'sucursal' => fn ($query) => $query->where('empresa_id', $companyId)->select('id', 'codigo', 'nombre', 'zona_horaria'),
+                'creador' => fn ($query) => $query->where('empresa_id', $companyId)->select('id', 'nombre'),
+                'producto' => fn ($query) => $query->where('empresa_id', $companyId)->select('id', 'estado', 'modo_precio', 'precio_venta'),
+            ])
+            ->find($id);
+
+        if (! $reception) {
+            return [
+                'reason' => 'not_found',
+                'message' => 'No existe un ticket de recepción con este código de barras en la empresa.',
+                'ticket' => null,
+                'reception_id' => $id,
+            ];
+        }
+
+        $origin = $reception->sucursal;
+        $product = $reception->producto;
+        $active = $product?->estado === ProductoDespacho::STATUS_ACTIVE;
+        $dispatch = ProductDispatchReception::activeDispatches()
+            ->where('ticket.empresa_id', $companyId)
+            ->where('ticket.sucursal_id', $reception->sucursal_id)
+            ->where('pesada.recepcion_id', $id)
+            ->first(['ticket.codigo', 'ticket.registrado_at', 'ticket.numero_lista', 'ticket.referencia_camion']);
+
+        [$reason, $message] = match (true) {
+            $reception->trashed() => ['deleted', 'El ticket de recepción fue eliminado. Esta etiqueta ya no se puede usar.'],
+            (int) $reception->sucursal_id !== $branchId => ['other_branch', 'El ticket pertenece a otra sucursal'.($origin ? " ({$origin->nombre})" : '').'.'],
+            $dispatch !== null => ['already_dispatched', "La etiqueta ya se despachó en el ticket {$dispatch->codigo}."],
+            ! $active => ['inactive_product', 'El producto de la etiqueta ya no está activo.'],
+            default => [null, null],
+        };
+
+        return [
+            'reason' => $reason,
+            'message' => $message,
+            'reception_id' => $id,
+            'ticket' => [
+                'id' => $id,
+                'code' => (string) $reception->codigo,
+                'barcode' => $barcode,
+                'branch' => $origin ? [
+                    'id' => (int) $origin->id,
+                    'code' => $origin->codigo,
+                    'name' => $origin->nombre,
+                    'timezone' => $origin->zona_horaria,
+                ] : null,
+                'product_id' => (int) $reception->producto_despacho_id,
+                'product_name' => $reception->producto_nombre_snapshot,
+                'product_active' => $active,
+                'weight_kg' => (float) $reception->peso_kg,
+                'weight_source' => $reception->origen_peso,
+                'scale_reading_id' => $reception->lectura_balanza_id,
+                'price_mode' => $product?->modo_precio,
+                'unit_price' => $product ? (float) $product->precio_venta : null,
+                'amount' => $product ? (float) $this->labelAmount($reception) : null,
+                'received_at' => CarbonImmutable::parse($reception->getRawOriginal('recibido_at'), $origin?->zona_horaria)->toISOString(),
+                'creator_name' => $reception->creador?->nombre,
+                'deleted_at' => $reception->deleted_at?->toISOString(),
+                'dispatch' => $dispatch ? [
+                    'code' => $dispatch->codigo,
+                    'registered_at' => CarbonImmutable::parse($dispatch->registrado_at)->toISOString(),
+                    'list_number' => $dispatch->numero_lista,
+                    'truck_reference' => $dispatch->referencia_camion,
+                ] : null,
+            ],
+        ];
+    }
+
+    /**
+     * Al confirmar se vuelven a leer y bloquear solo las etiquetas vigentes
+     * de esta sucursal, en el mismo orden para cualquier columna.
+     *
+     * @param  list<array{barcode: string, price_mode: string, unit_price: numeric}>  $items
      * @return Collection<int, ProductDispatchReception>
      */
-    public function receptions(int $companyId, int $branchId, array $items, bool $confirm): Collection
+    private function lockReceptions(int $companyId, int $branchId, array $items): Collection
     {
         $ids = collect($items)->map(function (array $item, int $index): int {
             $id = ProductReceptionBarcode::ticketId($item['barcode']);
@@ -262,32 +350,28 @@ class ProductDispatchTruckService
             ->where('sucursal_id', $branchId)
             ->whereIn('id', $ids)
             ->orderBy('id')
-            ->when($confirm, fn ($query) => $query->lockForUpdate())
+            ->lockForUpdate()
             ->with(['producto' => fn ($query) => $query
                 ->where('empresa_id', $companyId)
                 ->where('estado', ProductoDespacho::STATUS_ACTIVE)
                 ->orderBy('id')
-                ->when($confirm, fn ($query) => $query->lockForUpdate())])
+                ->lockForUpdate()])
             ->get()->keyBy('id');
 
         $used = ProductDispatchReception::activeDispatches()
             ->whereIn('pesada.recepcion_id', $receptions->keys())
-            ->when($confirm, fn ($query) => $query->lockForUpdate())
+            ->lockForUpdate()
             ->pluck('ticket.codigo', 'pesada.recepcion_id');
 
-        return $ids->map(function (int $id, int $index) use ($receptions, $used, $items, $confirm): ProductDispatchReception {
+        return $ids->map(function (int $id, int $index) use ($receptions, $used, $items): ProductDispatchReception {
             $item = $items[$index];
             $barcode = $item['barcode'];
             $reception = $receptions->get($id);
-            if (! $reception && ! $confirm) {
-                abort(404, 'No se encontró la etiqueta en esta sucursal.');
-            }
-
             $error = match (true) {
                 ! $reception => "La etiqueta {$barcode} no está disponible en esta sucursal.",
                 $used->has($id) => "La etiqueta {$barcode} ya se despachó en el ticket {$used->get($id)}.",
                 ! $reception->producto => "El producto de la etiqueta {$barcode} ya no está activo.",
-                $confirm && ! $this->priceMatches($item, $reception->producto->modo_precio, $reception->producto->precio_venta) => "El precio o el modo de venta de la etiqueta {$barcode} cambió. Retírala y vuelve a escanearla.",
+                ! $this->priceMatches($item, $reception->producto->modo_precio, $reception->producto->precio_venta) => "El precio o el modo de venta de la etiqueta {$barcode} cambió. Retírala y vuelve a escanearla.",
                 default => null,
             };
             if ($error !== null) {

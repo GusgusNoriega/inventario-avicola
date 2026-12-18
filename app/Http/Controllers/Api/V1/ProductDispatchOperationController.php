@@ -240,32 +240,25 @@ class ProductDispatchOperationController extends Controller
 
     public function truckLabel(Request $request, string $barcode): JsonResponse
     {
-        $companyId = $this->context->companyId($request);
         $branch = $this->context->branch($request);
-        $reception = $this->truckDispatches
-            ->receptions(
-                $companyId,
-                (int) $branch->id,
-                [['barcode' => $barcode]],
-                false,
-            )
-            ->first();
+        $result = $this->truckDispatches->inspectLabel((int) $branch->empresa_id, (int) $branch->id, $barcode);
+        $headers = ['Cache-Control' => 'private, no-store'];
+
+        if ($result['reason'] === null) {
+            return response()->json(['data' => $result['ticket']], 200, $headers);
+        }
+
+        $status = match ($result['reason']) {
+            'not_found', 'other_branch', 'deleted' => 404,
+            default => 422,
+        };
 
         return response()->json([
-            'data' => [
-                'id' => (int) $reception->id,
-                'barcode' => ProductReceptionBarcode::forId((int) $reception->id),
-                'code' => (string) $reception->codigo,
-                'product_id' => (int) $reception->producto_despacho_id,
-                'product_name' => (string) $reception->producto_nombre_snapshot,
-                'weight_kg' => (float) $reception->peso_kg,
-                'weight_source' => (string) $reception->origen_peso,
-                'price_mode' => (string) $reception->producto->modo_precio,
-                'unit_price' => (float) $reception->producto->precio_venta,
-                'amount' => (float) $this->truckDispatches->labelAmount($reception),
-                'received_at' => $reception->recibido_at?->toISOString(),
-            ],
-        ]);
+            ...$result,
+            'barcode' => $barcode,
+            'current_branch' => ['id' => (int) $branch->id, 'code' => $branch->codigo, 'name' => $branch->nombre],
+            'errors' => ['items.0.barcode' => [$result['message']]],
+        ], $status, $headers);
     }
 
     public function storeTruck(StoreProductDispatchTruckTicketRequest $request): JsonResponse

@@ -9,6 +9,7 @@ use App\Models\Tercero;
 use App\Models\TicketDespachoProducto;
 use App\Models\User;
 use App\Models\VariacionProductoDespacho;
+use App\Support\ProductReceptionBarcode;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -663,6 +664,10 @@ class ProductDispatchOperationApiTest extends TestCase
             ->assertJsonPath('data.totals.amount', 224.48)
             ->json('data');
         $this->assertMatchesRegularExpression('/^CM-\d{8}-001$/', $ticket['code']);
+        $this->getJson(self::TRUCK_LABELS.$turkey['barcode'])->assertUnprocessable()
+            ->assertJsonPath('ticket.dispatch.code', $ticket['code'])
+            ->assertJsonPath('ticket.dispatch.truck_reference', 'ABC-123')
+            ->assertJsonPath('ticket.dispatch.list_number', 3);
         $this->postJson(self::TRUCK_TICKETS, $payload)
             ->assertOk()->assertJsonPath('already_registered', true)->assertJsonPath('data.id', $ticket['id']);
         $this->postJson(self::TRUCK_TICKETS, [...$payload, 'items' => [$eggs]])->assertConflict();
@@ -806,13 +811,18 @@ class ProductDispatchOperationApiTest extends TestCase
             ->assertJsonPath('data.client', null)
             ->assertJsonPath('data.customer_type', TicketDespachoProducto::CUSTOMER_PUBLIC)
             ->json('data');
-        $this->getJson(self::TRUCK_LABELS.$item['barcode'])->assertUnprocessable();
+        $this->getJson(self::TRUCK_LABELS.$item['barcode'])->assertUnprocessable()
+            ->assertJsonPath('reason', 'already_dispatched')
+            ->assertJsonPath('ticket.barcode', $item['barcode'])
+            ->assertJsonPath('ticket.dispatch.code', $ticket['code'])
+            ->assertJsonPath('ticket.dispatch.list_number', 1)
+            ->assertJsonPath('ticket.dispatch.registered_at', $ticket['registered_at']);
         $this->postJson(self::TRUCK_TICKETS, $this->truckPayload([$item]))->assertUnprocessable();
         $path = "/api/v1/despacho-productos/tickets/{$ticket['id']}";
         $this->getJson($path)->assertOk()->assertJsonPath('data.weighings.0.barcode', $item['barcode']);
         $this->putJson($path, $this->updatePayload($ticket))->assertConflict();
         $this->deleteJson($path, ['version' => $ticket['version']])->assertOk();
-        $this->getJson(self::TRUCK_LABELS.$item['barcode'])->assertOk();
+        $this->getJson(self::TRUCK_LABELS.$item['barcode'])->assertOk()->assertJsonPath('data.dispatch', null);
         $this->postJson(self::TRUCK_TICKETS, $this->truckPayload([$item]))->assertCreated();
         $this->assertSame(2, DB::table('pesadas_despacho_productos')
             ->where('recepcion_id', DB::table('recepciones_despacho_productos')->value('id'))->count());
@@ -839,7 +849,11 @@ class ProductDispatchOperationApiTest extends TestCase
         $item = $this->truckItem($this->turkey);
         $payload = $this->truckPayload([$item]);
         $invalid = substr($item['barcode'], 0, 12).(((int) $item['barcode'][12] + 1) % 10);
-        $this->getJson(self::TRUCK_LABELS.$invalid)->assertUnprocessable();
+        $this->getJson(self::TRUCK_LABELS.$invalid)->assertUnprocessable()
+            ->assertJsonPath('reason', 'invalid_barcode')
+            ->assertJsonPath('barcode', $invalid)
+            ->assertJsonPath('reception_id', null)
+            ->assertJsonPath('ticket', null);
         foreach ([
             ['barcode' => $invalid],
             ['price_mode' => ProductoDespacho::PRICE_MODE_UNIT],
@@ -857,7 +871,10 @@ class ProductDispatchOperationApiTest extends TestCase
         $this->turkey->update(['precio_venta' => '18.0001']);
         $this->postJson(self::TRUCK_TICKETS, $payload)->assertUnprocessable();
         $this->turkey->update(['precio_venta' => '18.0000', 'estado' => ProductoDespacho::STATUS_INACTIVE]);
-        $this->getJson(self::TRUCK_LABELS.$item['barcode'])->assertUnprocessable();
+        $this->getJson(self::TRUCK_LABELS.$item['barcode'])->assertUnprocessable()
+            ->assertJsonPath('reason', 'inactive_product')
+            ->assertJsonPath('ticket.product_active', false)
+            ->assertJsonPath('ticket.product_name', 'Pavo');
         $this->postJson(self::TRUCK_TICKETS, $payload)->assertUnprocessable();
         $this->assertDatabaseCount('tickets_despacho_productos', 0);
         $this->assertDatabaseCount('comprobantes', 0);
@@ -865,7 +882,8 @@ class ProductDispatchOperationApiTest extends TestCase
 
     public function test_truck_dispatch_rejects_labels_from_another_branch_without_consuming_local_ones(): void
     {
-        $foreign = $this->truckItem($this->turkey);
+        $foreign = $this->truckItem($this->turkey, '2.015');
+        $original = $this->getJson(self::TRUCK_LABELS.$foreign['barcode'])->assertOk()->json('data');
         $this->user->update(['sucursal_id' => DB::table('sucursales')->insertGetId([
             'empresa_id' => $this->user->empresa_id,
             'codigo' => 'OTRA',
@@ -876,10 +894,34 @@ class ProductDispatchOperationApiTest extends TestCase
             'updated_at' => now(),
         ])]);
         $local = $this->truckItem($this->eggs);
-        $this->getJson(self::TRUCK_LABELS.$foreign['barcode'])->assertNotFound();
+        $this->getJson(self::TRUCK_LABELS.$foreign['barcode'])->assertNotFound()
+            ->assertJsonPath('reason', 'other_branch')
+            ->assertJsonPath('barcode', $foreign['barcode'])
+            ->assertJsonPath('current_branch.name', 'Otra sucursal')
+            ->assertJsonPath('ticket', $original)
+            ->assertJsonPath('ticket.branch.id', $this->branchId)
+            ->assertJsonPath('ticket.branch.code', 'PRINCIPAL')
+            ->assertJsonPath('ticket.branch.name', 'Sucursal principal')
+            ->assertJsonPath('ticket.creator_name', $this->user->nombre)
+            ->assertJsonPath('ticket.code', sprintf('REC-%08d', $original['id']))
+            ->assertJsonPath('ticket.weight_kg', 2.015)
+            ->assertJsonPath('ticket.weight_source', 'MANUAL')
+            ->assertJsonPath('ticket.product_name', 'Pavo')
+            ->assertJsonMissingPath('data');
         $this->postJson(self::TRUCK_TICKETS, $this->truckPayload([$local, $foreign]))->assertUnprocessable();
         $this->assertDatabaseCount('pesadas_despacho_productos', 0);
         $this->getJson(self::TRUCK_LABELS.$local['barcode'])->assertOk();
+    }
+
+    public function test_truck_scanner_reports_a_missing_ticket_using_only_the_number_encoded_in_the_label(): void
+    {
+        $barcode = ProductReceptionBarcode::forId(123456);
+        $this->getJson(self::TRUCK_LABELS.$barcode)->assertNotFound()
+            ->assertJsonPath('reason', 'not_found')
+            ->assertJsonPath('barcode', $barcode)
+            ->assertJsonPath('reception_id', 123456)
+            ->assertJsonPath('ticket', null)
+            ->assertJsonMissingPath('data');
     }
 
     public function test_registered_client_ticket_uses_snapshots_and_authoritative_kg_and_unit_calculations(): void

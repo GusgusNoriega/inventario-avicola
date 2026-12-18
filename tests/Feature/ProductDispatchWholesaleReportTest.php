@@ -177,7 +177,11 @@ class ProductDispatchWholesaleReportTest extends TestCase
         $this->getJson(self::RECEIPTS)->assertOk()->assertJsonCount(1, 'data.tickets')
             ->assertJsonPath('data.tickets.0.barcode_value', $other['barcode']);
         $this->getJson(self::LABEL.$barcode)->assertNotFound();
-        $this->getJson('/api/v1/despacho-productos/camiones/etiquetas/'.$barcode)->assertNotFound();
+        $this->getJson('/api/v1/despacho-productos/camiones/etiquetas/'.$barcode)->assertNotFound()
+            ->assertJsonPath('reason', 'deleted')
+            ->assertJsonPath('ticket.code', $ticket['code'])
+            ->assertJsonPath('ticket.barcode', $barcode)
+            ->assertJsonPath('ticket.deleted_at', now()->toISOString());
         $this->postJson('/api/v1/despacho-productos/camiones/tickets', [
             'draft_id' => (string) Str::uuid(), 'list_number' => 1,
             'items' => [$other, [...$other, 'barcode' => $barcode]],
@@ -232,6 +236,10 @@ class ProductDispatchWholesaleReportTest extends TestCase
         $this->grantModules($other, ['MODULO_DESPACHO_PRODUCTOS']);
         Sanctum::actingAs($other, ['api']);
         $this->deleteJson(self::LABEL.$barcode)->assertNotFound();
+        $this->getJson('/api/v1/despacho-productos/camiones/etiquetas/'.$barcode)->assertNotFound()
+            ->assertJsonPath('reason', 'not_found')
+            ->assertJsonPath('ticket', null)
+            ->assertJsonMissingPath('data');
         $this->user->update(['sucursal_id' => $this->branch($this->user)]);
         Sanctum::actingAs($this->user, ['api']);
         $this->deleteJson(self::LABEL.$barcode)->assertNotFound();
