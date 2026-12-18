@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Models\Balanza;
 use App\Models\Pesada;
 use App\Models\TicketDespacho;
 use App\Services\OperationContextService;
@@ -102,8 +101,7 @@ class DailyDispatchTicketController extends Controller
             ->get();
         if ($retailStation !== null) {
             $tickets = $tickets
-                ->filter(fn (TicketDespacho $ticket): bool => $ticket->canal === TicketDespacho::CHANNEL_RETAIL
-                    && $this->retailStationFor($ticket) === $retailStation)
+                ->filter(fn (TicketDespacho $ticket): bool => $ticket->resolvedRetailStation() === $retailStation)
                 ->values();
         }
         $effectiveTickets = $tickets
@@ -306,7 +304,7 @@ class DailyDispatchTicketController extends Controller
                     return 'CLIENT:'.$ticket->cliente_destino_id;
                 }
 
-                $station = $this->retailStationFor($ticket);
+                $station = $ticket->resolvedRetailStation();
 
                 return 'RETAIL_MODULE:'.($station ?? 'UNKNOWN');
             })
@@ -315,7 +313,7 @@ class DailyDispatchTicketController extends Controller
                 $firstTicket = $clientTickets->first();
                 $isRetailModule = $firstTicket->cliente_destino_id === null;
                 $retailStation = $isRetailModule
-                    ? $this->retailStationFor($firstTicket)
+                    ? $firstTicket->resolvedRetailStation()
                     : null;
                 $reportModule = $isRetailModule
                     ? $this->reportModuleName($retailStation)
@@ -377,43 +375,6 @@ class DailyDispatchTicketController extends Controller
         return $ticket->canal === TicketDespacho::CHANNEL_RETAIL
             && $ticket->tipo_operacion === TicketDespacho::OPERATION_DISPATCH
             && $ticket->cliente_destino_id === null;
-    }
-
-    private function retailStationFor(TicketDespacho $ticket): ?int
-    {
-        $sourceStations = $ticket->pesadas
-            ->map(fn (Pesada $record): ?int => match ($record->origen_peso) {
-                Balanza::CODE_RETAIL_1 => 1,
-                Balanza::CODE_RETAIL_2 => 2,
-                default => null,
-            })
-            ->filter(fn (?int $station): bool => $station !== null)
-            ->unique()
-            ->values();
-
-        if ($sourceStations->count() === 1) {
-            return (int) $sourceStations->first();
-        }
-
-        if ($sourceStations->count() > 1) {
-            return null;
-        }
-
-        $adjustmentStations = $ticket->pesadas
-            ->map(fn (Pesada $record): ?int => $record->ajustePesoMinorista?->estacion)
-            ->filter(fn (?int $station): bool => in_array($station, [1, 2], true))
-            ->unique()
-            ->values();
-
-        if ($adjustmentStations->count() === 1) {
-            return (int) $adjustmentStations->first();
-        }
-
-        if ($adjustmentStations->count() > 1) {
-            return null;
-        }
-
-        return 1;
     }
 
     private function reportModuleName(?int $station): string

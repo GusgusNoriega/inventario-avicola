@@ -149,6 +149,32 @@
           @include('reports.partials.form-actions', ['reportType' => 'ruta-cobranza-2', 'showImage' => false])
         </form>
       </article>
+
+      <article class="report-card fin-card">
+        <div class="report-card-heading"><span>08</span><div><h2>Despachos minoristas por módulo</h2><p>Consulta las salidas de cada módulo por jornada, con el importe pagado y el saldo actual de cada ticket.</p></div></div>
+        <form method="GET" action="{{ route('finanzas.reportes.pdf', 'despachos-minoristas') }}" target="_blank" class="report-form">
+          <label class="fin-field"><span>Módulo</span>
+            <select name="modulo">
+              <option value="">Ambos módulos</option>
+              @foreach($retailModules as $station => $label)
+                <option value="{{ $station }}">{{ $label }}</option>
+              @endforeach
+            </select>
+          </label>
+          <label class="fin-field"><span>Estado de pago</span>
+            <select name="estado_pago">
+              <option value="">Todos los estados</option>
+              @foreach($retailPaymentFilters as $status => $label)
+                <option value="{{ $status }}">{{ $label }}</option>
+              @endforeach
+            </select>
+          </label>
+          <label class="fin-field"><span>Desde</span><input type="date" name="desde" value="{{ $retailOperatingDate }}" required></label>
+          <label class="fin-field"><span>Hasta</span><input type="date" name="hasta" value="{{ $retailOperatingDate }}" required></label>
+          <p class="report-form-hint report-wide">«Con saldo» reúne pagos parciales y pendientes. «Todos los estados» incluye las devoluciones por separado.</p>
+          @include('reports.partials.form-actions', ['reportType' => 'despachos-minoristas', 'showImage' => false])
+        </form>
+      </article>
     </section>
   </main>
 

@@ -10,6 +10,9 @@ use App\Models\Pago;
 use App\Services\ReportDataService;
 use App\Services\ReportImageRenderer;
 use App\Services\ReportPaletteService;
+use App\Services\RetailDispatchPdfTable;
+use App\Services\RetailDispatchReportService;
+use App\Support\OperatingDate;
 use Carbon\CarbonImmutable;
 use Dompdf\Dompdf;
 use Dompdf\Options;
@@ -33,6 +36,7 @@ class ReportController extends Controller
         private readonly ReportDataService $reports,
         private readonly ReportImageRenderer $images,
         private readonly ReportPaletteService $reportPalettes,
+        private readonly RetailDispatchReportService $retailReports,
     ) {}
 
     public function index(Request $request): View
@@ -59,6 +63,12 @@ class ReportController extends Controller
                 ->orderBy('nombre')
                 ->get(['id', 'nombre']),
             'paymentTypes' => Pago::TYPES,
+            'retailModules' => RetailDispatchReportService::MODULES,
+            'retailPaymentFilters' => RetailDispatchReportService::PAYMENT_FILTERS,
+            'retailOperatingDate' => OperatingDate::forTimestamp(
+                CarbonImmutable::now($company->zona_horaria ?: config('app.timezone')),
+                $company->hora_corte_operativo ?: '21:00:00',
+            ),
             'routeCollectionDate' => now($company->zona_horaria ?: config('app.timezone'))->format('Y-m-d'),
             'reportCurrencies' => $this->reportCurrencies($companyId, $company),
             'defaultReportCurrency' => $this->defaultReportCurrency($company),
@@ -112,20 +122,27 @@ class ReportController extends Controller
         $dompdf->loadHtml($html, 'UTF-8');
         $dompdf->setPaper(
             in_array($type, ['deuda-clientes', 'ruta-cobranza-2'], true) ? 'letter' : 'A4',
-            in_array($type, ['ventas-clientes', 'responsable'], true) ? 'landscape' : 'portrait',
+            in_array($type, ['ventas-clientes', 'despachos-minoristas', 'responsable'], true) ? 'landscape' : 'portrait',
         );
-        $this->addPageNumbers(
-            $dompdf,
-            $type === 'ruta-cobranza-2',
-            $type === 'ruta-cobranza-2'
-                ? (string) ($payload['company']->nombre_comercial ?: $payload['company']->razon_social)
-                : null,
-            $payload['reportPalette']['muted_text'],
-            $payload['reportPalette']['page_background'],
-        );
-        $dompdf->render();
-
-        $filename = $type.'-'.($validated['fecha'] ?? $validated['desde'].'-'.$validated['hasta']).'.pdf';
+        $prefix = $type;
+        if ($type === 'despachos-minoristas') {
+            $colors = array_map($this->reportPalettes->dompdfColor(...), $payload['reportPalette']);
+            (new RetailDispatchPdfTable($dompdf, $colors))->render($payload);
+            $prefix .= isset($validated['modulo']) ? '-'.$validated['modulo'] : '';
+            $prefix .= isset($validated['estado_pago']) ? '-'.strtolower($validated['estado_pago']) : '';
+        } else {
+            $this->addPageNumbers(
+                $dompdf,
+                $type === 'ruta-cobranza-2',
+                $type === 'ruta-cobranza-2'
+                    ? (string) ($payload['company']->nombre_comercial ?: $payload['company']->razon_social)
+                    : null,
+                $payload['reportPalette']['muted_text'],
+                $payload['reportPalette']['page_background'],
+            );
+            $dompdf->render();
+        }
+        $filename = $prefix.'-'.($validated['fecha'] ?? $validated['desde'].'-'.$validated['hasta']).'.pdf';
 
         return response($dompdf->output(), 200, [
             'Content-Type' => 'application/pdf',
@@ -135,7 +152,7 @@ class ReportController extends Controller
 
     public function image(Request $request, string $type): Response
     {
-        abort_if($type === 'ruta-cobranza-2', 404);
+        abort_if(in_array($type, ['ruta-cobranza-2', 'despachos-minoristas'], true), 404);
 
         $payload = $this->payload($request, $type);
         $validated = $payload['validated'];
@@ -227,6 +244,7 @@ class ReportController extends Controller
             'deuda-clientes',
             'ruta-cobranza-2',
             'ventas-clientes',
+            'despachos-minoristas',
             'estado-cliente',
             'estado-proveedor',
             'pagos',
@@ -255,6 +273,10 @@ class ReportController extends Controller
             ];
         if ($type === 'estado-cliente') {
             $rules['cliente_id'] = ['required', 'integer'];
+        }
+        if ($type === 'despachos-minoristas') {
+            $rules['modulo'] = ['nullable', 'integer', Rule::in(array_keys(RetailDispatchReportService::MODULES))];
+            $rules['estado_pago'] = ['nullable', 'string', Rule::in(array_keys(RetailDispatchReportService::PAYMENT_FILTERS))];
         }
         if ($type === 'deuda-clientes') {
             $rules['moneda'] = ['required', 'string', 'size:3', 'regex:/^[A-Z]{3}$/'];
@@ -315,6 +337,13 @@ class ReportController extends Controller
                 $this->defaultReportCurrency($company),
             ),
             'ventas-clientes' => $this->reports->salesByCustomer($companyId, $validated['desde'], $validated['hasta']),
+            'despachos-minoristas' => DB::transaction(fn () => $this->retailReports->build(
+                $companyId,
+                $validated['desde'],
+                $validated['hasta'],
+                isset($validated['modulo']) ? (int) $validated['modulo'] : null,
+                $validated['estado_pago'] ?? null,
+            )),
             'estado-cliente' => $this->reports->customerStatement($companyId, (int) $validated['cliente_id'], $validated['desde'], $validated['hasta']),
             'estado-proveedor' => $this->reports->providerStatement($companyId, (int) $validated['proveedor_id'], $validated['desde'], $validated['hasta']),
             'pagos' => $this->reports->payments($companyId, $validated['desde'], $validated['hasta'], $validated),
@@ -330,6 +359,7 @@ class ReportController extends Controller
             'deuda-clientes' => 'Reporte de cuentas de clientes',
             'ruta-cobranza-2' => 'Ruta de cobranza 2',
             'ventas-clientes' => 'Reporte de ventas por cliente',
+            'despachos-minoristas' => 'Despachos minoristas por módulo',
             'estado-cliente' => 'Estado de cuenta de cliente',
             'estado-proveedor' => 'Estado de cuenta de proveedor',
             'pagos' => 'Reporte de pagos y cobros',

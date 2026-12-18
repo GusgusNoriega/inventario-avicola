@@ -78,6 +78,34 @@ class ReportPdfTest extends TestCase
         $this->assertSame(0, $xpath->query('.//input[@name="desde" or @name="hasta"]', $form)?->length);
     }
 
+    public function test_retail_report_card_opens_and_downloads_by_module_and_payment_status(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-07-14 21:05', 'America/Lima'));
+        $type = 'despachos-minoristas';
+        $this->get(route('finanzas.reportes'))
+            ->assertOk()
+            ->assertSeeInOrder([
+                'Despachos minoristas por módulo', route('finanzas.reportes.pdf', $type),
+                'Ambos módulos', 'Despacho minorista 1', 'Despacho minorista 2', 'Estado de pago',
+                'Con saldo', 'Pagado', 'Parcial', 'Pendiente', '2026-07-15', '2026-07-15', 'Ver PDF', 'Descargar PDF',
+            ])
+            ->assertDontSee(route('finanzas.reportes.imagen', $type));
+
+        $query = ['type' => $type, 'desde' => '2026-07-15', 'hasta' => '2026-07-15'];
+        $this->get(route('finanzas.reportes.pdf', $query))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Disposition', 'inline; filename="despachos-minoristas-2026-07-15-2026-07-15.pdf"');
+        $this->get(route('finanzas.reportes.pdf', [
+            ...$query, 'modulo' => 2, 'estado_pago' => 'CON_SALDO', 'descargar' => 1,
+        ]))->assertOk()->assertDownload('despachos-minoristas-2-con_saldo-2026-07-15-2026-07-15.pdf');
+        $this->get(route('finanzas.reportes.imagen', $query))->assertNotFound();
+
+        $this->from(route('finanzas.reportes'))->get(route('finanzas.reportes.pdf', [
+            ...$query, 'modulo' => 3, 'estado_pago' => 'ANULADO', 'hasta' => '2026-07-14',
+        ]))->assertSessionHasErrors(['modulo', 'estado_pago', 'hasta']);
+    }
+
     public function test_collection_route_two_requires_the_selected_date(): void
     {
         $this->from(route('finanzas.reportes'))

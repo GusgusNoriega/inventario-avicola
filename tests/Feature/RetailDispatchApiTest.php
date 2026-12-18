@@ -11,14 +11,19 @@ use App\Models\TicketDespacho;
 use App\Models\TipoPollo;
 use App\Models\User;
 use App\Services\ClientJourneyPriceService;
+use App\Services\DispatchTicketVoidService;
+use App\Services\FinancialMovementService;
+use App\Services\RetailDispatchReportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
+use Tests\Support\InteractsWithAccessControl;
 use Tests\TestCase;
 
 class RetailDispatchApiTest extends TestCase
 {
+    use InteractsWithAccessControl;
     use RefreshDatabase;
 
     private User $user;
@@ -191,16 +196,18 @@ class RetailDispatchApiTest extends TestCase
             ->assertJsonPath('data.delivery_trucks.0.plate', 'MIN-001')
             ->assertJsonPath('data.delivery_drivers.0.id', $this->deliveryDriverId)
             ->assertJsonPath('data.delivery_drivers.0.name', 'CHOFER MINORISTA')
-            ->assertJsonCount(2, 'data.chicken_types')
-            ->assertJsonPath('data.chicken_types.0.code', TipoPollo::CHICKEN_DRESSED)
-            ->assertJsonPath('data.chicken_types.1.code', TipoPollo::CHICKEN_PROCESSED)
+            ->assertJsonCount(3, 'data.chicken_types')
+            ->assertJsonPath('data.chicken_types.0.code', TipoPollo::TURKEY)
+            ->assertJsonPath('data.chicken_types.1.code', TipoPollo::CHICKEN_DRESSED)
+            ->assertJsonPath('data.chicken_types.2.code', TipoPollo::CHICKEN_PROCESSED)
             ->assertJsonMissing(['code' => TipoPollo::CHICKEN_LIVE])
             ->assertJsonPath('data.tray_types.0.code', 'BANDEJA_ESTANDAR')
             ->assertJsonPath('data.tray_types.0.weight_kg', 2.5)
             ->assertJsonPath('data.tray_types.0.bird_capacity', 5)
             ->assertJsonPath('data.adjustments.0.code', AjustePesoMinorista::MALE_CLOSED)
             ->assertJsonPath('data.adjustments.0.is_default', true)
-            ->assertJsonCount(4, 'data.adjustments')
+            ->assertJsonCount(5, 'data.adjustments')
+            ->assertJsonPath('data.adjustments.4.code', AjustePesoMinorista::TURKEY)
             ->assertJsonPath('data.scale.code', 'BALANZA_MINORISTA')
             ->assertJsonPath('data.scale.connection_mode', 'SERIAL')
             ->assertJsonPath('data.scale.configuration.baudRate', 9600)
@@ -1553,6 +1560,129 @@ class RetailDispatchApiTest extends TestCase
         $this->assertDatabaseCount('comprobantes', 2);
         $this->assertDatabaseCount('pagos', 0);
         $this->assertDatabaseCount('pago_aplicaciones', 0);
+    }
+
+    public function test_financial_report_separates_stations_and_counts_only_the_amount_applied_to_each_ticket(): void
+    {
+        $this->makeAdministrator($this->user);
+        $this->travelTo(now('America/Lima')->setTime(12, 0));
+        $company = (int) $this->user->empresa_id;
+        $first = $this->payload();
+        $first['weighings'][] = [...$first['weighings'][0], 'local_id' => 2];
+        $one = $this->postJson('/api/v1/despacho-minorista/tickets', $first)->assertCreated()->json('data');
+        $date = $one['operating_date'];
+
+        $second = $this->payload();
+        $second['weighings'][0]['weight_source'] = 'MANUAL';
+        $two = $this->postJson('/api/v1/despacho-minorista-2/tickets', $second)->assertCreated()->json('data');
+        $this->createGeneralPrice(8);
+        $public = $this->payload();
+        unset($public['client_id'], $public['delivery']);
+        $public['weighings'][0]['weight_source'] = Balanza::CODE_RETAIL_2;
+        $public['expected_prices'][TipoPollo::CHICKEN_DRESSED] = 8;
+        $this->postJson('/api/v1/despacho-minorista-2/tickets', $public)->assertCreated();
+        $return = $this->payload();
+        unset($return['delivery']);
+        $return['operation_type'] = TicketDespacho::OPERATION_RETURN;
+        $this->postJson('/api/v1/despacho-minorista/tickets', $return)->assertCreated();
+
+        $this->travel(2)->days();
+        $this->postJson('/api/v1/despacho-minorista/tickets', $this->payload())->assertCreated();
+        $application = fn (array $ticket, string $amount): array => [
+            'comprobante_id' => DB::table('comprobantes')->where('origen_clave', 'VENTA:TICKET:'.$ticket['id'])->value('id'),
+            'lado' => 'CXC', 'importe_aplicado' => $amount,
+        ];
+        $movements = app(FinancialMovementService::class);
+        $payment = $movements->register($company, $this->user, [
+            ...$this->paymentPayload('130.00'),
+            'tipo' => 'COBRO_CLIENTE', 'cliente_id' => $this->clientId,
+            'aplicaciones' => [$application($one, '119.00'), $application($two, '6.25')],
+        ]);
+        $discount = $movements->register($company, $this->user, [
+            'idempotency_key' => (string) Str::uuid(),
+            'tipo' => 'DESCUENTO_CLIENTE', 'cliente_id' => $this->clientId,
+            'importe' => '3.25', 'observaciones' => 'Descuento de prueba',
+            'aplicaciones' => [$application($two, '3.25')],
+        ]);
+
+        $reports = app(RetailDispatchReportService::class);
+        $report = $reports->build($company, $date, $date);
+        $this->assertCount(2, $report['sections']);
+        [$sales, $returns] = $report['sections'];
+        $this->assertSame([
+            'tickets' => 3, 'trays' => 8, 'birds' => 40, 'weight' => '28.000',
+            'total' => '234.50', 'discount' => '3.25', 'paid' => '125.25', 'balance' => '106.00',
+        ], $sales['totals']);
+        $this->assertTrue($returns['is_return']);
+        $this->assertSame('59.50', $returns['totals']['balance']);
+        $this->assertSame('119.00', $sales['modules']['Despacho minorista 1']['totals']['paid']);
+        $rows = $sales['modules']['Despacho minorista 2']['rows'];
+        $this->assertSame(['PARCIAL', 'PENDIENTE'], $rows->pluck('status')->all());
+        $this->assertSame('50.00', $rows[0]['balance']);
+        $this->assertSame('6.25', $rows[0]['paid']);
+        $this->assertSame(TicketDespacho::PUBLIC_SALE_LABEL, $rows[1]['customer']);
+        $this->assertSame(2, $reports->build($company, $date, $date, 2, 'CON_SALDO')['sections']->sole()['totals']['tickets']);
+        $this->assertSame('119.00', $reports->build($company, $date, $date, 1, 'PAGADO')['sections']->sole()['totals']['total']);
+        $this->assertSame('56.00', $reports->build($company, $date, $date, 2, 'PENDIENTE')['sections']->sole()['totals']['total']);
+        $this->assertEmpty($reports->build($company, $date, $date, 1, 'PARCIAL')['sections']);
+        $this->assertEmpty($reports->build(User::factory()->create()->empresa_id, $date, $date)['sections']);
+
+        $this->actingAs($this->user, 'web')->get(route('finanzas.reportes.pdf', [
+            'type' => 'despachos-minoristas', 'desde' => $date, 'hasta' => $date, 'descargar' => 1,
+        ]))->assertOk()->assertDownload("despachos-minoristas-{$date}-{$date}.pdf");
+
+        $movements->void($company, $this->user, $discount['pago_id'], 'Anulación de descuento');
+        $movements->void($company, $this->user, $payment['pago_id'], 'Anulación de cobro');
+        $restored = $reports->build($company, $date, $date, null, 'PENDIENTE')['sections']->sole()['totals'];
+        $this->assertSame('234.50', $restored['balance']);
+        $this->assertSame('0.00', $restored['paid']);
+        $this->assertSame('0.00', $restored['discount']);
+    }
+
+    public function test_retail_report_groups_products_by_ticket_in_their_operating_day_and_omits_voids(): void
+    {
+        $this->makeAdministrator($this->user);
+        $this->travelTo(now('America/Lima')->setTime(21, 10));
+        $company = (int) $this->user->empresa_id;
+        $today = today('America/Lima');
+        $date = $today->copy()->addDay()->toDateString();
+        DB::table('precios_historial')->insert([
+            'lista_precio_id' => DB::table('precios_historial')->where('id', $this->priceHistoryId)->value('lista_precio_id'),
+            'tipo_pollo_id' => TipoPollo::where('codigo', TipoPollo::TURKEY)->value('id'),
+            'precio_kg' => 10, 'vigente_desde' => now()->subMinute(),
+            'registrado_por' => $this->user->id, 'created_at' => now(),
+        ]);
+        $payload = $this->payload();
+        $payload['weighings'][] = [
+            ...$payload['weighings'][0],
+            'local_id' => 2,
+            'chicken_type_code' => TipoPollo::TURKEY,
+            'adjustment_code' => AjustePesoMinorista::TURKEY,
+            'tray_type_code' => 'JABA_PAVO_9KG',
+            'birds_per_tray' => 1,
+            'tray_count' => 1,
+        ];
+        $ticket = $this->postJson('/api/v1/despacho-minorista/tickets', $payload)
+            ->assertCreated()->assertJsonPath('data.operating_date', $date)->json('data');
+        $voidedId = $this->postJson('/api/v1/despacho-minorista/tickets', $this->payload())->assertCreated()->json('data.id');
+        app(DispatchTicketVoidService::class)->void($company, $this->branchId, $this->user, $voidedId, 'Duplicado');
+
+        $reports = app(RetailDispatchReportService::class);
+        $this->assertEmpty($reports->build($company, $today->toDateString(), $today->toDateString())['sections']);
+        $section = $reports->build($company, $date, $date)['sections']->sole();
+        $row = $section['modules']->sole()['rows']->sole();
+        $this->assertSame($ticket['code'], $row['ticket']);
+        $this->assertSame(['Pollo pelado' => '7.000', 'Pavo' => '9.500'], $row['products']->pluck('weight', 'name')->all());
+        $this->assertSame('16.500', $section['totals']['weight']);
+        $this->assertSame('154.50', $section['totals']['balance']);
+
+        // Un ticket histórico sin comprobante sigue siendo una salida, sin atribuirle un pago.
+        DB::table('comprobantes')->where('origen_clave', 'VENTA:TICKET:'.$ticket['id'])->update(['estado' => 'ANULADO']);
+        $unlinked = $reports->build($company, $date, $date)['sections']->sole()['modules']->sole()['rows']->sole();
+        $this->assertNull($unlinked['status']);
+        $this->assertNull($unlinked['paid']);
+        $this->assertNull($unlinked['balance']);
+        $this->assertEmpty($reports->build($company, $date, $date, 1, 'CON_SALDO')['sections']);
     }
 
     public function test_only_second_retail_station_can_register_a_public_sale_without_a_client(): void

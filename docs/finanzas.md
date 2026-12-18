@@ -159,6 +159,9 @@ UUID de idempotencia.
 ## Vistas
 
 - `/finanzas`: menú del módulo con acceso a saldos, compras, cuentas y movimientos.
+- `/finanzas/reportes`: en **Despachos minoristas por módulo** puedes ver o descargar
+  el PDF del despacho minorista 1, del 2 o de ambos. Las fechas corresponden a la
+  jornada operativa del ticket. Por defecto se consulta la jornada actual.
 - `/finanzas/saldos`: saldos por cuenta, cartera, pagos a proveedores y trazabilidad.
 - `/finanzas/entidades`: entidades propias/externas y sus cuentas.
 - `/finanzas/cobranzas`: registro de un voucher para varios clientes, historial,
@@ -179,6 +182,24 @@ Las fichas de cliente y proveedor muestran su resumen financiero solo cuando el
 usuario tiene `FINANZAS_VER`. En el proveedor se listan los depósitos directos
 recientes, incluyendo cliente, cuenta destino y referencia. Su resumen acepta
 `?moneda=PEN` o `?moneda=USD` para mantener separadas las carteras.
+
+### Despachos minoristas por módulo
+
+El PDF resume las salidas por módulo y moneda, con una fila por ticket cerrado
+y solo sus pesadas activas. Para ubicar el módulo se usa la balanza o, en pesadas
+manuales, el ajuste minorista. Los tickets antiguos sin esas marcas se asignan al
+primer módulo, igual que en el resumen diario. Los casos con marcas contradictorias
+aparecen como **Módulo sin identificar** al consultar ambos módulos.
+
+El saldo corresponde al momento de generar el PDF. Incluye pagos aplicados
+después del periodo y refleja las anulaciones. Los cobros sin aplicar a un
+comprobante no se reparten entre módulos. Los descuentos aplicados se muestran
+por separado y reducen el saldo sin aumentar la columna **Pagado**.
+
+Usa **Con saldo** para reunir los tickets parciales y pendientes. **Todos los
+estados** muestra además las devoluciones con sus reembolsos y las salidas sin
+comprobante vigente. Estas últimas conservan sus cantidades y pesos, sin
+sumarse a los importes del reporte.
 
 ## API protegida
 

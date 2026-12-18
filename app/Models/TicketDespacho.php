@@ -140,6 +140,32 @@ class TicketDespacho extends Model
         return $this->hasOne(RecepcionPolloVivoTicket::class, 'ticket_despacho_id');
     }
 
+    public function resolvedRetailStation(): ?int
+    {
+        if ($this->canal !== self::CHANNEL_RETAIL) {
+            return null;
+        }
+
+        $stations = $this->pesadas
+            ->map(fn (Pesada $record): ?int => match ($record->origen_peso) {
+                Balanza::CODE_RETAIL_1 => 1,
+                Balanza::CODE_RETAIL_2 => 2,
+                default => null,
+            })
+            ->filter()
+            ->unique();
+
+        if ($stations->isEmpty()) {
+            $stations = $this->pesadas
+                ->map(fn (Pesada $record): ?int => $record->ajustePesoMinorista?->estacion)
+                ->filter(fn (?int $station): bool => in_array($station, [1, 2], true))
+                ->unique();
+        }
+
+        // Los tickets manuales anteriores a la separación de puestos pertenecen al primero.
+        return $stations->count() > 1 ? null : ($stations->first() ?? 1);
+    }
+
     public function resolvedDeliveryMode(): ?string
     {
         if (

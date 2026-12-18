@@ -80,7 +80,7 @@
 .report-palette-status p { margin: 0; font-size: 13px; font-weight: 750; }
 .report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 .report-card { padding: 21px; }
-.report-card:last-child { grid-column: 1 / -1; }
+.report-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .report-card-heading { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 12px; margin-bottom: 18px; }
 .report-card-heading > span {
   display: grid;
@@ -301,7 +301,6 @@
   .report-intro-tools { max-width: 280px; flex-wrap: wrap; }
   .report-current-palette { flex: 1 1 180px; }
   .report-grid { grid-template-columns: 1fr; }
-  .report-card:last-child { grid-column: auto; }
   .report-palette-editor { grid-template-columns: 1fr; }
   .report-palette-preview-panel { position: static; }
 }

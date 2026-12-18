@@ -68,6 +68,13 @@
     table.report.debt-report tbody tr:nth-child(even) td { background: {{ $reportPalette['accent'] }}; }
     table.report.debt-report td:last-child { background: {{ $reportPalette['accent'] }}; font-weight: bold; }
     .debt-date { display: block; margin-top: 2px; font-size: 6px; font-weight: normal; }
+    table.retail { margin-top: 12px; font-size: 10px; table-layout: auto; page-break-inside: avoid; }
+    table.retail th { font-size: 8.5px; padding: 5px; }
+    table.retail th.retail-title { background: {{ $reportPalette['primary'] }}; color: {{ $reportPalette['primary_text'] }}; text-align: left; font-size: 10px; padding: 6px; }
+    table.retail td { vertical-align: middle; padding: 4px; overflow-wrap: anywhere; }
+    table.retail .left { text-align: left; }
+    table.retail tbody tr.retail-total td { font-weight: bold; border-top: 1px solid {{ $reportPalette['primary'] }}; background: {{ $reportPalette['accent'] }}; }
+    .retail-note { color: {{ $reportPalette['muted_text'] }}; margin: 4px 0; text-align: center; }
   </style>
 </head>
 <body>
@@ -256,6 +263,8 @@
       </tbody>
       <tfoot><tr><td colspan="4">TOTAL</td><td class="num">{{ number_format($data['totals']['containers']) }}</td><td class="num">{{ number_format($data['totals']['birds']) }}</td><td class="num">{{ number_format($data['totals']['gross_weight'], 3) }}</td><td class="num">{{ number_format($data['totals']['tare'], 3) }}</td><td class="num">{{ number_format($data['totals']['returns'], 3) }}</td><td class="num">{{ number_format($data['totals']['net_weight'], 3) }}</td><td></td><td class="num">{{ number_format($data['totals']['amount'], 2) }}</td></tr></tfoot>
     </table>
+  @elseif($type === 'despachos-minoristas')
+    @include('reports.partials.retail-dispatches')
   @elseif($type === 'pagos')
     <table class="summary">
       <tr>
@@ -288,7 +297,7 @@
 
   @if($type === 'deuda-clientes')
     <p class="footer-note">Generado el {{ $generatedAt->format('d/m/Y H:i') }}. Las anulaciones se reflejan en la fecha en que fueron registradas para conservar el corte histórico.</p>
-  @else
+  @elseif($type !== 'despachos-minoristas')
     <p class="footer-note">Generado el {{ $generatedAt->format('d/m/Y H:i') }}. Solo se incluyen registros vigentes; los movimientos anulados no forman parte de los totales.</p>
   @endif
 </body>
