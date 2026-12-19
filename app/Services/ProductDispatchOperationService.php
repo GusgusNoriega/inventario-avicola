@@ -262,14 +262,7 @@ class ProductDispatchOperationService
                     ? trim((string) $company->mensaje_ticket)
                     : null,
                 'fecha_operativa' => $operatingDate->format('Y-m-d'),
-                'cliente_id' => $client?->id,
-                'tipo_cliente' => $client
-                    ? TicketDespachoProducto::CUSTOMER_REGISTERED
-                    : TicketDespachoProducto::CUSTOMER_PUBLIC,
-                'cliente_tipo_documento_snapshot' => $client?->tipo_documento,
-                'cliente_numero_documento_snapshot' => $client?->numero_documento,
-                'cliente_nombre_snapshot' => $client?->nombre_razon_social
-                    ?? TicketDespachoProducto::PUBLIC_SALE_LABEL,
+                ...$this->clientSnapshot($client),
                 'moneda' => strtoupper((string) ($company->moneda ?: 'PEN')),
                 'cantidad_total' => $totals['quantity'],
                 'peso_leido_total_kg' => $totals['read_weight_kg'],
@@ -382,8 +375,9 @@ class ProductDispatchOperationService
                 ->lockForUpdate()
                 ->findOrFail($ticketId);
 
-            if ($ticket->isTruckDispatch() && ! isset($data['prices'])) {
-                abort(409, 'En los tickets de camiones solo puedes editar los precios.');
+            $clientOnly = array_key_exists('client_id', $data) && ! isset($data['weighings']);
+            if ($ticket->isTruckDispatch() && ! isset($data['prices']) && ! $clientOnly) {
+                abort(409, 'En los tickets de camiones solo puedes editar el cliente o los precios.');
             }
 
             $this->assertCurrentVersion($ticket, (string) $data['version']);
@@ -405,17 +399,22 @@ class ProductDispatchOperationService
                 return $this->finishCorrection($ticket, $actor, $before, $correctionReason, $ip);
             }
 
-            $requestedClientId = filled($data['client_id'] ?? null)
-                ? (int) $data['client_id']
-                : null;
-            $keepsCurrentClient = $requestedClientId === ($ticket->cliente_id === null
-                ? null
-                : (int) $ticket->cliente_id);
-            $client = $this->resolveClientForUpdate(
-                $companyId,
-                $data['client_id'] ?? null,
-                $ticket->cliente_id === null ? null : (int) $ticket->cliente_id,
-            );
+            // Preserve historical customer details unless a different account was explicitly chosen.
+            if (array_key_exists('client_id', $data) && (int) $data['client_id'] !== (int) $ticket->cliente_id) {
+                $client = $this->resolveClient($companyId, $data['client_id']);
+                $ticket->fill($this->clientSnapshot($client));
+            } elseif ($clientOnly) {
+                throw ValidationException::withMessages([
+                    'client_id' => 'El ticket ya tiene asignado ese cliente.',
+                ]);
+            }
+
+            if ($clientOnly) {
+                $this->saveTicketWithNewVersion($ticket);
+
+                return $this->finishCorrection($ticket, $actor, $before, $correctionReason, $ip, clientOnly: true);
+            }
+
             $timezone = (string) ($lockedBranch->zona_horaria ?: config('app.timezone'));
             $storageTimezone = (string) config('app.timezone');
             $registeredAtLocal = $this->editableLocalDateTime(
@@ -530,19 +529,6 @@ class ProductDispatchOperationService
                 'numero_lista' => (int) $data['list_number'],
                 'titulo_ticket_snapshot' => trim((string) $data['ticket_title']),
                 'fecha_operativa' => $operatingDate->format('Y-m-d'),
-                'cliente_id' => $client?->id,
-                'tipo_cliente' => $client
-                    ? TicketDespachoProducto::CUSTOMER_REGISTERED
-                    : TicketDespachoProducto::CUSTOMER_PUBLIC,
-                'cliente_tipo_documento_snapshot' => $keepsCurrentClient
-                    ? $ticket->cliente_tipo_documento_snapshot
-                    : $client?->tipo_documento,
-                'cliente_numero_documento_snapshot' => $keepsCurrentClient
-                    ? $ticket->cliente_numero_documento_snapshot
-                    : $client?->numero_documento,
-                'cliente_nombre_snapshot' => $keepsCurrentClient
-                    ? $ticket->cliente_nombre_snapshot
-                    : ($client?->nombre_razon_social ?? TicketDespachoProducto::PUBLIC_SALE_LABEL),
                 'cantidad_total' => $totals['quantity'],
                 'peso_leido_total_kg' => $totals['read_weight_kg'],
                 'merma_total_gramos' => $totals['waste_grams'],
@@ -723,6 +709,7 @@ class ProductDispatchOperationService
         array $before,
         string $correctionReason,
         ?string $ip,
+        bool $clientOnly = false,
     ): TicketDespachoProducto {
         $companyId = (int) $ticket->empresa_id;
         $updatedTicket = $this->loadTicket($ticket->fresh());
@@ -732,6 +719,7 @@ class ProductDispatchOperationService
             $actor,
             $ip,
             $correctionReason !== '' ? $correctionReason : null,
+            $clientOnly,
         );
         $after = $this->ticketAuditValues($updatedTicket);
         if ($correctionReason !== '') {
@@ -886,32 +874,18 @@ class ProductDispatchOperationService
         return $registeredAt;
     }
 
-    private function resolveClientForUpdate(
-        int $companyId,
-        mixed $clientId,
-        ?int $currentClientId,
-    ): ?Tercero {
-        if (! filled($clientId)) {
-            return null;
-        }
-
-        $requestedId = (int) $clientId;
-        $keepsCurrentClient = $currentClientId !== null && $requestedId === $currentClientId;
-        $client = Tercero::query()
-            ->where('empresa_id', $companyId)
-            ->when(! $keepsCurrentClient, fn (Builder $query) => $query
-                ->where('estado', Tercero::STATUS_ACTIVE)
-                ->conRol(TerceroRole::CLIENT))
-            ->lockForUpdate()
-            ->find($requestedId);
-
-        if (! $client) {
-            throw ValidationException::withMessages([
-                'client_id' => 'El cliente seleccionado no está disponible.',
-            ]);
-        }
-
-        return $client;
+    /** @return array<string, int|string|null> */
+    private function clientSnapshot(?Tercero $client): array
+    {
+        return [
+            'cliente_id' => $client?->id,
+            'tipo_cliente' => $client
+                ? TicketDespachoProducto::CUSTOMER_REGISTERED
+                : TicketDespachoProducto::CUSTOMER_PUBLIC,
+            'cliente_tipo_documento_snapshot' => $client?->tipo_documento,
+            'cliente_numero_documento_snapshot' => $client?->numero_documento,
+            'cliente_nombre_snapshot' => $client?->nombre_razon_social ?? TicketDespachoProducto::PUBLIC_SALE_LABEL,
+        ];
     }
 
     private function resolveClient(int $companyId, mixed $clientId): ?Tercero

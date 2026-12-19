@@ -14,6 +14,7 @@ import {
   productScaleNumber,
 } from "./despacho-productos-despacho-utils.js?v=20261207-3";
 import { isTruckDispatchTicket, printProductDispatchTicket } from "./despacho-productos-ticket-printer.js?v=20261215-1";
+import { filterProductDispatchAccountClients } from "./despacho-productos-estado-cuenta.js";
 
 const ALLOWED_PAGE_SIZES = [10, 20, 50];
 const MAX_READ_WEIGHT_KG = 999999999.999;
@@ -286,6 +287,17 @@ export function buildProductDispatchTicketDeletePayload(ticket = {}) {
   };
 }
 
+export function buildTicketClientPayload(ticket, selection, reason = "") {
+  const clientId = selection === "public" ? null : positiveInteger(selection);
+  const originalId = positiveInteger(ticket.client?.id) || null;
+  if (clientId === 0 || clientId === originalId) return null;
+  return {
+    version: ticket.version,
+    client_id: clientId,
+    correction_reason: reason.trim(),
+  };
+}
+
 export function ticketPriceRows(ticket) {
   const truck = isTruckDispatchTicket(ticket);
   const decimals = truck ? 4 : 2;
@@ -360,6 +372,14 @@ export function productDispatchEditorFingerprint(draft = {}) {
   });
 }
 
+// A customer-only change in the full editor must also preserve the original weighings.
+export function clientOnlyEditorPayload(draft, baseline) {
+  const change = buildTicketClientPayload(draft, draft.client_id ?? "public", draft.correction_reason);
+  if (!change) return null;
+  const originalClient = { ...draft, client_id: draft.client?.id ?? null, correction_reason: "" };
+  return productDispatchEditorFingerprint(originalClient) === baseline ? change : null;
+}
+
 export function applyProductDispatchCatalogDefaults(line, catalog = {}) {
   const product = (Array.isArray(catalog.products) ? catalog.products : [])
     .find((entry) => Number(entry.id) === Number(line.product_id));
@@ -429,6 +449,15 @@ function mountProductDispatchTickets() {
       editorSubtitle: document.querySelector("#pdtEditorSubtitle"),
       editorLoading: document.querySelector("#pdtEditorLoading"),
       editorContent: document.querySelector("#pdtEditorContent"),
+      clientContent: document.querySelector("#pdtClientContent"),
+      currentClient: document.querySelector("#pdtCurrentClient"),
+      clientAmount: document.querySelector("#pdtClientAmount"),
+      clientSearch: document.querySelector("#pdtClientSearch"),
+      clientOptions: document.querySelector("#pdtClientOptions"),
+      clientCount: document.querySelector("#pdtClientCount"),
+      refreshClients: document.querySelector("#pdtRefreshClients"),
+      clientImpact: document.querySelector("#pdtClientImpact"),
+      clientReason: document.querySelector("#pdtClientReason"),
       priceContent: document.querySelector("#pdtPriceContent"),
       priceHint: document.querySelector("#pdtPriceHint"),
       priceRows: document.querySelector("#pdtPriceRows"),
@@ -461,6 +490,7 @@ function mountProductDispatchTickets() {
       catalog: normalizeCatalog(),
       catalogReady: false,
       catalogPromise: null,
+      editorMode: "ticket",
       editorTicket: null,
       priceRows: null,
       editorTicketId: null,
@@ -660,6 +690,7 @@ function mountProductDispatchTickets() {
       const truck = isTruckDispatchTicket(ticket);
       const reference = truck ? String(ticket.truck_reference || "").trim() : "";
       const code = String(ticket.code || ticket.codigo || `Ticket ${ticketId}`);
+      const clientAction = ticket.client ? "Cambiar cliente" : "Agregar cliente";
       const status = ticketStatus(ticket);
       const isVoided = /ANUL|VOID|CANCEL/i.test(status);
       const listNumber = positiveInteger(ticket.list_number ?? ticket.numero_lista);
@@ -693,6 +724,10 @@ function mountProductDispatchTickets() {
             <span>Fecha operativa: ${escapeHtml(formatDate(ticket.operating_date || ticket.fecha_operativa))}</span>
           </div>
           <div class="pdt-ticket-actions">
+            <button class="pdt-ticket-action is-client" type="button" data-pdt-edit-client="${ticketId}" aria-label="${clientAction} del ticket ${escapeHtml(code)}" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="4"></circle><path d="M2 21v-2a7 7 0 0 1 14 0v2M19 7v6m-3-3h6"></path></svg>
+              ${clientAction}
+            </button>
             <button class="pdt-ticket-action is-prices" type="button" data-pdt-edit-prices="${ticketId}" aria-label="Editar precios del ticket ${escapeHtml(code)}" aria-haspopup="dialog">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h9l9 9-9 9-9-9z"></path><circle cx="8" cy="8" r="1.5"></circle></svg>
               Editar precios
@@ -965,6 +1000,7 @@ function mountProductDispatchTickets() {
 
     function hasUnsavedEditorChanges() {
       if (!state.editorTicket || state.editorLoading) return false;
+      if (state.editorMode === "client") return Boolean(clientChange() || elements.clientReason.value.trim());
       if (state.priceRows) return hasPriceChanges() || Boolean(elements.priceReason.value.trim());
       if (state.editorBaseline === null) return false;
       syncGeneralEditorValues();
@@ -986,8 +1022,10 @@ function mountProductDispatchTickets() {
 
     function updateSaveButton() {
       elements.saveTicket.disabled = state.saving || state.editorLoading || !state.editorTicket
+        || (state.editorMode === "client" && !clientChange())
         || (state.priceRows && !hasPriceChanges());
-      elements.saveTicket.textContent = state.saving ? "Guardando…" : (state.priceRows ? "Guardar precios" : "Guardar corrección");
+      const labels = { ticket: "Guardar corrección", prices: "Guardar precios", client: "Guardar cliente" };
+      elements.saveTicket.textContent = state.saving ? "Guardando…" : labels[state.editorMode];
     }
 
     function setEditorBusy(busy) {
@@ -1010,17 +1048,21 @@ function mountProductDispatchTickets() {
       });
     }
 
-    function showEditorLoading(ticketId, pricesOnly) {
+    function showEditorLoading(ticketId, mode) {
+      state.editorMode = mode;
       state.editorLoading = true;
       state.editorTicket = null;
       state.editorBaseline = null;
       state.editorTicketId = ticketId;
-      state.priceRows = pricesOnly ? [] : null;
-      elements.editorDialog.classList.toggle("is-prices", pricesOnly);
-      elements.editorTitle.textContent = pricesOnly ? "Editar precios" : "Editar ticket";
+      state.priceRows = null;
+      elements.editorDialog.classList.toggle("is-prices", mode === "prices");
+      elements.editorDialog.classList.toggle("is-client", mode === "client");
+      elements.editorTitle.textContent = { ticket: "Editar ticket", prices: "Editar precios", client: "Cliente del ticket" }[mode];
       elements.editorSubtitle.textContent = "Cargando detalle…";
       elements.editorContent.hidden = true;
       elements.editorContent.disabled = true;
+      elements.clientContent.hidden = true;
+      elements.clientContent.disabled = true;
       elements.priceContent.hidden = true;
       elements.priceContent.disabled = true;
       elements.priceTotals.hidden = true;
@@ -1210,6 +1252,96 @@ function mountProductDispatchTickets() {
       return options.join("");
     }
 
+    function clientChange() {
+      return buildTicketClientPayload(
+        state.editorTicket,
+        elements.clientOptions.querySelector("input:checked")?.value,
+        elements.clientReason.value,
+      );
+    }
+
+    function updateClientImpact() {
+      const change = clientChange();
+      const amount = elements.clientAmount.textContent;
+      if (!change) {
+        elements.clientImpact.textContent = "Elige a quién asignar la venta. Los pagos se mantienen en la cuenta donde se registraron.";
+      } else if (change.client_id === null) {
+        elements.clientImpact.textContent = `Se retirará el cargo de ${amount} de la cuenta de ${ticketCustomer(state.editorTicket)}. El ticket quedará como venta al público.`;
+      } else {
+        const next = state.catalog.clients.find(client => client.id === change.client_id);
+        elements.clientImpact.textContent = state.editorTicket.client
+          ? `El cargo de ${amount} pasará de la cuenta de ${ticketCustomer(state.editorTicket)} a la de ${next.name}. Los pagos no se trasladan.`
+          : `La venta de ${amount} se sumará a la cuenta de ${next.name} con la fecha original del ticket.`;
+      }
+      elements.clientImpact.classList.toggle("is-changed", Boolean(change));
+      setEditorMessage("");
+      updateSaveButton();
+    }
+
+    function renderClientChoices(selected = null) {
+      const currentId = state.editorTicket.client?.id;
+      const query = elements.clientSearch.value.trim();
+      const clients = filterProductDispatchAccountClients(state.catalog.clients, query)
+        .filter(client => client.id !== currentId);
+      const choices = clients.slice(0, 100);
+      if (currentId && !query) choices.unshift({ id: null, name: "Venta al público" });
+      elements.clientOptions.innerHTML = choices.map(client => {
+        const detail = client.id === null ? "Quitar el cliente del ticket"
+          : [client.document, client.phone].filter(Boolean).join(" · ") || "Sin documento";
+        return `<label class="pdt-client-option">
+          <input type="radio" name="ticket_client" value="${client.id ?? "public"}"${String(client.id ?? "public") === selected ? " checked" : ""}>
+          <span><strong>${escapeHtml(client.name)}</strong><small>${escapeHtml(detail)}</small></span>
+        </label>`;
+      }).join("");
+      elements.clientOptions.scrollTop = 0;
+      if (!clients.length) {
+        elements.clientCount.textContent = query
+          ? "No hay coincidencias. Prueba con otro nombre o documento."
+          : "No hay otros clientes disponibles.";
+      } else {
+        elements.clientCount.textContent = clients.length > 100
+          ? "Se muestran los primeros 100 clientes. Afina la búsqueda para ver otros."
+          : `${clients.length} ${clients.length === 1 ? "cliente disponible" : "clientes disponibles"}`;
+      }
+      updateClientImpact();
+    }
+
+    async function refreshClientChoices() {
+      if (state.editorMode !== "client" || !state.editorTicket || state.saving || !elements.editorDialog.open) return;
+      const revision = state.editorRevision;
+      elements.clientCount.textContent = "Actualizando clientes…";
+      elements.refreshClients.disabled = true;
+      try {
+        await ensureCatalog(true);
+        if (revision === state.editorRevision && !state.saving) {
+          renderClientChoices(elements.clientOptions.querySelector("input:checked")?.value);
+        }
+      } catch (error) {
+        if (revision === state.editorRevision) {
+          elements.clientCount.textContent = errorMessage(error, "No se pudo actualizar la lista de clientes.");
+        }
+      } finally {
+        if (revision === state.editorRevision) elements.refreshClients.disabled = state.saving;
+      }
+    }
+
+    function populateClientEditor(ticket) {
+      state.editorTicket = ticket;
+      state.editorLoading = false;
+      elements.editorTitle.textContent = ticket.client ? "Cambiar cliente" : "Agregar cliente";
+      elements.editorSubtitle.textContent = `${ticket.code} · ${displayTicketDate(ticket)}`;
+      elements.currentClient.textContent = ticketCustomerDisplay(ticket);
+      elements.clientAmount.textContent = formatMoney(ticket.totals.amount, ticket.currency);
+      elements.clientSearch.value = "";
+      elements.clientReason.value = "";
+      elements.refreshClients.disabled = false;
+      elements.editorLoading.hidden = true;
+      elements.clientContent.hidden = false;
+      elements.clientContent.disabled = false;
+      renderClientChoices();
+      elements.clientSearch.focus({ preventScroll: true });
+    }
+
     function renderPriceRow(row, index) {
       const ticket = state.editorTicket;
       const truck = isTruckDispatchTicket(ticket);
@@ -1262,6 +1394,7 @@ function mountProductDispatchTickets() {
 
     function populatePriceEditor(ticket) {
       if (!ticket.weighings?.length) throw new Error("El ticket no tiene pesadas para corregir.");
+      state.editorMode = "prices";
       state.editorTicket = ticket;
       state.priceRows = ticketPriceRows(ticket);
       state.editorLoading = false;
@@ -1321,20 +1454,21 @@ function mountProductDispatchTickets() {
       window.setTimeout(() => elements.ticketTitle.focus(), 0);
     }
 
-    async function loadEditor(ticketId, trigger = null, pricesOnly = false) {
+    async function loadEditor(ticketId, trigger = null, mode = "ticket") {
       if (!ticketId || state.editorLoading || state.saving) return;
       const revision = ++state.editorRevision;
-      showEditorLoading(ticketId, pricesOnly);
+      showEditorLoading(ticketId, mode);
       openEditorDialog(trigger);
       try {
         const [, response] = await Promise.all([
-          pricesOnly ? null : ensureCatalog(true),
+          mode === "prices" ? null : ensureCatalog(true),
           apiRequest(`${apiBase}/tickets/${ticketId}`),
         ]);
         if (revision !== state.editorRevision || !elements.editorDialog.open) return;
         const ticket = ticketFromResponse(response);
         if (!positiveInteger(ticket.id)) throw new Error("El servidor no devolvió un ticket válido.");
-        if (pricesOnly || isTruckDispatchTicket(ticket)) populatePriceEditor(ticket);
+        if (mode === "client") populateClientEditor(ticket);
+        else if (mode === "prices" || isTruckDispatchTicket(ticket)) populatePriceEditor(ticket);
         else populateEditor(normalizeProductDispatchTicketForEditor(ticket));
       } catch (error) {
         console.error(error);
@@ -1430,7 +1564,6 @@ function mountProductDispatchTickets() {
 
     function validateEditor() {
       clearEditorValidation();
-      syncGeneralEditorValues();
       if (!elements.ticketTitle.value.trim()) {
         return markInvalid(elements.ticketTitle, "Escribe el título que se imprimirá en el ticket.");
       }
@@ -1487,16 +1620,36 @@ function mountProductDispatchTickets() {
     async function saveEditor(event) {
       event.preventDefault();
       if (state.saving || state.editorLoading || !state.editorTicket) return;
-      if (state.priceRows ? !validatePriceEditor() : !validateEditor()) return;
       const ticketId = state.editorTicket.id;
       const ticketCode = state.editorTicket.code;
-      const payload = state.priceRows
-        ? buildTicketPricesPayload(state.editorTicket, state.priceRows, elements.priceReason.value)
-        : buildProductDispatchTicketUpdatePayload(state.editorTicket);
+      let path = `${apiBase}/tickets/${ticketId}`;
+      let payload;
+      let mode = state.editorMode;
+      if (mode === "ticket") {
+        syncGeneralEditorValues();
+        payload = clientOnlyEditorPayload(state.editorTicket, state.editorBaseline);
+        if (payload) mode = "client";
+      }
+      if (mode === "client") {
+        payload ??= clientChange();
+        if (!payload) return;
+        if (payload.correction_reason && payload.correction_reason.length < 3) {
+          setEditorMessage("Si escribes un motivo, debe tener al menos 3 caracteres.", "error");
+          return;
+        }
+        path += "/cliente";
+      } else if (mode === "prices") {
+        if (!validatePriceEditor()) return;
+        payload = buildTicketPricesPayload(state.editorTicket, state.priceRows, elements.priceReason.value);
+        path += "/precios";
+      } else {
+        if (!validateEditor()) return;
+        payload = buildProductDispatchTicketUpdatePayload(state.editorTicket);
+      }
       setEditorBusy(true);
-      setEditorMessage("Guardando la corrección y recalculando el ticket…");
+      setEditorMessage(mode === "client" ? "Actualizando el ticket y las cuentas…" : "Guardando la corrección y recalculando el ticket…");
       try {
-        await apiRequest(`${apiBase}/tickets/${ticketId}${state.priceRows ? "/precios" : ""}`, {
+        const response = await apiRequest(path, {
           method: "PUT",
           body: JSON.stringify(payload),
         });
@@ -1506,7 +1659,9 @@ function mountProductDispatchTickets() {
         const refreshed = await loadTickets({
           page: state.data?.pagination?.current_page || 1,
           filters: state.lastRequest || filtersFromForm(),
-          successMessage: `Ticket ${ticketCode} actualizado correctamente.`,
+          successMessage: mode === "client"
+            ? `Ticket ${ticketCode} · ${ticketCustomerDisplay(ticketFromResponse(response))}. Se actualizaron las cuentas.`
+            : `Ticket ${ticketCode} actualizado correctamente.`,
         });
         if (!refreshed) {
           setMessage(`El ticket ${ticketCode} se actualizó, pero no pudimos refrescar la lista. Intenta recargarla.`, "error");
@@ -1653,9 +1808,14 @@ function mountProductDispatchTickets() {
         void loadTickets({ page: request.page || 1, filters: request });
         return;
       }
+      const client = event.target.closest("[data-pdt-edit-client]");
+      if (client) {
+        void loadEditor(positiveInteger(client.dataset.pdtEditClient), client, "client");
+        return;
+      }
       const prices = event.target.closest("[data-pdt-edit-prices]");
       if (prices) {
-        void loadEditor(positiveInteger(prices.dataset.pdtEditPrices), prices, true);
+        void loadEditor(positiveInteger(prices.dataset.pdtEditPrices), prices, "prices");
         return;
       }
       const edit = event.target.closest("[data-pdt-edit-ticket]");
@@ -1675,6 +1835,13 @@ function mountProductDispatchTickets() {
         const ticketVersion = String(remove.dataset.pdtTicketVersion || "");
         void deleteTicket(ticketId, ticketCode, ticketVersion, remove);
       }
+    });
+
+    elements.clientSearch.addEventListener("input", () => renderClientChoices());
+    elements.clientOptions.addEventListener("change", updateClientImpact);
+    elements.refreshClients.addEventListener("click", refreshClientChoices);
+    window.addEventListener("storage", (event) => {
+      if (event.key === "avicola:despacho-productos:clientes-actualizados") void refreshClientChoices();
     });
 
     elements.priceRows.addEventListener("input", (event) => {
@@ -1762,7 +1929,7 @@ function mountProductDispatchTickets() {
       if (event.target.closest("[data-pdt-retry-editor]")) {
         const ticketId = state.editorTicketId;
         state.editorLoading = false;
-        void loadEditor(ticketId, null, Boolean(state.priceRows));
+        void loadEditor(ticketId, null, state.editorMode);
       }
     });
 

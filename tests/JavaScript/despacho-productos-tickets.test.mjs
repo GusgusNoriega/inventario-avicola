@@ -7,7 +7,9 @@ import {
   buildProductDispatchTicketDeletePayload,
   buildProductDispatchTicketQuery,
   buildProductDispatchTicketUpdatePayload,
+  buildTicketClientPayload,
   buildTicketPricesPayload,
+  clientOnlyEditorPayload,
   normalizeProductDispatchTicketForEditor,
   normalizeProductDispatchTicketsPayload,
   productDispatchEditorFingerprint,
@@ -210,6 +212,45 @@ test("el payload de corrección recalcula merma y solo envía el contrato editab
   assert.equal(payload.weighings[0].waste_total_grams, 225);
   assert.equal("id" in payload.weighings[1], false);
   assert.equal(payload.weighings[1].price_mode, "POR_UNIDAD");
+});
+
+test("la corrección de cliente envía únicamente la cuenta elegida, el motivo y la versión", () => {
+  const ticket = {
+    version: "2026-12-19T14:30:00Z", client: null, dispatch_type: "CAMIONES",
+    weighings: [{ id: 1, unit_price: 2.4256, net_weight_kg: 1.25 }],
+  };
+  assert.deepEqual(buildTicketClientPayload(ticket, "7", "  Cliente omitido  "), {
+    version: ticket.version, client_id: 7, correction_reason: "Cliente omitido",
+  });
+  assert.equal(buildTicketClientPayload(ticket, "public"), null);
+  const assigned = { ...ticket, client: { id: 7 } };
+  assert.deepEqual(buildTicketClientPayload(assigned, "9"), {
+    version: ticket.version, client_id: 9, correction_reason: "",
+  });
+  assert.deepEqual(buildTicketClientPayload(assigned, "public"), {
+    version: ticket.version, client_id: null, correction_reason: "",
+  });
+  for (const invalid of [undefined, null, "", "0", "-1", "7", "abc"]) {
+    assert.equal(buildTicketClientPayload(assigned, invalid), null);
+  }
+});
+
+test("el editor completo conserva las pesadas originales cuando solo se cambia el cliente", () => {
+  const ticket = normalizeProductDispatchTicketForEditor({
+    version: "2026-12-19T14:30:00Z", client: { id: 7 }, ticket_title: "Venta",
+    registered_at_local: "2026-12-19T09:30:00",
+    weighings: [{ id: 3, quantity: 3, unit_price: 1.25, read_weight_kg: 1.2 }],
+  });
+  const baseline = productDispatchEditorFingerprint(ticket);
+  ticket.correction_reason = "Corrección de caja";
+  assert.equal(clientOnlyEditorPayload(ticket, baseline), null);
+  ticket.client_id = 9;
+  assert.deepEqual(clientOnlyEditorPayload(ticket, baseline), {
+    client_id: 9, version: ticket.version, correction_reason: "Corrección de caja",
+  });
+  assert.equal(clientOnlyEditorPayload({ ...ticket, ticket_title: "Venta corregida" }, baseline), null);
+  ticket.weighings[0].quantity = 4;
+  assert.equal(clientOnlyEditorPayload(ticket, baseline), null);
 });
 
 test("el ajuste de precios conserva pesadas independientes y usa el neto histórico o las unidades", () => {

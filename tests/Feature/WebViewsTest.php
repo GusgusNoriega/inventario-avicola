@@ -356,6 +356,12 @@ class WebViewsTest extends TestCase
             ->assertSee('id="pdtTicketList"', false)
             ->assertSee('id="pdtPagination"', false)
             ->assertSee('id="pdtEditorDialog"', false)
+            ->assertSee('id="pdtClientContent"', false)
+            ->assertSee('id="pdtClientSearch"', false)
+            ->assertSee('id="pdtClientOptions"', false)
+            ->assertSee('id="pdtRefreshClients"', false)
+            ->assertSee('id="pdtClientImpact"', false)
+            ->assertSee('id="pdtRegisterClient"', false)
             ->assertSee('name="ticket_title"', false)
             ->assertSee('name="list_number"', false)
             ->assertSee('name="client_id"', false)
@@ -389,6 +395,7 @@ class WebViewsTest extends TestCase
         $this->assertStringContainsString('version', $ticketJavascript);
         $this->assertStringContainsString('printProductDispatchTicket', $ticketJavascript);
         $this->assertStringContainsString('Volver a imprimir', $ticketJavascript);
+        $this->assertStringContainsString('data-pdt-edit-client', $ticketJavascript);
         $this->assertStringContainsString('data-pdt-delete-ticket', $ticketJavascript);
         $this->assertStringContainsString('data-pdt-ticket-version', $ticketJavascript);
         $this->assertStringContainsString('method: "DELETE"', $ticketJavascript);

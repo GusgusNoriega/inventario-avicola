@@ -473,6 +473,9 @@ Route::prefix('v1')->group(function (): void {
             Route::put('/tickets/{ticket}', [ProductDispatchOperationController::class, 'update'])
                 ->whereNumber('ticket')
                 ->middleware('permission:PRODUCTOS_DESPACHO_TICKETS_GESTIONAR');
+            Route::put('/tickets/{ticket}/cliente', [ProductDispatchOperationController::class, 'updateClient'])
+                ->whereNumber('ticket')
+                ->middleware('permission:PRODUCTOS_DESPACHO_TICKETS_GESTIONAR');
             Route::put('/tickets/{ticket}/precios', [ProductDispatchOperationController::class, 'updatePrices'])
                 ->whereNumber('ticket')
                 ->middleware('permission:PRODUCTOS_DESPACHO_TICKETS_GESTIONAR');

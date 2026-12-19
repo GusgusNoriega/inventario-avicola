@@ -3,12 +3,14 @@
 namespace Tests\Feature;
 
 use App\Models\Balanza;
+use App\Models\MetodoPago;
 use App\Models\PesadaDespachoProducto;
 use App\Models\ProductoDespacho;
 use App\Models\Tercero;
 use App\Models\TicketDespachoProducto;
 use App\Models\User;
 use App\Models\VariacionProductoDespacho;
+use App\Services\FinancialCounterpartySummaryService;
 use App\Support\ProductReceptionBarcode;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -1896,6 +1898,7 @@ class ProductDispatchOperationApiTest extends TestCase
             $this->payload($this->clientId, [$this->weighing(product: $this->eggs)]),
         )->assertCreated()->json('data');
         $update = $this->updatePayload($ownTicket);
+        $changeClient = ['version' => $ownTicket['version'], 'client_id' => null];
         $prices = [
             'version' => $ownTicket['version'],
             'prices' => [['id' => $ownTicket['weighings'][0]['id'], 'unit_price' => '1.25']],
@@ -1920,6 +1923,8 @@ class ProductDispatchOperationApiTest extends TestCase
         $this->putJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}", $update)
             ->assertNotFound();
         $this->putJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}/precios", $prices)
+            ->assertNotFound();
+        $this->putJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}/cliente", $changeClient)
             ->assertNotFound();
         $this->deleteJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}", [
             'version' => $ownTicket['version'],
@@ -1962,6 +1967,8 @@ class ProductDispatchOperationApiTest extends TestCase
             ->assertNotFound();
         $this->putJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}/precios", $prices)
             ->assertNotFound();
+        $this->putJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}/cliente", $changeClient)
+            ->assertNotFound();
         $this->deleteJson("/api/v1/despacho-productos/tickets/{$ownTicket['id']}", [
             'version' => $ownTicket['version'],
         ])->assertNotFound();
@@ -1972,6 +1979,169 @@ class ProductDispatchOperationApiTest extends TestCase
             'sucursal_id' => $this->branchId,
             'total' => $ownTicket['totals']['amount'],
         ]);
+    }
+
+    public function test_assigning_and_changing_a_ticket_client_moves_only_the_sale_between_accounts(): void
+    {
+        $base = '/api/v1/despacho-productos';
+        $otherId = $this->createClient($this->user->empresa_id, 'Mercado Norte', '20222222222');
+        $ticket = $this->postJson($base.'/tickets', $this->payload(null, [[
+            ...$this->weighing($this->eggs, quantity: 10),
+            'weight_source' => Balanza::CODE_PRODUCT_DISPATCH,
+            'scale_reading' => [
+                'raw_frame' => 'ST,GS,+001.000kg',
+                'connection_mode' => 'serial',
+                'device_name' => 'COM7',
+                'captured_at' => now('America/Lima')->subMinute()->toIso8601String(),
+            ],
+        ]]))->assertCreated()->json('data');
+        $path = $base."/tickets/{$ticket['id']}/cliente";
+        $documentId = DB::table('comprobantes')->sole()->id;
+        $detail = DB::table('comprobante_detalles')->sole();
+        $weighing = DB::table('pesadas_despacho_productos')->sole();
+        $this->assertNotNull($weighing->lectura_balanza_id);
+        $this->eggs->update(['estado' => ProductoDespacho::STATUS_INACTIVE, 'precio_venta' => '2.0000']);
+
+        $assigned = $this->putJson($path, [
+            'version' => $ticket['version'], 'client_id' => $this->clientId,
+            'correction_reason' => 'Faltaba el cliente',
+        ])->assertOk()
+            ->assertJsonPath('data.customer_type', TicketDespachoProducto::CUSTOMER_REGISTERED)
+            ->assertJsonPath('data.client.id', $this->clientId)
+            ->assertJsonPath('data.customer_label', 'Cliente avícola')
+            ->assertJsonPath('data.client.document', '20123456789')
+            ->json('data');
+        $this->assertNotSame($ticket['version'], $assigned['version']);
+        $this->getJson($base."/pagos/cuenta?cliente_id={$this->clientId}&moneda=PEN")
+            ->assertOk()->assertJsonPath('summary.debt', '7.50')->assertJsonPath('data.0.ticket_id', $ticket['id']);
+
+        $this->postJson($base.'/pagos', [
+            'idempotency_key' => (string) Str::uuid(), 'cliente_id' => $this->clientId,
+            'importe' => '2.00', 'moneda' => 'PEN',
+            'metodo_pago_id' => MetodoPago::where('codigo', MetodoPago::CODE_CASH)->value('id'),
+        ])->assertCreated();
+        $this->putJson($path, ['version' => $ticket['version'], 'client_id' => $otherId])->assertConflict();
+        $this->putJson($path, ['version' => $assigned['version'], 'client_id' => $otherId])
+            ->assertOk()
+            ->assertJsonPath('data.client.id', $otherId)
+            ->assertJsonPath('data.customer_label', 'Mercado Norte')
+            ->assertJsonPath('data.registered_at', $ticket['registered_at'])
+            ->assertJsonPath('data.operating_date', $ticket['operating_date'])
+            ->assertJsonPath('data.totals', $ticket['totals'])
+            ->assertJsonPath('data.weighings', $ticket['weighings']);
+
+        $this->assertEquals($weighing, DB::table('pesadas_despacho_productos')->sole());
+        $this->assertEquals($detail, DB::table('comprobante_detalles')->sole());
+        $this->assertDatabaseCount('comprobantes', 1);
+        $this->assertDatabaseCount('comprobante_tickets_despacho_productos', 1);
+        $this->assertDatabaseHas('comprobantes', [
+            'id' => $documentId, 'tercero_id' => $otherId, 'estado' => 'PENDIENTE', 'saldo_pendiente' => 7.50,
+            'contraparte_nombre_snapshot' => 'Mercado Norte', 'contraparte_numero_documento_snapshot' => '20222222222',
+            'contraparte_direccion_snapshot' => 'Mercado avícola',
+        ]);
+        $this->getJson($base.'/tickets?search=20123456789')->assertOk()->assertJsonCount(0, 'data.tickets');
+        $this->getJson($base.'/tickets?search=20222222222')->assertOk()->assertJsonPath('data.tickets.0.id', $ticket['id']);
+        $this->getJson($base."/pagos/cuenta?cliente_id={$this->clientId}&moneda=PEN")->assertOk()
+            ->assertJsonPath('summary.credit', '2.00')->assertJsonCount(1, 'data')->assertJsonPath('data.0.kind', 'PAYMENT');
+        $this->getJson($base."/pagos/cuenta?cliente_id={$otherId}&moneda=PEN")->assertOk()
+            ->assertJsonPath('summary.debt', '7.50')->assertJsonCount(1, 'data')->assertJsonPath('data.0.ticket_id', $ticket['id']);
+        $period = "&currency=PEN&date_from={$ticket['operating_date']}&date_to={$ticket['operating_date']}";
+        $this->getJson($base."/estado-cuenta?client_id={$this->clientId}".$period)->assertOk()
+            ->assertJsonPath('data.sales_total', '0.00')->assertJsonPath('data.ticket_count', 0);
+        $this->getJson($base."/estado-cuenta?client_id={$otherId}".$period)->assertOk()
+            ->assertJsonPath('data.sales_total', '7.50')->assertJsonPath('data.ticket_count', 1);
+        $finance = app(FinancialCounterpartySummaryService::class);
+        $this->assertSame('-2.00', $finance->forCustomer($this->user->empresa_id, $this->clientId)['pending']);
+        $this->assertSame('7.50', $finance->forCustomer($this->user->empresa_id, $otherId)['pending']);
+        $audit = DB::table('auditoria_eventos')->where('entidad', 'tickets_despacho_productos')
+            ->where('accion', 'CORREGIR')->orderBy('id')->get();
+        $this->assertCount(2, $audit);
+        $this->assertSame('Faltaba el cliente', json_decode($audit->first()->datos_despues, true)['correction_reason']);
+        $this->assertSame($this->clientId, json_decode($audit->last()->datos_antes, true)['cliente_id']);
+        $this->assertSame($otherId, json_decode($audit->last()->datos_despues, true)['cliente_id']);
+    }
+
+    public function test_truck_ticket_client_changes_keep_the_labels_and_can_restore_a_public_sale(): void
+    {
+        $item = $this->truckItem($this->turkey, '1.250');
+        $ticket = $this->postJson(self::TRUCK_TICKETS, [
+            ...$this->truckPayload([$item]), 'truck_reference' => 'ABC-123',
+        ])->assertCreated()->json('data');
+        $path = "/api/v1/despacho-productos/tickets/{$ticket['id']}/cliente";
+        $updated = $this->putJson($path, [
+            'version' => $ticket['version'], 'client_id' => $this->clientId,
+            'prices' => [['id' => $ticket['weighings'][0]['id'], 'unit_price' => '1.00']],
+        ])->assertOk()->assertJsonPath('data.client.id', $this->clientId)
+            ->assertJsonPath('data.weighings', $ticket['weighings'])->json('data');
+        $this->getJson("/api/v1/despacho-productos/pagos/cuenta?cliente_id={$this->clientId}&moneda=PEN")
+            ->assertOk()->assertJsonPath('summary.debt', '22.50');
+        $this->putJson($path, ['version' => $updated['version'], 'client_id' => null])->assertOk()
+            ->assertJsonPath('data.client', null)
+            ->assertJsonPath('data.customer_label', TicketDespachoProducto::PUBLIC_SALE_LABEL)
+            ->assertJsonPath('data.customer_type', TicketDespachoProducto::CUSTOMER_PUBLIC)
+            ->assertJsonPath('data.truck_reference', 'ABC-123')
+            ->assertJsonPath('data.weighings', $ticket['weighings']);
+        $this->assertDatabaseHas('comprobantes', [
+            'tercero_id' => null, 'contraparte_nombre_snapshot' => TicketDespachoProducto::PUBLIC_SALE_LABEL,
+            'contraparte_numero_documento_snapshot' => null, 'contraparte_direccion_snapshot' => null,
+            'saldo_pendiente' => 22.50,
+        ]);
+        $this->getJson("/api/v1/despacho-productos/pagos/cuenta?cliente_id={$this->clientId}&moneda=PEN")
+            ->assertOk()->assertJsonPath('summary.balance', '0.00')->assertJsonCount(0, 'data');
+        $this->getJson(self::TRUCK_LABELS.$item['barcode'])->assertUnprocessable()->assertJsonPath('reason', 'already_dispatched');
+    }
+
+    public function test_ticket_client_change_requires_an_explicit_different_available_client_and_rejects_applied_credit(): void
+    {
+        $ticket = $this->postJson('/api/v1/despacho-productos/tickets', $this->payload(
+            $this->clientId, [$this->weighing($this->eggs, quantity: 10)],
+        ))->assertCreated()->json('data');
+        $path = "/api/v1/despacho-productos/tickets/{$ticket['id']}/cliente";
+        $inactive = $this->createClient($this->user->empresa_id, 'Inactivo', '20333333331', Tercero::STATUS_INACTIVE);
+        $foreign = $this->createClient(User::factory()->create()->empresa_id, 'Otra empresa', '20333333332');
+        $other = $this->createClient($this->user->empresa_id, 'Nuevo cliente', '20333333333');
+        $this->putJson($path, ['version' => $ticket['version']])->assertUnprocessable()->assertJsonValidationErrors('client_id');
+        foreach ([$this->clientId, $inactive, $foreign, 0] as $invalid) {
+            $this->putJson($path, ['version' => $ticket['version'], 'client_id' => $invalid])
+                ->assertUnprocessable()->assertJsonValidationErrors('client_id');
+        }
+        $credit = $this->postJson('/api/v1/despacho-productos/pagos/ajustes', [
+            'idempotency_key' => (string) Str::uuid(), 'cliente_id' => $this->clientId,
+            'tipo' => 'CREDIT', 'importe' => '3.00', 'moneda' => 'PEN',
+        ])->assertCreated()->json('data');
+        $change = ['version' => $ticket['version'], 'client_id' => $other];
+        $this->putJson($path, $change)->assertUnprocessable()->assertJsonValidationErrors('client_id');
+        $this->assertDatabaseHas('comprobantes', [
+            'tercero_id' => $this->clientId, 'estado' => 'PARCIAL', 'saldo_pendiente' => 4.50,
+        ]);
+        $this->assertDatabaseHas('tickets_despacho_productos', ['id' => $ticket['id'], 'cliente_id' => $this->clientId]);
+        $this->assertDatabaseMissing('auditoria_eventos', ['entidad' => 'tickets_despacho_productos', 'accion' => 'CORREGIR']);
+        $this->deleteJson('/api/v1/despacho-productos/pagos/ajustes/'.$credit['id'])->assertOk();
+        $this->putJson($path, $change)->assertOk()->assertJsonPath('data.client.id', $other);
+        $this->assertDatabaseHas('comprobantes', ['tercero_id' => $other, 'estado' => 'PENDIENTE', 'saldo_pendiente' => 7.50]);
+    }
+
+    public function test_client_correction_cannot_move_a_shared_document_or_duplicate_a_charge(): void
+    {
+        $base = '/api/v1/despacho-productos/tickets';
+        $first = $this->postJson($base, $this->payload(null, [$this->weighing($this->eggs)]))
+            ->assertCreated()->json('data');
+        $second = $this->postJson($base, $this->payload(null, [$this->weighing($this->eggs)]))
+            ->assertCreated()->json('data');
+        DB::table('comprobante_tickets_despacho_productos')->insert([
+            'comprobante_id' => DB::table('comprobantes')->where('origen_clave', "VENTA:TICKET_PRODUCTOS:{$first['id']}")->value('id'),
+            'ticket_despacho_producto_id' => $second['id'],
+            'importe_aplicado' => '0.75',
+        ]);
+
+        foreach ([$first, $second] as $ticket) {
+            $this->putJson($base."/{$ticket['id']}/cliente", [
+                'version' => $ticket['version'], 'client_id' => $this->clientId,
+            ])->assertUnprocessable()->assertJsonValidationErrors('client_id');
+            $this->getJson($base."/{$ticket['id']}")->assertOk()
+                ->assertJsonPath('data.version', $ticket['version'])->assertJsonPath('data.client', null);
+        }
+        $this->assertDatabaseMissing('comprobantes', ['tercero_id' => $this->clientId]);
     }
 
     public function test_price_correction_uses_saved_weights_and_units_and_preserves_the_scale_reading(): void
@@ -3318,6 +3488,11 @@ class ProductDispatchOperationApiTest extends TestCase
             'created_at' => now(),
         ]);
 
+        // The active application also blocks reassignment if the stored balance is stale.
+        $this->putJson("/api/v1/despacho-productos/tickets/{$ticket['id']}/cliente", [
+            'version' => $updated['version'], 'client_id' => null,
+        ])->assertUnprocessable()->assertJsonValidationErrors('client_id');
+
         $this->deleteJson("/api/v1/despacho-productos/tickets/{$ticket['id']}", [
             'version' => $updated['version'],
         ])
@@ -3455,6 +3630,7 @@ class ProductDispatchOperationApiTest extends TestCase
         $this->getJson('/api/v1/despacho-productos/tickets/1')->assertForbidden();
         $this->putJson('/api/v1/despacho-productos/tickets/1', [])->assertForbidden();
         $this->putJson('/api/v1/despacho-productos/tickets/1/precios', [])->assertForbidden();
+        $this->putJson('/api/v1/despacho-productos/tickets/1/cliente', [])->assertForbidden();
         $this->deleteJson('/api/v1/despacho-productos/tickets/1', [])->assertForbidden();
     }
 

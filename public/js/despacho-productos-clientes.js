@@ -359,6 +359,11 @@ if (root) {
       });
       const successMessage = response?.message
         || (editingId ? "Cliente actualizado correctamente." : "Cliente registrado correctamente.");
+      try {
+        window.localStorage.setItem("avicola:despacho-productos:clientes-actualizados", String(Date.now()));
+      } catch {
+        // Si el navegador bloquea el almacenamiento, el ticket permite actualizar la lista manualmente.
+      }
 
       if (elements.search.value) {
         elements.search.value = "";

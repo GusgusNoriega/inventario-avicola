@@ -9,6 +9,7 @@ use App\Http\Requests\ProductDispatch\StoreProductDispatchTicketRequest;
 use App\Http\Requests\ProductDispatch\StoreProductDispatchTruckTicketRequest;
 use App\Http\Requests\ProductDispatch\UpdateProductDispatchConfigurationRequest;
 use App\Http\Requests\ProductDispatch\UpdateProductDispatchCustomerDisplayImageRequest;
+use App\Http\Requests\ProductDispatch\UpdateProductDispatchTicketClientRequest;
 use App\Http\Requests\ProductDispatch\UpdateProductDispatchTicketPricesRequest;
 use App\Http\Requests\ProductDispatch\UpdateProductDispatchTicketRequest;
 use App\Models\Balanza;
@@ -24,6 +25,7 @@ use App\Services\ProductDispatchTruckService;
 use App\Services\TicketMessageService;
 use App\Support\ProductReceptionBarcode;
 use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -356,6 +358,13 @@ class ProductDispatchOperationController extends Controller
         return $this->saveCorrection($request, $ticket);
     }
 
+    public function updateClient(
+        UpdateProductDispatchTicketClientRequest $request,
+        int $ticket,
+    ): JsonResponse {
+        return $this->saveCorrection($request, $ticket);
+    }
+
     public function updatePrices(
         UpdateProductDispatchTicketPricesRequest $request,
         int $ticket,
@@ -363,10 +372,8 @@ class ProductDispatchOperationController extends Controller
         return $this->saveCorrection($request, $ticket);
     }
 
-    private function saveCorrection(
-        UpdateProductDispatchTicketRequest|UpdateProductDispatchTicketPricesRequest $request,
-        int $ticket,
-    ): JsonResponse {
+    private function saveCorrection(FormRequest $request, int $ticket): JsonResponse
+    {
         $companyId = $this->context->companyId($request);
         $branch = $this->context->branch($request);
         $updated = $this->dispatches->updateTicket(

@@ -31,6 +31,7 @@ class ProductDispatchSaleDocumentService
         User $actor,
         ?string $ip = null,
         ?string $correctionReason = null,
+        bool $clientOnly = false,
     ): int {
         $ticket->loadMissing(['cliente', 'pesadas']);
         $originKey = "VENTA:TICKET_PRODUCTOS:{$ticket->id}";
@@ -60,20 +61,8 @@ class ProductDispatchSaleDocumentService
             ]);
         }
 
-        if ($existing) {
-            $documentClientId = $existing->tercero_id === null
-                ? null
-                : (int) $existing->tercero_id;
-            $ticketClientId = $ticket->cliente_id === null
-                ? null
-                : (int) $ticket->cliente_id;
-
-            if ($documentClientId !== $ticketClientId
-                && FinancialMoney::compare($applied, '0.00') > 0) {
-                throw ValidationException::withMessages([
-                    'client_id' => 'No se puede cambiar el cliente porque el ticket ya tiene cobros aplicados. Anula primero los movimientos financieros relacionados.',
-                ]);
-            }
+        if ($clientOnly || ($existing && (int) $existing->tercero_id !== (int) $ticket->cliente_id)) {
+            $this->assertClientChangeAllowed($ticket, $existing, $applied, $clientOnly);
         }
 
         if (FinancialMoney::compare($total, $applied) < 0) {
@@ -89,9 +78,20 @@ class ProductDispatchSaleDocumentService
             default => Comprobante::STATUS_PENDING,
         };
         $now = now();
-        $values = [
-            'empresa_id' => $companyId,
+        $clientValues = [
             'tercero_id' => $ticket->cliente_id,
+            'contraparte_tipo_documento_snapshot' => $ticket->cliente_tipo_documento_snapshot,
+            'contraparte_numero_documento_snapshot' => $ticket->cliente_numero_documento_snapshot,
+            'contraparte_nombre_snapshot' => $ticket->cliente_nombre_snapshot,
+            'contraparte_direccion_snapshot' => $existing && (int) $existing->tercero_id === (int) $ticket->cliente_id
+                ? $existing->contraparte_direccion_snapshot
+                : $ticket->cliente?->direccion,
+            'updated_at' => $now,
+        ];
+        $onlyChangeOwner = $clientOnly && $existing !== null;
+        $values = $onlyChangeOwner ? $clientValues : [
+            ...$clientValues,
+            'empresa_id' => $companyId,
             'operacion' => Comprobante::OPERATION_SALE,
             'naturaleza' => Comprobante::NATURE_CHARGE,
             'tipo_documento' => 'INTERNO',
@@ -106,23 +106,15 @@ class ProductDispatchSaleDocumentService
             'total' => $total,
             'saldo_pendiente' => $balance,
             'estado' => $status,
-            'contraparte_tipo_documento_snapshot' => $ticket->cliente_tipo_documento_snapshot,
-            'contraparte_numero_documento_snapshot' => $ticket->cliente_numero_documento_snapshot,
-            'contraparte_nombre_snapshot' => $ticket->cliente_nombre_snapshot,
-            'contraparte_direccion_snapshot' => $existing
-                && (int) $existing->tercero_id === (int) $ticket->cliente_id
-                    ? $existing->contraparte_direccion_snapshot
-                    : $ticket->cliente?->direccion,
             'anulada_por' => null,
             'anulada_at' => null,
             'motivo_anulacion' => null,
-            'updated_at' => $now,
         ];
 
         if ($existing) {
             DB::table('comprobantes')->where('id', $existing->id)->update($values);
             $documentId = (int) $existing->id;
-            $action = 'REVALORIZAR';
+            $action = $onlyChangeOwner ? 'CAMBIAR_CLIENTE' : 'REVALORIZAR';
         } else {
             $documentId = (int) DB::table('comprobantes')->insertGetId([
                 ...$values,
@@ -132,7 +124,9 @@ class ProductDispatchSaleDocumentService
             $action = 'GENERAR';
         }
 
-        $this->syncDetails($documentId, $ticket, $now);
+        if (! $onlyChangeOwner) {
+            $this->syncDetails($documentId, $ticket, $now);
+        }
         DB::table('comprobante_tickets_despacho_productos')->updateOrInsert(
             [
                 'comprobante_id' => $documentId,
@@ -142,6 +136,7 @@ class ProductDispatchSaleDocumentService
         );
 
         $after = [
+            ...($onlyChangeOwner ? (array) $existing : []),
             ...$values,
             'ticket_id' => (int) $ticket->id,
             'ticket_codigo' => (string) $ticket->codigo,
@@ -201,17 +196,8 @@ class ProductDispatchSaleDocumentService
             abort(409, 'El comprobante financiero asociado al ticket es inconsistente y no puede eliminarse.');
         }
 
-        $applications = DB::table('pago_aplicaciones as application')
-            ->join('pagos as payment', 'payment.id', '=', 'application.pago_id')
-            ->whereIn('application.comprobante_id', $documentIds->all())
-            ->where('payment.estado', Pago::STATUS_REGISTERED)
-            ->whereNull('payment.reversa_de_pago_id')
-            ->orderBy('application.comprobante_id')
-            ->orderBy('application.pago_id')
-            ->lockForUpdate()
-            ->get(['application.pago_id', 'application.comprobante_id', 'application.lado', 'application.importe_aplicado']);
-
-        if ($applications->isNotEmpty()) {
+        $documentId = (int) $documents->first()->id;
+        if ($this->hasActiveApplications($documentId)) {
             abort(409, 'No se puede eliminar el ticket porque ya tiene cobros o pagos aplicados.');
         }
 
@@ -228,21 +214,7 @@ class ProductDispatchSaleDocumentService
             abort(409, 'El comprobante asociado tiene un saldo financiero inconsistente y no puede eliminarse.');
         }
 
-        $hasOtherLinks = DB::table('comprobante_tickets_despacho_productos')
-            ->whereIn('comprobante_id', $documentIds->all())
-            ->where('ticket_despacho_producto_id', '!=', $ticket->id)
-            ->exists()
-            || DB::table('comprobante_tickets')
-                ->whereIn('comprobante_id', $documentIds->all())
-                ->exists()
-            || DB::table('comprobante_pesadas')
-                ->whereIn('comprobante_id', $documentIds->all())
-                ->exists()
-            || DB::table('compras')
-                ->whereIn('comprobante_id', $documentIds->all())
-                ->exists();
-
-        if ($hasOtherLinks) {
+        if ($this->hasOtherLinks($documentId, (int) $ticket->id)) {
             abort(409, 'El comprobante financiero asociado tiene otros documentos vinculados y no puede eliminarse.');
         }
 
@@ -312,6 +284,66 @@ class ProductDispatchSaleDocumentService
                 $ip,
             );
         }
+    }
+
+    private function assertClientChangeAllowed(
+        TicketDespachoProducto $ticket,
+        ?object $document,
+        string $applied,
+        bool $clientOnly,
+    ): void {
+        $otherDocument = DB::table('comprobante_tickets_despacho_productos')
+            ->where('ticket_despacho_producto_id', $ticket->id)
+            ->when($document, fn ($query) => $query->where('comprobante_id', '!=', $document->id))
+            ->exists();
+        if ($otherDocument || ($document && $this->hasOtherLinks((int) $document->id, (int) $ticket->id))) {
+            throw ValidationException::withMessages([
+                'client_id' => 'El ticket tiene vínculos financieros compartidos. Revisa el comprobante antes de cambiar el cliente.',
+            ]);
+        }
+
+        if (! $document) {
+            return;
+        }
+
+        if (FinancialMoney::compare($applied, '0.00') > 0 || $this->hasActiveApplications((int) $document->id)) {
+            throw ValidationException::withMessages([
+                'client_id' => 'Este ticket tiene cobros o abonos aplicados. Revisa y revierte esos movimientos en su registro de origen antes de cambiar el cliente.',
+            ]);
+        }
+
+        if ($document->estado !== Comprobante::STATUS_PENDING
+            || $document->operacion !== Comprobante::OPERATION_SALE
+            || $document->naturaleza !== Comprobante::NATURE_CHARGE
+            || $document->moneda !== $ticket->moneda
+            || ($clientOnly && FinancialMoney::compare((string) $document->total, (string) $ticket->total) !== 0)) {
+            throw ValidationException::withMessages([
+                'client_id' => 'El comprobante financiero no concuerda con el ticket. Revisa la venta antes de cambiar el cliente.',
+            ]);
+        }
+    }
+
+    private function hasActiveApplications(int $documentId): bool
+    {
+        return DB::table('pago_aplicaciones as application')
+            ->join('pagos as payment', 'payment.id', '=', 'application.pago_id')
+            ->where('application.comprobante_id', $documentId)
+            ->where('payment.estado', Pago::STATUS_REGISTERED)
+            ->whereNull('payment.reversa_de_pago_id')
+            ->orderBy('application.pago_id')
+            ->lockForUpdate()
+            ->first(['application.pago_id']) !== null;
+    }
+
+    private function hasOtherLinks(int $documentId, int $ticketId): bool
+    {
+        return DB::table('comprobante_tickets_despacho_productos')
+            ->where('comprobante_id', $documentId)
+            ->where('ticket_despacho_producto_id', '!=', $ticketId)
+            ->exists()
+            || DB::table('comprobante_tickets')->where('comprobante_id', $documentId)->exists()
+            || DB::table('comprobante_pesadas')->where('comprobante_id', $documentId)->exists()
+            || DB::table('compras')->where('comprobante_id', $documentId)->exists();
     }
 
     private function syncDetails(

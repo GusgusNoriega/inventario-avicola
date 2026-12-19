@@ -423,6 +423,7 @@ body.product-dispatch-tickets-page {
 .pdt-ticket-time > span {
   color: #829bb2;
   font-size: 0.79rem;
+  overflow-wrap: anywhere;
 }
 
 .pdt-ticket-time strong {
@@ -468,6 +469,17 @@ body.product-dispatch-tickets-page {
   border-color: #6c5299;
   color: #ddc8ff;
   background: #1c1230;
+}
+
+.pdt-ticket-action.is-client {
+  border-color: #28799a;
+  color: #8ce0ff;
+  background: #082332;
+}
+
+.pdt-ticket-action.is-client:is(:hover, :focus-visible) {
+  border-color: #8ce0ff;
+  color: #fff;
 }
 
 .pdt-ticket-action.is-prices {
@@ -1120,11 +1132,138 @@ body.product-dispatch-tickets-page {
   max-width: 860px;
 }
 
-.is-prices .pdt-editor-message:empty {
+.pdt-editor-dialog.is-client {
+  max-width: 650px;
+  overflow-wrap: anywhere;
+}
+
+.is-client .pdt-editor-header {
+  padding-block: 14px;
+}
+
+.is-client .pdt-editor-header > div > p:last-child {
+  font-size: 0.84rem;
+  text-wrap: balance;
+}
+
+.is-client .pdt-editor-scroll {
+  padding-block: 14px;
+}
+
+.pdt-client-summary,
+.pdt-client-tools {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 20px;
+  color: #a8bdd5;
+  font-size: 0.82rem;
+}
+
+.pdt-client-summary strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 1rem;
+  color: #fff;
+}
+
+.pdt-client-summary > div:last-child {
+  flex-shrink: 0;
+  text-align: right;
+}
+
+#pdtClientAmount {
+  color: #91e1b4;
+  white-space: nowrap;
+  font-size: 1.2rem;
+}
+
+.pdt-client-picker,
+.pdt-client-options {
+  display: grid;
+  gap: 8px;
+}
+
+.pdt-client-options {
+  max-height: clamp(145px, 29vh, 310px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+}
+
+.pdt-client-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #2b4155;
+  border-radius: 9px;
+  background: #0c1722;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pdt-client-option:is(:hover, :focus-within, :has(:checked)) {
+  border-color: #54c8f3;
+  background: #0a293b;
+}
+
+.pdt-client-option input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: #32ccff;
+}
+
+.pdt-client-option small {
+  display: block;
+  color: #a8bdd5;
+  margin-top: 3px;
+}
+
+.pdt-client-tools {
+  flex-wrap: wrap;
+}
+
+.pdt-client-tools button {
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.pdt-client-tools a,
+.pdt-client-tools button {
+  color: #8ce0ff;
+  font-weight: 750;
+  text-underline-offset: 3px;
+}
+
+.pdt-client-impact {
+  margin: 0;
+  padding: 11px 14px;
+  border-left: 3px solid #47647d;
+  border-radius: 5px;
+  color: #b8cddf;
+  background: #0e1b28;
+  line-height: 1.45;
+  font-size: 0.9rem;
+}
+
+.pdt-client-impact.is-changed {
+  border-color: #35c4f7;
+  color: #d0f3ff;
+  background: #0a293b;
+}
+
+.pdt-editor-dialog:is(.is-prices, .is-client) .pdt-editor-message:empty {
   display: none;
 }
 
-.is-prices .pdt-editor-actions .btn:disabled {
+.pdt-editor-dialog:is(.is-prices, .is-client) .pdt-editor-actions .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -1338,6 +1477,15 @@ body.product-dispatch-tickets-page {
     gap: 10px;
     padding: 12px;
   }
+
+  .pdt-ticket-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pdt-ticket-action.is-client:first-child:nth-last-child(5) {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 560px) {
@@ -1376,15 +1524,6 @@ body.product-dispatch-tickets-page {
   .pdt-ticket-detail {
     padding-left: 13px;
     padding-right: 13px;
-  }
-
-  .pdt-ticket-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .pdt-ticket-action.is-delete:nth-child(3) {
-    grid-column: 1 / -1;
   }
 
   .pdt-ticket-detail-head {

@@ -19,7 +19,7 @@
       <div class="pdt-header-copy">
         <p class="eyebrow">Despacho de productos</p>
         <h1>Tickets de despacho</h1>
-        <p>Consulta el detalle completo de cada venta, corrige sus datos y vuelve a imprimir el comprobante cuando lo necesites.</p>
+        <p>Consulta el detalle completo de cada venta, agrega o cambia el cliente y vuelve a imprimir el comprobante cuando lo necesites.</p>
       </div>
       <div class="pdt-header-actions">
         <a class="btn btn-primary pdt-new-dispatch" href="{{ route('despacho-productos.despacho') }}">
@@ -235,6 +235,32 @@
             <div><span>Peso neto</span><strong id="pdtEditTotalNet">0.00 kg</strong></div>
             <div class="is-amount"><span>Nuevo total</span><strong id="pdtEditTotalAmount">—</strong></div>
           </section>
+        </fieldset>
+
+        <fieldset id="pdtClientContent" class="pdt-editor-content" hidden disabled>
+          <div class="pdt-client-summary">
+            <div><span>Cliente actual</span><strong id="pdtCurrentClient"></strong></div>
+            <div><span>Importe del ticket</span><strong id="pdtClientAmount"></strong></div>
+          </div>
+          <div class="pdt-client-picker">
+            <label class="pdt-field" for="pdtClientSearch">
+              <span>Buscar cliente</span>
+              <input id="pdtClientSearch" type="search" maxlength="180" autocomplete="off" placeholder="Nombre, DNI o RUC" data-pdd-keyboard="text" readonly inputmode="none" virtualkeyboardpolicy="manual">
+            </label>
+            <div id="pdtClientOptions" class="pdt-client-options" role="radiogroup" aria-label="Cliente para este ticket"></div>
+            <div class="pdt-client-tools">
+              <span id="pdtClientCount" role="status"></span>
+              <button id="pdtRefreshClients" type="button">Actualizar lista</button>
+              @if(auth()->user()?->hasPermission('PRODUCTOS_DESPACHO_DESPACHAR'))
+                <a id="pdtRegisterClient" href="{{ route('despacho-productos.clientes') }}" target="_blank" rel="noopener">Registrar nuevo cliente ↗</a>
+              @endif
+            </div>
+          </div>
+          <p id="pdtClientImpact" class="pdt-client-impact" aria-live="polite"></p>
+          <label class="pdt-field" for="pdtClientReason">
+            <span>Motivo de la corrección <small>(opcional)</small></span>
+            <input id="pdtClientReason" type="text" minlength="3" maxlength="250" autocomplete="off" data-pdd-keyboard="text" readonly inputmode="none" virtualkeyboardpolicy="manual">
+          </label>
         </fieldset>
 
         <fieldset id="pdtPriceContent" class="pdt-editor-content" hidden disabled>
