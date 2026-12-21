@@ -14,14 +14,17 @@
   @endphp
   <table class="report retail" @if($loop->last) id="retail-summary" @endif>
     <thead>
-      <tr><th class="retail-title" colspan="9">{{ $sectionName }}</th></tr>
+      <tr><th class="retail-title" colspan="{{ $productFiltered ? 10 : 9 }}">{{ $sectionName }}</th></tr>
       <tr>
-        <th class="left" style="width: 22%">Módulo</th>
+        <th class="left" style="width: {{ $productFiltered ? 17 : 22 }}%">Módulo</th>
         <th class="num" style="width: 6%">Tickets</th>
         <th class="num" style="width: 8%">Bandejas</th>
         <th class="num" style="width: 7%">Aves</th>
         <th class="num" style="width: 11%">Kg netos</th>
-        <th class="num">Importe</th>
+        @if($productFiltered)
+          <th class="num">Importe producto</th>
+        @endif
+        <th class="num">{{ $productFiltered ? 'Total ticket' : 'Importe' }}</th>
         <th class="num">Descuento</th>
         <th class="num">{{ $paidLabel }}</th>
         <th class="num">{{ $balanceLabel }}</th>
@@ -41,6 +44,9 @@
           <td class="num">{{ number_format($summary['trays']) }}</td>
           <td class="num">{{ number_format($summary['birds']) }}</td>
           <td class="num">{{ number_format((float) $summary['weight'], 3) }}</td>
+          @if($productFiltered)
+            <td class="num">{{ $money($summary['product_amount']) }}</td>
+          @endif
           <td class="num">{{ $currency ? $money($summary['total']) : '-' }}</td>
           <td class="num">{{ $currency ? $money($summary['discount']) : '-' }}</td>
           <td class="num balance">{{ $currency ? $money($summary['paid']) : '-' }}</td>

@@ -58,7 +58,7 @@ final class RetailDispatchPdfTable
                 $count = $group['totals']['tickets'];
                 $title = $module.'   /   '.$operation.'   /   '.($section['currency'] ?: 'Sin comprobante vigente')
                     .'   ·   '.$count.($count === 1 ? ' ticket' : ' tickets');
-                $y = $this->tickets($title, $group['rows'], $section['is_return'], $y + 10);
+                $y = $this->tickets($title, $group['rows'], $section['is_return'], isset($payload['validated']['producto_id']), $y + 10);
             }
         }
 
@@ -75,13 +75,14 @@ final class RetailDispatchPdfTable
         $this->canvas->filled_rectangle(0, 0, $this->canvas->get_width(), $this->canvas->get_height(), $this->colors['page_background']);
     }
 
-    private function tickets(string $title, iterable $rows, bool $returns, float $y): float
+    private function tickets(string $title, iterable $rows, bool $returns, bool $productFiltered, float $y): float
     {
         $columns = [
             'date' => ['Jornada', 7], 'ticket' => ['Ticket / Doc.', 10],
-            'customer' => ['Cliente', 14], 'products' => ['Producto', 16],
+            'customer' => ['Cliente', 14], 'products' => ['Producto', $productFiltered ? 8 : 16],
             'trays' => ['Band.', 4], 'birds' => ['Aves', 4], 'weight' => ['Kg netos', 7],
-            'total' => ['Importe', 8], 'discount' => ['Dscto.', 6],
+            ...($productFiltered ? ['product_amount' => ['Imp. producto', 8]] : []),
+            'total' => [$productFiltered ? 'Total ticket' : 'Importe', 8], 'discount' => ['Dscto.', 6],
             'paid' => [$returns ? 'Reembolsado' : 'Pagado', 8],
             'balance' => [$returns ? 'Por devolver' : 'Por cobrar', 8], 'status' => ['Estado', 8],
         ];
@@ -105,7 +106,10 @@ final class RetailDispatchPdfTable
                 'weight' => [number_format((float) $row['weight'], 3)],
                 'status' => [$status],
             ];
-            foreach (['total', 'discount', 'paid', 'balance'] as $field) {
+            foreach (['product_amount', 'total', 'discount', 'paid', 'balance'] as $field) {
+                if (! isset($columns[$field])) {
+                    continue;
+                }
                 $cells[$field] = [$row[$field] === null ? '-' : number_format((float) $row[$field], 2)];
             }
             $height = max(array_map('count', $cells)) * 10 + 6;

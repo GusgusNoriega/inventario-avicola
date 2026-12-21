@@ -38,6 +38,9 @@ class ReportImageRenderer
             $payload['type'] === 'estado-cliente' => 37,
             default => 34,
         };
+        if ($payload['productNote'] ?? null) {
+            $firstCapacity -= $payload['type'] === 'estado-cliente' ? 2 : 1;
+        }
         $followingCapacity = $landscape ? 27 : ($payload['type'] === 'deuda-clientes' ? 37 : 42);
         $chunks = $this->chunkRows($rows, $firstCapacity, $followingCapacity);
 
@@ -84,7 +87,7 @@ class ReportImageRenderer
 
     /**
      * @param  array<string, mixed>  $payload
-     * @param  list<array{label: string, width: float, align?: string}>  $columns
+     * @param  list<array{label: string, width: float, align?: string, movement?: bool}>  $columns
      * @param  list<list<string>|array{kind: string, cells: list<string>, movement?: string, group_start?: bool}>  $rows
      */
     private function renderPage(
@@ -126,6 +129,10 @@ class ReportImageRenderer
                 .' al '.CarbonImmutable::parse($payload['to'])->format('d/m/Y');
             $this->centerText($image, $period, 16, $cursorY, $muted, false, $width);
             $cursorY += 55;
+            if ($payload['productNote'] ?? null) {
+                $this->centerText($image, $payload['productNote'], 12, $cursorY, $muted, false, $width);
+                $cursorY += 36;
+            }
             if ($payload['type'] === 'deuda-clientes') {
                 $updated = 'Actualizado: '.$payload['generatedAt']->format('d/m/Y H:i')
                     .' - Moneda: '.$payload['data']['currency'];
@@ -146,6 +153,11 @@ class ReportImageRenderer
                 $cursorY += 42;
             }
             if ($payload['type'] === 'estado-cliente') {
+                if (isset($payload['data']['product_amount'])) {
+                    $amount = number_format($payload['data']['product_amount'], 2);
+                    $this->centerText($image, 'Importe del producto en el periodo  '.$amount, 15, $cursorY, $primary, true, $width);
+                    $cursorY += 36;
+                }
                 $cursorY += 10;
             } else {
                 $cursorY = $this->drawSummary($image, $payload, $cursorY, $margin, $width, $primary, $muted, $accent, $line);
@@ -304,9 +316,10 @@ class ReportImageRenderer
                     $columnWidth = (int) round($tableWidth * $column['width']);
                     imageline($image, $x, $cursorY + $rowHeight, $x + $columnWidth, $cursorY + $rowHeight, $line);
                     $movement = is_string($row['movement'] ?? null) ? $row['movement'] : null;
+                    $isMovement = $column['movement'] ?? false;
                     $cellColor = match (true) {
-                        $payload['type'] === 'estado-cliente' && $index === 6 && $movement === 'debit' => $blue,
-                        $payload['type'] === 'estado-cliente' && $index === 6 && $movement === 'credit' => $red,
+                        $isMovement && $movement === 'debit' => $blue,
+                        $isMovement && $movement === 'credit' => $red,
                         $payload['type'] === 'ventas-clientes' && $index === 8 => $red,
                         $payload['type'] === 'ventas-clientes' && $index === 11 => $primary,
                         default => $ink,
@@ -320,9 +333,7 @@ class ReportImageRenderer
                         $rowHeight,
                         11,
                         $cellColor,
-                        ($payload['type'] === 'estado-cliente'
-                            && $index === 6
-                            && in_array($movement, ['debit', 'credit'], true))
+                        ($isMovement && in_array($movement, ['debit', 'credit'], true))
                             || ($payload['type'] === 'ventas-clientes' && in_array($index, [8, 11], true)),
                         $column['align'] ?? 'left',
                     );
@@ -379,6 +390,9 @@ class ReportImageRenderer
     {
         return match ($type) {
             'deuda-clientes' => [
+                ...(isset($data['totals']['product_amount']) ? [
+                    ['Importe producto', number_format((float) $data['totals']['product_amount'], 2)],
+                ] : []),
                 ['Deuda anterior', number_format((float) $data['totals']['opening'], 2)],
                 ['Deuda del periodo', number_format((float) $data['totals']['period_debt'], 2)],
                 ['Total hasta el corte', number_format((float) $data['totals']['debt_to_date'], 2)],
@@ -415,15 +429,17 @@ class ReportImageRenderer
     /**
      * @param  array<string, mixed>  $data
      * @return array{
-     *     0: list<array{label: string, width: float, align?: string}>,
+     *     0: list<array{label: string, width: float, align?: string, movement?: bool}>,
      *     1: list<list<string>|array{kind: string, cells: list<string>, movement?: string}>
      * }
      */
     private function table(string $type, array $data): array
     {
         if ($type === 'deuda-clientes') {
+            $filtered = isset($data['totals']['product_amount']);
             $columns = [
-                ['label' => 'Cliente', 'width' => .35],
+                ['label' => 'Cliente', 'width' => $filtered ? .22 : .35],
+                ...($filtered ? [['label' => 'Importe producto', 'width' => .13, 'align' => 'right']] : []),
                 ['label' => 'Deuda anterior', 'width' => .13, 'align' => 'right'],
                 ['label' => 'Deuda periodo', 'width' => .13, 'align' => 'right'],
                 ['label' => 'Total al corte', 'width' => .13, 'align' => 'right'],
@@ -435,6 +451,7 @@ class ReportImageRenderer
                 : '';
             $rows = $data['rows']->map(fn (array $row): array => [
                 $row['customer'],
+                ...($filtered ? [number_format((float) $row['product_amount'], 2)] : []),
                 $amount($row['opening']),
                 $amount($row['period_debt']),
                 $amount($row['debt_to_date']),
@@ -446,18 +463,22 @@ class ReportImageRenderer
         }
 
         if ($type === 'estado-cliente') {
+            $filtered = isset($data['product_amount']);
             $columns = [
-                ['label' => 'FEC.', 'width' => .10], ['label' => 'CÓD.', 'width' => .15],
-                ['label' => 'TIPO', 'width' => .14], ['label' => 'DET.', 'width' => .27],
-                ['label' => 'KG', 'width' => .08, 'align' => 'right'], ['label' => 'P/KG', 'width' => .07, 'align' => 'right'],
-                ['label' => 'C/A', 'width' => .09, 'align' => 'right'],
-                ['label' => 'Saldo', 'width' => .10, 'align' => 'right'],
+                ['label' => 'FEC.', 'width' => .10], ['label' => 'CÓD.', 'width' => $filtered ? .12 : .15],
+                ['label' => 'TIPO', 'width' => $filtered ? .13 : .14], ['label' => 'DET.', 'width' => $filtered ? .13 : .27],
+                ['label' => 'KG', 'width' => $filtered ? .07 : .08, 'align' => 'right'],
+                ['label' => 'P/KG', 'width' => $filtered ? .06 : .07, 'align' => 'right'],
+                ...($filtered ? [['label' => 'Imp. producto', 'width' => .11, 'align' => 'right']] : []),
+                ['label' => $filtered ? 'C/A ticket' : 'C/A', 'width' => .09, 'align' => 'right', 'movement' => true],
+                ...($filtered ? [['label' => 'Saldo ticket', 'width' => .09, 'align' => 'right']] : []),
+                ['label' => $filtered ? 'Saldo acum.' : 'Saldo', 'width' => .10, 'align' => 'right'],
             ];
             $rows = [[
                 'kind' => 'opening',
                 'cells' => [
                     'Saldo anterior',
-                    '', '', '', '', '', '',
+                    ...array_fill(0, count($columns) - 2, ''),
                     number_format($data['opening'], 2),
                 ],
             ]];
@@ -484,7 +505,9 @@ class ReportImageRenderer
                                 $row['detail'] ?: '-',
                                 $row['weight'] !== null ? number_format($row['weight'], 3) : '-',
                                 $row['price'] !== null ? number_format($row['price'], 2) : '-',
+                                ...($filtered ? [isset($row['product_amount']) ? number_format($row['product_amount'], 2) : '-'] : []),
                                 $row['effect'] != 0 ? number_format(abs($row['effect']), 2) : '-',
+                                ...($filtered ? [number_format($row['ticket_balance'], 2)] : []),
                                 number_format($row['balance'], 2),
                             ],
                         ];

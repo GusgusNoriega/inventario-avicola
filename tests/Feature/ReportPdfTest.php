@@ -52,6 +52,34 @@ class ReportPdfTest extends TestCase
             ->assertDontSee('Reporte de ventas por zonas');
     }
 
+    public function test_product_filter_appears_on_customer_and_module_reports_and_checks_the_catalog(): void
+    {
+        $live = TipoPollo::query()->firstOrCreate(['codigo' => TipoPollo::CHICKEN_LIVE], [
+            'nombre' => 'Pollo vivo', 'permite_despacho' => true, 'estado' => TipoPollo::STATUS_ACTIVE,
+        ]);
+        $html = $this->get(route('finanzas.reportes'))->assertOk()->getContent();
+        $document = new \DOMDocument;
+        @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
+        $xpath = new \DOMXPath($document);
+        $this->assertCount(4, $xpath->query('//select[@name="producto_id"]'));
+        foreach (['ventas-clientes', 'estado-cliente', 'deuda-clientes', 'despachos-minoristas'] as $type) {
+            $action = route('finanzas.reportes.pdf', $type);
+            $options = $xpath->query("//form[@action='{$action}']//select[@name='producto_id']/option");
+            $this->assertSame('Todos los productos', $options->item(0)->textContent);
+            $names = collect($options)->pluck('textContent');
+            $this->assertContains('Pavo', $names);
+            $this->assertSame($type !== 'despachos-minoristas', $names->contains('Pollo vivo'));
+        }
+
+        $dates = ['desde' => '2026-07-01', 'hasta' => '2026-07-31'];
+        $this->getJson(route('finanzas.reportes.pdf', [
+            ...$dates, 'type' => 'despachos-minoristas', 'producto_id' => $live->id,
+        ]))->assertUnprocessable()->assertJsonValidationErrors('producto_id');
+        $this->getJson(route('finanzas.reportes.imagen', [
+            ...$dates, 'type' => 'ventas-clientes', 'producto_id' => -1,
+        ]))->assertUnprocessable()->assertJsonValidationErrors('producto_id');
+    }
+
     public function test_collection_route_two_card_uses_one_required_date_selector(): void
     {
         $response = $this->get(route('finanzas.reportes'))
@@ -768,6 +796,18 @@ class ReportPdfTest extends TestCase
         $this->assertSame('0.00', $currentVoidCut['balance']);
         $this->assertTrue($afterCurrentVoidCut['rows']->isEmpty());
         $this->assertSame('0.00', $afterCurrentVoidCut['totals']['balance']);
+
+        $turkey = TipoPollo::query()->where('codigo', TipoPollo::TURKEY)->firstOrFail();
+        DB::table('comprobante_detalles')->insert([
+            'comprobante_id' => $document->id, 'tipo_pollo_id' => $turkey->id, 'descripcion' => 'Pavo', 'subtotal' => 75,
+        ]);
+        foreach (['2026-07-10' => '-75.00', '2026-07-15' => '75.00', '2026-07-20' => '-75.00'] as $day => $amount) {
+            $totals = app(ReportDataService::class)->customerDebtSummary(
+                (int) $this->user->empresa_id, $day, $day, 'PEN', $turkey->id,
+            )['totals'];
+            $this->assertSame($amount, $totals['product_amount']);
+            $this->assertSame($amount === '75.00' ? '120.00' : '0.00', $totals['balance']);
+        }
     }
 
     public function test_customer_debt_summary_uses_the_day_the_collection_was_received(): void
@@ -1351,6 +1391,14 @@ class ReportPdfTest extends TestCase
         $this->assertSame(125.0, (float) $report['totals']['net_weight']);
         $this->assertSame(705.0, (float) $report['totals']['amount']);
 
+        $returns = app(ReportDataService::class)->salesByCustomer(
+            (int) $this->user->empresa_id, '2026-07-01', '2026-07-31', $dressedChicken->id,
+        );
+        $this->assertSame('CLIENTE ALFA', $returns['customer_groups']->sole()['customer']);
+        $this->assertSame('Pollo pelado', $returns['rows']->sole()['product']);
+        $this->assertSame(10.0, $returns['totals']['returns']);
+        $this->assertSame(-60.0, $returns['totals']['amount']);
+
         $html = view('reports.pdf', [
             'company' => $this->user->empresa,
             'type' => 'ventas-clientes',
@@ -1761,6 +1809,109 @@ class ReportPdfTest extends TestCase
         $this->assertSame(1000.0, $statement['charges']);
         $this->assertSame(200.0, $statement['credits']);
         $this->assertSame(900.0, $statement['balance']);
+    }
+
+    public function test_product_filter_separates_the_product_from_the_full_ticket_and_only_counts_matching_applications(): void
+    {
+        $client = $this->thirdParty('Cliente de prueba', TerceroRole::CLIENT);
+        $company = (int) $this->user->empresa_id;
+        $turkey = TipoPollo::query()->where('codigo', TipoPollo::TURKEY)->firstOrFail();
+        $chicken = TipoPollo::query()->firstOrCreate(['codigo' => TipoPollo::CHICKEN_DRESSED], [
+            'nombre' => 'Pollo pelado', 'permite_despacho' => true, 'estado' => TipoPollo::STATUS_ACTIVE,
+        ]);
+        $date = '2026-07-15';
+        $document = [
+            'empresa_id' => $company, 'tercero_id' => $client->id,
+            'operacion' => Comprobante::OPERATION_SALE, 'naturaleza' => Comprobante::NATURE_CHARGE,
+            'tipo_documento' => 'INTERNO', 'origen_codigo' => 'PRUEBA', 'fecha_emision' => $date,
+            'moneda' => 'PEN', 'impuesto' => 0, 'estado' => Comprobante::STATUS_PARTIAL,
+            'created_by' => $this->user->id,
+        ];
+        $mixed = Comprobante::query()->create([
+            ...$document, 'codigo' => 'T-MIXTO', 'subtotal' => 100, 'total' => 100, 'saldo_pendiente' => 50,
+        ]);
+        $other = Comprobante::query()->create([
+            ...$document, 'codigo' => 'T-POLLO', 'subtotal' => 80, 'total' => 80, 'saldo_pendiente' => 60,
+        ]);
+        $line = static fn (Comprobante $doc, TipoPollo $product, int $kg): array => [
+            'comprobante_id' => $doc->id, 'tipo_pollo_id' => $product->id, 'descripcion' => $product->nombre,
+            'peso_neto_kg' => $kg, 'precio_kg' => 10, 'subtotal' => 10 * $kg,
+        ];
+        DB::table('comprobante_detalles')->insert([
+            $line($mixed, $turkey, 2), $line($mixed, $turkey, 4), $line($mixed, $chicken, 4),
+            $line($other, $chicken, 8),
+        ]);
+        $collection = [
+            'tipo' => Pago::TYPE_CUSTOMER_COLLECTION, 'cliente_id' => $client->id, 'tercero_id' => $client->id,
+            'fecha_hora' => $date.' 16:00:00',
+        ];
+        $payment = $this->reportPayment('PG-COMPARTIDO', [...$collection, 'importe' => 75]);
+        $this->reportPayment('PG-SIN-APLICAR', [...$collection, 'importe' => 10]);
+        foreach ([[$mixed, 50], [$other, 20]] as [$doc, $amount]) {
+            $doc->aplicacionesPago()->create([
+                'pago_id' => $payment->id, 'lado' => 'CXC', 'importe_aplicado' => $amount, 'created_by' => $this->user->id,
+            ]);
+        }
+
+        $reports = app(ReportDataService::class);
+        $statement = $reports->customerStatement($company, $client->id, $date, $date, $turkey->id);
+        $this->assertSame(['T-MIXTO', 'PG-COMPARTIDO'], $statement['rows']->pluck('code')->all());
+        $this->assertSame('Pavo', $statement['rows'][0]['detail']);
+        $this->assertSame(6.0, $statement['rows'][0]['weight']);
+        $this->assertSame(10.0, $statement['rows'][0]['price']);
+        $this->assertSame(60.0, $statement['rows'][0]['product_amount']);
+        $this->assertSame(50.0, $statement['rows'][1]['ticket_balance']);
+        $this->assertStringContainsString('T-MIXTO', $statement['rows'][1]['detail']);
+        $this->assertSame(60.0, $statement['product_amount']);
+        $this->assertSame(100.0, $statement['charges']);
+        $this->assertSame(50.0, $statement['credits']);
+        $this->assertSame(50.0, $statement['balance']);
+        $summary = $reports->customerDebtSummary($company, $date, $date, 'PEN', $turkey->id);
+        $this->assertSame([
+            'product_amount' => '60.00', 'opening' => '0.00', 'period_debt' => '100.00',
+            'debt_to_date' => '100.00', 'payments' => '50.00', 'balance' => '50.00',
+        ], $summary['totals']);
+        $this->assertSame('50.00', $summary['rows']->sole()['balance']);
+        $this->assertEmpty($reports->customerDebtSummary($company, $date, $date, 'USD', $turkey->id)['rows']);
+        $chickenSummary = $reports->customerDebtSummary($company, $date, $date, 'PEN', $chicken->id);
+        $this->assertSame('120.00', $chickenSummary['totals']['product_amount']);
+        $this->assertSame('70.00', $chickenSummary['totals']['payments']);
+        $chickenStatement = $reports->customerStatement($company, $client->id, $date, $date, $chicken->id);
+        $this->assertSame([100.0, 80.0, 50.0, 60.0], $chickenStatement['rows']->pluck('ticket_balance')->all());
+        $this->assertSame([100.0, 180.0, 130.0, 110.0], $chickenStatement['rows']->pluck('balance')->all());
+        $this->assertSame('85.00', $reports->customerDebtSummary($company, $date, $date)['totals']['payments']);
+        $this->assertSame(95.0, $reports->customerStatement($company, $client->id, $date, $date)['balance']);
+        $next = '2026-07-16';
+        $this->assertSame(50.0, $reports->customerStatement($company, $client->id, $next, $next, $turkey->id)['opening']);
+        $later = $reports->customerDebtSummary($company, $next, $next, 'PEN', $turkey->id)['totals'];
+        $this->assertSame('0.00', $later['product_amount']);
+        $this->assertSame('50.00', $later['opening']);
+
+        foreach (['estado-cliente', 'deuda-clientes'] as $type) {
+            $query = [
+                'type' => $type, 'desde' => $date, 'hasta' => $date, 'producto_id' => $turkey->id,
+                'cliente_id' => $client->id, 'moneda' => 'PEN', 'descargar' => 1,
+            ];
+            $this->get(route('finanzas.reportes.pdf', $query))->assertOk()->assertDownload("{$type}-pavo-{$date}-{$date}.pdf");
+            $this->get(route('finanzas.reportes.imagen', $query))->assertOk()->assertDownload("{$type}-pavo-{$date}-{$date}.png");
+        }
+
+        $laterPayment = $this->reportPayment('PG-POSTERIOR', [
+            ...$collection, 'fecha_hora' => $next.' 16:00:00', 'importe' => 15,
+        ]);
+        $mixed->aplicacionesPago()->create([
+            'pago_id' => $laterPayment->id, 'lado' => 'CXC', 'importe_aplicado' => 15, 'created_by' => $this->user->id,
+        ]);
+        $refund = Comprobante::query()->create([
+            ...$document, 'codigo' => 'T-DEV', 'fecha_emision' => $next, 'naturaleza' => Comprobante::NATURE_CREDIT,
+            'subtotal' => 10, 'total' => 10, 'saldo_pendiente' => 10, 'estado' => Comprobante::STATUS_PENDING,
+        ]);
+        DB::table('comprobante_detalles')->insert($line($refund, $turkey, 1));
+        $laterStatement = $reports->customerStatement($company, $client->id, $next, $next, $turkey->id);
+        $this->assertSame(-10.0, $laterStatement['product_amount']);
+        $this->assertSame(35.0, $laterStatement['rows']->last()['ticket_balance']);
+        $this->assertSame(25.0, $laterStatement['balance']);
+        $this->assertSame('25.00', $reports->customerDebtSummary($company, $next, $next, 'PEN', $turkey->id)['totals']['balance']);
     }
 
     public function test_customer_statement_compacts_credit_notes_and_collection_destinations(): void

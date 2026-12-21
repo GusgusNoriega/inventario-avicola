@@ -7,6 +7,7 @@ use App\Http\Requests\Finance\UpdateReportPaletteRequest;
 use App\Models\Empresa;
 use App\Models\EntidadFinanciera;
 use App\Models\Pago;
+use App\Models\TipoPollo;
 use App\Services\ReportDataService;
 use App\Services\ReportImageRenderer;
 use App\Services\ReportPaletteService;
@@ -22,6 +23,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -32,6 +34,8 @@ use ZipArchive;
 
 class ReportController extends Controller
 {
+    private const PRODUCT_REPORTS = ['ventas-clientes', 'estado-cliente', 'deuda-clientes', 'despachos-minoristas'];
+
     public function __construct(
         private readonly ReportDataService $reports,
         private readonly ReportImageRenderer $images,
@@ -50,7 +54,11 @@ class ReportController extends Controller
             ->orderBy('tercero.nombre_razon_social')
             ->get(['tercero.id', 'tercero.nombre_razon_social']);
 
+        $products = $this->reportProducts();
+
         return view('finanzas-reportes', [
+            'reportProducts' => $products,
+            'retailProducts' => $products->whereIn('codigo', TipoPollo::retailDispatchCodes()),
             'clients' => $thirdParties('CLIENTE'),
             'providers' => $thirdParties('PROVEEDOR'),
             'users' => DB::table('usuarios')
@@ -142,7 +150,7 @@ class ReportController extends Controller
             );
             $dompdf->render();
         }
-        $filename = $prefix.'-'.($validated['fecha'] ?? $validated['desde'].'-'.$validated['hasta']).'.pdf';
+        $filename = $prefix.$payload['productSuffix'].'-'.($validated['fecha'] ?? $validated['desde'].'-'.$validated['hasta']).'.pdf';
 
         return response($dompdf->output(), 200, [
             'Content-Type' => 'application/pdf',
@@ -157,7 +165,7 @@ class ReportController extends Controller
         $payload = $this->payload($request, $type);
         $validated = $payload['validated'];
         $pages = $this->images->render($payload);
-        $basename = $type.'-'.$validated['desde'].'-'.$validated['hasta'];
+        $basename = $type.$payload['productSuffix'].'-'.$validated['desde'].'-'.$validated['hasta'];
 
         if (count($pages) === 1) {
             return response($pages[0], 200, [
@@ -271,6 +279,13 @@ class ReportController extends Controller
                 'hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:desde'],
                 'descargar' => ['nullable', 'boolean'],
             ];
+        if (in_array($type, self::PRODUCT_REPORTS, true)) {
+            $products = $this->reportProducts();
+            if ($type === 'despachos-minoristas') {
+                $products = $products->whereIn('codigo', TipoPollo::retailDispatchCodes());
+            }
+            $rules['producto_id'] = ['nullable', 'integer', Rule::in($products->keys()->all())];
+        }
         if ($type === 'estado-cliente') {
             $rules['cliente_id'] = ['required', 'integer'];
         }
@@ -295,6 +310,7 @@ class ReportController extends Controller
             $rules['cuenta_id'] = ['nullable', 'integer'];
         }
         $validated = $request->validate($rules);
+        $product = isset($validated['producto_id']) ? $products->get((int) $validated['producto_id']) : null;
         if ($type === 'ruta-cobranza-2') {
             $validated['desde'] = CarbonImmutable::parse($validated['fecha'])->subDay()->format('Y-m-d');
             $validated['hasta'] = $validated['fecha'];
@@ -330,21 +346,23 @@ class ReportController extends Controller
                 $validated['desde'],
                 $validated['hasta'],
                 $validated['moneda'],
+                $product?->id,
             ),
             'ruta-cobranza-2' => $this->reports->collectionRouteTwo(
                 $companyId,
                 $validated['fecha'],
                 $this->defaultReportCurrency($company),
             ),
-            'ventas-clientes' => $this->reports->salesByCustomer($companyId, $validated['desde'], $validated['hasta']),
+            'ventas-clientes' => $this->reports->salesByCustomer($companyId, $validated['desde'], $validated['hasta'], $product?->id),
             'despachos-minoristas' => DB::transaction(fn () => $this->retailReports->build(
                 $companyId,
                 $validated['desde'],
                 $validated['hasta'],
                 isset($validated['modulo']) ? (int) $validated['modulo'] : null,
                 $validated['estado_pago'] ?? null,
+                $product?->id,
             )),
-            'estado-cliente' => $this->reports->customerStatement($companyId, (int) $validated['cliente_id'], $validated['desde'], $validated['hasta']),
+            'estado-cliente' => $this->reports->customerStatement($companyId, (int) $validated['cliente_id'], $validated['desde'], $validated['hasta'], $product?->id),
             'estado-proveedor' => $this->reports->providerStatement($companyId, (int) $validated['proveedor_id'], $validated['desde'], $validated['hasta']),
             'pagos' => $this->reports->payments($companyId, $validated['desde'], $validated['hasta'], $validated),
             'responsable' => $this->reports->responsibleMovements(
@@ -369,7 +387,14 @@ class ReportController extends Controller
         return [
             'company' => $company,
             'type' => $type,
-            'title' => $titles[$type],
+            'title' => $titles[$type].($product ? ' · '.$product->nombre : ''),
+            'productSuffix' => $product ? '-'.Str::slug($product->codigo) : '',
+            'productNote' => $product ? match ($type) {
+                'estado-cliente' => 'Los cargos y abonos corresponden al ticket completo. El saldo acumulado reúne los tickets que incluyen el producto.',
+                'deuda-clientes' => 'El importe incluye solo el producto elegido durante el periodo. Las deudas y los pagos corresponden a los tickets completos.',
+                'despachos-minoristas' => 'Las cantidades y el peso corresponden al producto. Los descuentos, pagos y saldos corresponden al ticket completo.',
+                default => null,
+            } : null,
             'from' => $validated['desde'],
             'to' => $validated['hasta'],
             'data' => $data,
@@ -379,6 +404,12 @@ class ReportController extends Controller
             'reportPalette' => $this->reportPalettes->current($company),
             'validated' => $validated,
         ];
+    }
+
+    private function reportProducts(): Collection
+    {
+        // También se pueden consultar tipos históricos y el pavo, habilitado por módulo.
+        return TipoPollo::query()->orderBy('nombre')->get(['id', 'codigo', 'nombre'])->keyBy('id');
     }
 
     private function ownAccountsQuery(int $companyId): Builder

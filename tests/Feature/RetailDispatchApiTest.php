@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\ClientJourneyPriceService;
 use App\Services\DispatchTicketVoidService;
 use App\Services\FinancialMovementService;
+use App\Services\ReportDataService;
 use App\Services\RetailDispatchReportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -1676,12 +1677,47 @@ class RetailDispatchApiTest extends TestCase
         $this->assertSame('16.500', $section['totals']['weight']);
         $this->assertSame('154.50', $section['totals']['balance']);
 
+        $turkey = (int) TipoPollo::where('codigo', TipoPollo::TURKEY)->value('id');
+        $sales = app(ReportDataService::class)->salesByCustomer($company, $date, $date, $turkey);
+        $this->assertSame('Pavo', $sales['rows']->sole()['product']);
+        $this->assertSame(9.5, $sales['totals']['net_weight']);
+        $this->assertSame(95.0, $sales['totals']['amount']);
+        $this->assertSame(1, $sales['totals']['birds']);
+
+        $payment = app(FinancialMovementService::class)->register($company, $this->user, [
+            ...$this->paymentPayload('50.00'),
+            'tipo' => 'COBRO_CLIENTE', 'cliente_id' => $this->clientId,
+            'aplicaciones' => [[
+                'comprobante_id' => DB::table('comprobantes')->where('origen_clave', 'VENTA:TICKET:'.$ticket['id'])->value('id'),
+                'lado' => 'CXC', 'importe_aplicado' => '50.00',
+            ]],
+        ]);
+        $filtered = $reports->build($company, $date, $date, 1, 'PARCIAL', $turkey)['sections']->sole();
+        $this->assertSame(['Pavo'], $filtered['modules']->sole()['rows']->sole()['products']->pluck('name')->all());
+        $this->assertSame([
+            'tickets' => 1, 'trays' => 1, 'birds' => 1, 'weight' => '9.500',
+            'product_amount' => '95.00', 'total' => '154.50', 'discount' => '0.00', 'paid' => '50.00', 'balance' => '104.50',
+        ], $filtered['totals']);
+        $this->assertEmpty($reports->build($company, $date, $date, 2, null, $turkey)['sections']);
+        $this->assertEmpty($reports->build($company, $date, $date, 1, 'PAGADO', $turkey)['sections']);
+        $this->actingAs($this->user, 'web');
+        $filters = ['desde' => $date, 'hasta' => $date, 'producto_id' => $turkey, 'descargar' => 1];
+        $this->get(route('finanzas.reportes.pdf', [
+            ...$filters, 'type' => 'despachos-minoristas', 'modulo' => 1, 'estado_pago' => 'PARCIAL',
+        ]))->assertOk()->assertDownload("despachos-minoristas-1-parcial-pavo-{$date}-{$date}.pdf");
+        $this->get(route('finanzas.reportes.pdf', [...$filters, 'type' => 'ventas-clientes']))
+            ->assertOk()->assertDownload("ventas-clientes-pavo-{$date}-{$date}.pdf");
+        $this->get(route('finanzas.reportes.imagen', [...$filters, 'type' => 'ventas-clientes']))
+            ->assertOk()->assertDownload("ventas-clientes-pavo-{$date}-{$date}.png");
+        app(FinancialMovementService::class)->void($company, $this->user, $payment['pago_id'], 'Anulación de cobro');
+
         // Un ticket histórico sin comprobante sigue siendo una salida, sin atribuirle un pago.
         DB::table('comprobantes')->where('origen_clave', 'VENTA:TICKET:'.$ticket['id'])->update(['estado' => 'ANULADO']);
         $unlinked = $reports->build($company, $date, $date)['sections']->sole()['modules']->sole()['rows']->sole();
         $this->assertNull($unlinked['status']);
         $this->assertNull($unlinked['paid']);
         $this->assertNull($unlinked['balance']);
+        $this->assertNull($reports->build($company, $date, $date, 1, null, $turkey)['sections']->sole()['totals']['product_amount']);
         $this->assertEmpty($reports->build($company, $date, $date, 1, 'CON_SALDO')['sections']);
     }
 

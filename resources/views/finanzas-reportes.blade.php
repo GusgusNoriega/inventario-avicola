@@ -86,6 +86,7 @@
       <article class="report-card fin-card">
         <div class="report-card-heading"><span>01</span><div><h2>Ventas por cliente</h2><p>Pesos, aves, javas o bandejas, devoluciones y total vendido, sin zonas.</p></div></div>
         <form method="GET" action="{{ route('finanzas.reportes.pdf', 'ventas-clientes') }}" target="_blank" class="report-form">
+          @include('reports.partials.product-field')
           @include('reports.partials.date-fields')
           @include('reports.partials.form-actions', ['reportType' => 'ventas-clientes'])
         </form>
@@ -95,7 +96,9 @@
         <div class="report-card-heading"><span>02</span><div><h2>Estado de cuenta de cliente</h2><p>Ventas, devoluciones, cobros, saldo anterior y saldo acumulado.</p></div></div>
         <form method="GET" action="{{ route('finanzas.reportes.pdf', 'estado-cliente') }}" target="_blank" class="report-form">
           <label class="fin-field report-wide"><span>Cliente</span><select name="cliente_id" required><option value="">Selecciona un cliente</option>@foreach($clients as $client)<option value="{{ $client->id }}">{{ $client->nombre_razon_social }}</option>@endforeach</select></label>
+          @include('reports.partials.product-field')
           @include('reports.partials.date-fields')
+          <p class="report-form-hint report-wide">Al filtrar, verás el importe del producto y el saldo de cada ticket completo. Los abonos sin aplicar aparecen en «Todos los productos».</p>
           @include('reports.partials.form-actions', ['reportType' => 'estado-cliente'])
         </form>
       </article>
@@ -135,8 +138,9 @@
         <div class="report-card-heading"><span>06</span><div><h2>Cuentas de clientes</h2><p>Deuda anterior, deuda del día o periodo, pagos realizados y deuda actual de todos los clientes.</p></div></div>
         <form method="GET" action="{{ route('finanzas.reportes.pdf', 'deuda-clientes') }}" target="_blank" class="report-form">
           <label class="fin-field report-wide"><span>Moneda</span><select name="moneda" required>@foreach($reportCurrencies as $currency)<option value="{{ $currency }}" @selected($currency === $defaultReportCurrency)>{{ $currency === 'PEN' ? 'Soles (PEN)' : ($currency === 'USD' ? 'Dólares (USD)' : $currency) }}</option>@endforeach</select></label>
+          @include('reports.partials.product-field')
           @include('reports.partials.date-fields')
-          <p class="report-form-hint report-wide">Para consultar un solo día, selecciona la misma fecha en Desde y Hasta.</p>
+          <p class="report-form-hint report-wide">Para consultar un solo día, selecciona la misma fecha en Desde y Hasta. Al filtrar por producto, los pagos y saldos corresponden a los tickets completos.</p>
           @include('reports.partials.form-actions', ['reportType' => 'deuda-clientes'])
         </form>
       </article>
@@ -169,9 +173,10 @@
               @endforeach
             </select>
           </label>
+          @include('reports.partials.product-field', ['reportProducts' => $retailProducts])
           <label class="fin-field"><span>Desde</span><input type="date" name="desde" value="{{ $retailOperatingDate }}" required></label>
           <label class="fin-field"><span>Hasta</span><input type="date" name="hasta" value="{{ $retailOperatingDate }}" required></label>
-          <p class="report-form-hint report-wide">«Con saldo» reúne pagos parciales y pendientes. «Todos los estados» incluye las devoluciones por separado.</p>
+          <p class="report-form-hint report-wide">«Con saldo» reúne pagos parciales y pendientes. «Todos los estados» incluye las devoluciones por separado. El estado de pago corresponde al ticket completo.</p>
           @include('reports.partials.form-actions', ['reportType' => 'despachos-minoristas', 'showImage' => false])
         </form>
       </article>
