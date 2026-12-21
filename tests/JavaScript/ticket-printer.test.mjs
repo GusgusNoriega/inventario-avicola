@@ -51,6 +51,38 @@ test("el ticket mayorista usa tipografia grande y muestra el camion y chofer sel
   assert.doesNotMatch(html, /RESUMEN MONETARIO|TOTAL TICKET/);
 });
 
+test("la reimpresión de pavo en Mayorista 1 conserva la tarifa del ticket", () => {
+  const html = compactHtml(buildWeightControlTicketHtml({
+    channel: "MAYORISTA",
+    sourceModule: null,
+    operationType: "DESPACHO",
+    totalAmount: null,
+    records: [{
+      typeCode: "PAVO", grossWeight: 19, tareWeight: 9, netWeight: 10,
+      priceKg: 14.2575, amount: 142.58
+    }]
+  }));
+
+  assert.match(html, /PRECIO\/KG PAVO<\/span> <span>S\/ 14\.2575<\/span>/);
+  assert.match(html, /TOTAL PAVO<\/span> <span>S\/ 142\.58<\/span>/);
+});
+
+test("el bloque de pavo solo aparece en despachos de Mayorista 1 con precio", () => {
+  const turkey = { typeCode: "PAVO", netWeight: 10, priceKg: 15, amount: 150 };
+  const ticket = { channel: "MAYORISTA", operationType: "DESPACHO", records: [turkey] };
+  for (const changes of [
+    { records: [{ ...turkey, typeCode: "PV" }] },
+    { records: [{ ...turkey, priceKg: null, amount: null }] },
+    { operationType: "DEVOLUCION" },
+    { sourceModule: "MODULO_RECEPCION_POLLO_VIVO" },
+    { sourceModule: "MODULO_DESPACHO_MAYORISTA_2" },
+    { channel: "MINORISTA" }
+  ]) {
+    const html = buildWeightControlTicketHtml({ ...ticket, ...changes });
+    assert.doesNotMatch(html, /PRECIO\/KG PAVO|TOTAL PAVO/);
+  }
+});
+
 test("el ticket de Mayorista 2 reimprime lectura, merma y pesos calculados sin alterar Mayorista 1", () => {
   const html = compactHtml(buildWeightControlTicketHtml({
     code: "M2-20260814-001",

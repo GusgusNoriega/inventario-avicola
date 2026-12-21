@@ -168,6 +168,8 @@ export function wholesalePrintData(ticket) {
   const codes = { POLLO_VIVO: "PV", POLLO_MUERTO: "PM", POLLO_PELADO: "PP", POLLO_BENEFICIADO: "PB" };
   return {
     code: ticket.code,
+    channel: "MAYORISTA",
+    sourceModule: ticket.source_module,
     operationType: ticket.operation_type,
     destinationName: ticket.destination.name,
     ticketTitle: ticket.ticket_title,
@@ -180,7 +182,9 @@ export function wholesalePrintData(ticket) {
       cages: row.cage_count,
       grossWeight: row.gross_weight_kg,
       tareWeight: row.tare_weight_kg,
-      netWeight: row.net_weight_kg
+      netWeight: row.net_weight_kg,
+      priceKg: row.price_kg,
+      amount: row.amount
     }))
   };
 }

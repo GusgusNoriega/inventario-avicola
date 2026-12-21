@@ -6,6 +6,7 @@ use App\Models\Permission;
 use App\Models\Pesada;
 use App\Models\Role;
 use App\Models\TicketDespacho;
+use App\Models\TipoJava;
 use App\Models\TipoPollo;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -511,6 +512,51 @@ class DispatchTicketApiTest extends TestCase
         $this->assertDatabaseHas('auditoria_eventos', ['accion' => 'BLOQUEAR_IMPRESION', 'entidad_id' => $saved['id']]);
     }
 
+    public function test_wholesale_print_and_reprint_only_expose_the_turkey_sale_in_a_mixed_ticket(): void
+    {
+        $this->user->roles()->firstOrFail()->permissions()->attach(
+            Permission::query()->where('codigo', 'PESADAS_GESTIONAR')->firstOrFail()
+        );
+        $client = $this->partyPayload('Cliente destino', '20111111111', [8.5, 9.5, 10.5]);
+        $client['precios'][TipoPollo::TURKEY] = 12.50;
+        $this->putJson("/api/v1/clientes/{$this->clientId}", $client)->assertOk();
+
+        $payload = $this->ticketPayload();
+        $payload['weighings'][1] = [
+            ...$payload['weighings'][1],
+            'chicken_type_code' => TipoPollo::TURKEY,
+            'cage_type_code' => TipoJava::TURKEY_CAGE_CODE,
+            'read_weight_kg' => 20.01,
+            'gross_weight_kg' => 20.01,
+        ];
+        $payload['weighings'][] = [...$payload['weighings'][1], 'local_id' => 3];
+        $url = '/api/v1/operacion/tickets';
+        $saved = $this->postJson($url, $payload)->assertCreated()->json('data');
+        $ticketUrl = $url.'/'.$saved['id'];
+        $this->assertDatabaseHas('comprobante_detalles', [
+            'tipo_pollo_id' => TipoPollo::query()->where('codigo', TipoPollo::TURKEY)->value('id'),
+            'subtotal' => 275.26,
+        ]);
+
+        $this->postJson($ticketUrl.'/impresion', ['draft_id' => $payload['draft_id']])
+            ->assertOk()
+            ->assertJsonMissingPath('data.weighings.0.price_kg')
+            ->assertJsonMissingPath('data.weighings.0.amount')
+            ->assertJsonPath('data.weighings.1.net_weight_kg', 11.01)
+            ->assertJsonPath('data.weighings.1.price_kg', 12.5)
+            ->assertJsonPath('data.weighings.1.amount', 137.63)
+            ->assertJsonPath('data.weighings.2.amount', 137.63);
+
+        $this->getJson($ticketUrl.'/pesadas')->assertOk()
+            ->assertJsonPath('data.ticket.prices', [])
+            ->assertJsonPath('data.ticket.summary.amount', null)
+            ->assertJsonPath('data.ticket.weighings.0.price_kg', null)
+            ->assertJsonPath('data.ticket.weighings.0.amount', null)
+            ->assertJsonPath('data.ticket.weighings.1.price_kg', 12.5)
+            ->assertJsonPath('data.ticket.weighings.1.amount', 137.63)
+            ->assertJsonPath('data.ticket.weighings.2.amount', 137.63);
+    }
+
     public function test_return_code_remains_reserved_after_changing_the_operating_day(): void
     {
         $url = '/api/v1/operacion/tickets';
@@ -603,6 +649,25 @@ class DispatchTicketApiTest extends TestCase
         $this->assertDatabaseCount('listas_precios', 3);
         $this->assertDatabaseCount('precios_historial', 9);
         $this->assertDatabaseCount('ticket_precios', 0);
+    }
+
+    public function test_wholesale_turkey_transfer_to_a_warehouse_prints_without_a_sale_price(): void
+    {
+        $payload = $this->ticketPayload();
+        $payload['destination'] = ['type' => 'ALMACEN', 'id' => $this->warehouseId];
+        $payload['weighings'] = [[
+            ...$payload['weighings'][0],
+            'chicken_type_code' => TipoPollo::TURKEY,
+            'cage_type_code' => TipoJava::TURKEY_CAGE_CODE,
+        ]];
+        $url = '/api/v1/operacion/tickets';
+        $id = $this->postJson($url, $payload)->assertCreated()->json('data.id');
+        $this->postJson($url.'/'.$id.'/impresion', ['draft_id' => $payload['draft_id']])
+            ->assertOk()
+            ->assertJsonPath('data.weighings.0.chicken_type_code', TipoPollo::TURKEY)
+            ->assertJsonPath('data.weighings.0.net_weight_kg', 12)
+            ->assertJsonMissingPath('data.weighings.0.price_kg')
+            ->assertJsonMissingPath('data.weighings.0.amount');
     }
 
     public function test_return_ticket_freezes_live_chicken_price_and_tracks_dead_condition(): void
@@ -809,14 +874,16 @@ class DispatchTicketApiTest extends TestCase
             ->assertJsonPath('data.branch.id', $this->branchId)
             ->assertJsonPath('data.warehouses.0.id', $this->warehouseId)
             ->assertJsonPath('data.warehouses.0.code', 'ALMACEN_1')
-            ->assertJsonCount(3, 'data.cage_types')
-            ->assertJsonPath('data.cage_types.0.code', 'JAVA_700')
-            ->assertJsonPath('data.cage_types.0.weight_kg', 7)
-            ->assertJsonPath('data.cage_types.1.code', 'JAVA_690')
-            ->assertJsonPath('data.cage_types.1.weight_kg', 6.9)
-            ->assertJsonPath('data.cage_types.2.code', 'JAVA_680')
-            ->assertJsonPath('data.cage_types.2.name', 'Java 6.80 kg')
-            ->assertJsonPath('data.cage_types.2.weight_kg', 6.8)
+            ->assertJsonCount(4, 'data.cage_types')
+            ->assertJsonPath('data.cage_types.0.code', TipoJava::TURKEY_CAGE_CODE)
+            ->assertJsonPath('data.cage_types.0.weight_kg', 9)
+            ->assertJsonPath('data.cage_types.1.code', 'JAVA_700')
+            ->assertJsonPath('data.cage_types.1.weight_kg', 7)
+            ->assertJsonPath('data.cage_types.2.code', 'JAVA_690')
+            ->assertJsonPath('data.cage_types.2.weight_kg', 6.9)
+            ->assertJsonPath('data.cage_types.3.code', 'JAVA_680')
+            ->assertJsonPath('data.cage_types.3.name', 'Java 6.80 kg')
+            ->assertJsonPath('data.cage_types.3.weight_kg', 6.8)
             ->assertJsonPath('data.delivery_drivers.0.id', $this->deliveryDriverId)
             ->assertJsonPath('data.delivery_drivers.0.name', 'CHOFER DE REPARTO')
             ->assertJsonMissingPath('data.general_prices');
@@ -826,6 +893,7 @@ class DispatchTicketApiTest extends TestCase
                 TipoPollo::CHICKEN_LIVE,
                 TipoPollo::CHICKEN_DRESSED,
                 TipoPollo::CHICKEN_PROCESSED,
+                TipoPollo::TURKEY,
             ],
             collect($response->json('data.chicken_types'))->pluck('code')->all(),
         );

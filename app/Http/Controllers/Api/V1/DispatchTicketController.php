@@ -5,8 +5,9 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Operation\StoreDispatchTicketRequest;
 use App\Models\TicketDespacho;
-use App\Services\DispatchTicketService;
+use App\Models\TipoPollo;
 use App\Services\DispatchTicketIntegrity;
+use App\Services\DispatchTicketService;
 use App\Services\OperationContextService;
 use App\Services\TicketMessageService;
 use App\Services\TicketTitleService;
@@ -72,6 +73,13 @@ class DispatchTicketController extends Controller
         string $ticketTitle,
         ?string $ticketMessage
     ): array {
+        $turkey = $ticket->isMainWholesaleSale()
+            ? $ticket->pesadas->firstWhere('tipoPollo.codigo', TipoPollo::TURKEY)
+            : null;
+        $turkeyPrice = $turkey
+            ? $ticket->precios()->where('tipo_pollo_id', $turkey->tipo_pollo_id)->value('precio_kg')
+            : null;
+
         return [
             'id' => $ticket->id,
             'draft_id' => $ticket->referencia_externa,
@@ -118,6 +126,10 @@ class DispatchTicketController extends Controller
                     'gross_weight_kg' => (float) $weighing->peso_bruto_kg,
                     'tare_weight_kg' => (float) $weighing->tara_total_kg,
                     'net_weight_kg' => (float) $weighing->peso_neto_kg,
+                    ...($weighing->tipoPollo->codigo === TipoPollo::TURKEY && $turkeyPrice !== null ? [
+                        'price_kg' => (float) $turkeyPrice,
+                        'amount' => round((float) $weighing->peso_neto_kg * (float) $turkeyPrice, 2),
+                    ] : []),
                     'chicken_condition' => $weighing->condicion_pollo,
                     'chicken_sex' => $weighing->sexo,
                 ])

@@ -4,7 +4,7 @@ import { apiRequest } from "./api-client.js";
 import { printWeightControlTicket } from "./ticket-printer.js";
 import { newestRecordsFirst } from "./record-order.js";
 
-import { claimDispatchStation, confirmNewDraft, matchesWholesaleTicket, wholesalePrintData, wholesaleTicketMismatch } from "./dispatch-integrity.js?v=mayorista-1-verificacion-1";
+import { claimDispatchStation, confirmNewDraft, matchesWholesaleTicket, wholesalePrintData, wholesaleTicketMismatch } from "./dispatch-integrity.js?v=mayorista-1-verificacion-2";
 
 const ownsDispatchStation = await claimDispatchStation("mayorista");
 const LEGACY_STORAGE_KEY = STORAGE_KEY;

@@ -1028,6 +1028,10 @@ class TicketWeighingManagementController extends Controller
             ],
             'weighings' => $records->map(function (Pesada $record) use ($ticket, $usesSalePrices, $usesWholesaleTwoVariants, $pricesByType, $timezone): array {
                 $frozenPrice = $pricesByType->get($record->tipo_pollo_id);
+                $showPrice = $frozenPrice && (
+                    $usesSalePrices
+                    || ($record->tipoPollo?->codigo === TipoPollo::TURKEY && $ticket->isMainWholesaleSale())
+                );
 
                 return [
                     'id' => $record->id,
@@ -1095,12 +1099,12 @@ class TicketWeighingManagementController extends Controller
                     'gross_weight_kg' => (float) $record->peso_bruto_kg,
                     'tare_weight_kg' => (float) $record->tara_total_kg,
                     'net_weight_kg' => (float) $record->peso_neto_kg,
-                    'price_kg' => $usesSalePrices && $frozenPrice ? (float) $frozenPrice->precio_kg : null,
+                    'price_kg' => $showPrice ? (float) $frozenPrice->precio_kg : null,
                     'price_origin' => $usesSalePrices && $frozenPrice ? $frozenPrice->origen_precio : null,
                     'price_history_id' => $usesSalePrices && $frozenPrice
                         ? $frozenPrice->precio_historial_id
                         : null,
-                    'amount' => $usesSalePrices && $frozenPrice
+                    'amount' => $showPrice
                         ? $this->signedAmount(
                             $ticket,
                             (float) $record->peso_neto_kg,

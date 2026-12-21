@@ -140,6 +140,14 @@ class TicketDespacho extends Model
         return $this->hasOne(RecepcionPolloVivoTicket::class, 'ticket_despacho_id');
     }
 
+    public function isMainWholesaleSale(): bool
+    {
+        return $this->canal === self::CHANNEL_WHOLESALE
+            && $this->modulo_origen === null
+            && $this->tipo_operacion === self::OPERATION_DISPATCH
+            && $this->cliente_destino_id !== null;
+    }
+
     public function resolvedRetailStation(): ?int
     {
         if ($this->canal !== self::CHANNEL_RETAIL) {

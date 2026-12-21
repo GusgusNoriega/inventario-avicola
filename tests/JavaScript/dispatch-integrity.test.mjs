@@ -78,6 +78,23 @@ test("Mayorista 1 registra e imprime dos pesadas con números de orden en texto"
   assert.deepEqual(result.printed[0].records.map((row) => row.netWeight), [92.1, 94]);
 });
 
+test("Mayorista 1 imprime solo el precio y la suma de las pesadas de pavo en un ticket mixto", () => {
+  const turkey = {
+    chicken_type_code: "PAVO", birds_per_cage: 2, cage_count: 1, gross_weight_kg: 20.01,
+    tare_weight_kg: 9, net_weight_kg: 11.01, price_kg: 12.5, amount: 137.63
+  };
+  const data = wholesalePrintData({
+    ...ticket,
+    operation_type: "DESPACHO",
+    weighings: [turkey, { ...ticket.weighings[0], price_kg: 8.5, amount: 107.95 }, turkey]
+  });
+  const html = buildWeightControlTicketHtml(data).replace(/\s+/g, " ");
+  assert.match(html, /PRECIO\/KG PAVO<\/span> <span>S\/ 12\.50<\/span>/);
+  assert.match(html, /TOTAL PAVO<\/span> <span>S\/ 275\.26<\/span>/);
+  assert.deepEqual(html.match(/S\/ [\d.]+/g), ["S/ 12.50", "S/ 275.26"]);
+  assert.match(html, /<td>PV<\/td>.*<td>12\.70<\/td>/);
+});
+
 test("Mayorista 1 conserva la columna y muestra el código y la pesada que difiere", async () => {
   const { truck, context, result, saved } = registrationHarness();
   saved.weighings[1].gross_weight_kg = 130;

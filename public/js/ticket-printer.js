@@ -612,13 +612,19 @@ export function buildWeightControlTicketHtml(ticket, emittedAt = null) {
     return buildRetailWeightControlTicketHtml(ticket, safePrintDate, records, isReturn);
   }
 
+  const isMainWholesaleDispatch = ticket?.channel === "MAYORISTA"
+    && ticket.sourceModule == null
+    && ticket.operationType === "DESPACHO";
+  const turkeySale = isMainWholesaleDispatch
+    ? typeTotals.find((total) => total.typeCode === "PAVO" && total.priceKg > 0)
+    : null;
   const customerKind = ticket?.customerKind === "VENTA_EXTERNA" ? "VENTA EXTERNA" : "CLIENTE REGISTRADO";
   const documentTitle = isRetail
     ? (isReturn ? "DEVOLUCION MINORISTA" : "DESPACHO MINORISTA")
     : (isReturn ? "DEVOLUCION" : "CONTROL DE PESO");
   const rows = records.map((record) => `
     <tr>
-      <td>${escapeTicketHtml(record.typeCode)}</td>
+      <td${isMainWholesaleDispatch && record.typeCode === "PAVO" ? ' class="turkey-type"' : ""}>${escapeTicketHtml(record.typeCode)}</td>
       ${isRetail ? `
         <td class="number">${record.birds}</td>
         <td class="number">${record.netWeight.toFixed(2)}</td>
@@ -850,6 +856,7 @@ export function buildWeightControlTicketHtml(ticket, emittedAt = null) {
     .detail-table th:nth-child(3) { width: 12%; }
     .detail-table th:nth-child(4) { width: 31%; }
     .detail-table th:nth-child(5) { width: 30%; }
+    .detail-table .turkey-type { font-size: 14.5px; }
 
     .retail-detail-table th,
     .retail-detail-table td {
@@ -908,6 +915,22 @@ export function buildWeightControlTicketHtml(ticket, emittedAt = null) {
       font-size: 19px;
       font-weight: 900;
     }
+
+    .turkey-sale {
+      display: block;
+      break-inside: avoid;
+    }
+
+    .turkey-sale p {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0 1mm;
+    }
+
+    .turkey-sale p:first-child {
+      font-size: 16px;
+    }
   </style>
 </head>
 <body class="${isRetail ? "retail-ticket" : "wholesale-ticket"}">
@@ -959,6 +982,19 @@ export function buildWeightControlTicketHtml(ticket, emittedAt = null) {
   </table>
 
   ${wholesaleTwoSaleSummaryHtml}
+
+  ${turkeySale ? `
+    <section class="sale-total turkey-sale">
+      <p>
+        <span>PRECIO/KG PAVO</span>
+        <span>S/ ${turkeySale.priceKg.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</span>
+      </p>
+      <p>
+        <span>TOTAL PAVO</span>
+        <span>${formatTicketMoney(turkeySale.amount)}</span>
+      </p>
+    </section>
+  ` : ""}
 
   ${isRetail ? `
     <p class="sale-total">
