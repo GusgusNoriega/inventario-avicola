@@ -1,0 +1,75 @@
+* { box-sizing: border-box; }
+:root {
+  color-scheme: dark;
+  --line: #2a3c37;
+  --text: #edf7f3;
+  --subtle: #acbdb7;
+  --accent: #7ce2b4;
+  font: 15px/1.45 "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
+  background: #080f0d;
+}
+body, h1, h2, dd, p { margin: 0; }
+main { width: min(1500px, 95%); margin: 30px auto 50px; }
+header, footer, nav, .filters { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+header, footer { justify-content: space-between; }
+header { margin-bottom: 24px; }
+h1 { margin: 10px 0 4px; font-size: clamp(1.6rem, 3vw, 2.2rem); line-height: 1.2; letter-spacing: -.03em; }
+h2 { font-size: 1.18rem; margin-bottom: 4px; }
+p, dt, nav { color: var(--subtle); }
+a { color: var(--accent); text-decoration: none; font-weight: 650; }
+.back:hover { text-decoration: underline; }
+.panel { background: #111c19; border: 1px solid var(--line); border-radius: 14px; margin: 16px 0; overflow: hidden; }
+.filters, .heading, footer, nav { padding: 18px 22px; }
+.filters { align-items: end; }
+.filters label { display: grid; gap: 5px; color: var(--subtle); font-weight: 600; font-size: .9rem; }
+button, .button, input[type=date] {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; border-radius: 9px; padding: 9px 16px; color: var(--text);
+  background: #1b2a26; border: 1px solid #405650; cursor: pointer; font: inherit; font-weight: 650;
+}
+input[type=date] { background: #0a1310; min-width: 165px; font-size: 1rem; }
+button:hover, .button:hover { filter: brightness(1.2); }
+.primary { background: var(--accent); color: #063626; border-color: transparent; }
+.pdf { margin-left: auto; color: var(--accent); border-color: #38855f; }
+svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible { outline: 3px solid #f2cd79; outline-offset: 1px; }
+.metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); }
+.metrics div { background: #111c19; padding: 18px 22px; }
+.metrics div:last-child { background: #15362a; color: var(--accent); }
+dt { font-size: .92rem; }
+dd { margin-top: 3px; font-size: clamp(1.25rem, 2.1vw, 1.75rem); font-weight: 700; }
+.scroll { overflow: auto; max-height: 70vh; }
+table { width: 100%; border-spacing: 0; font-size: .93rem; white-space: nowrap; }
+th, td { padding: 13px 14px; text-align: left; border-top: 1px solid var(--line); }
+thead th { position: sticky; top: 0; z-index: 1; background: #20332c; color: #c0dace; font-size: .86rem; }
+tbody:nth-child(odd) { background: #14231f; }
+tbody:hover { background: #1a3028; }
+tbody tr + tr td { border-color: #22312d; }
+.destination { white-space: normal; min-width: 144px; max-width: 280px; overflow-wrap: anywhere; }
+.num { text-align: right; }
+.num, dd { font-variant-numeric: tabular-nums; }
+.amount { color: var(--accent); font-weight: 700; }
+.amount small { display: block; font-weight: 500; color: #edd292; }
+nav { justify-content: center; border-top: 1px solid var(--line); }
+.empty { padding: 50px 16px; text-align: center; border-top: 1px solid var(--line); }
+.permissions { max-width: 1050px; }
+.permissions td, .permissions th:not(:first-child) { text-align: center; }
+.permissions td { padding: 0; }
+.permissions label { display: grid; place-items: center; min-height: 56px; cursor: pointer; }
+input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); cursor: pointer; }
+footer { border-top: 1px solid var(--line); }
+[role=status] { color: var(--accent); }
+[role=alert] { color: #ffb9af; }
+@media (max-width: 760px) {
+  main { margin-top: 18px; width: 94%; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics div, .filters, .heading, nav, footer { padding: 14px; }
+  .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .pdf, input[type=date] { width: 100%; min-width: 0; padding-inline: 6px; }
+  .permissions th:first-child { white-space: normal; min-width: 125px; position: sticky; left: 0; background: #162820; }
+  dd { overflow-wrap: anywhere; }
+}
+@media (max-width: 380px) {
+  .filters { grid-template-columns: 1fr; }
+}

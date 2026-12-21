@@ -30,6 +30,8 @@ class StoreDispatchTicketRequest extends FormRequest
             ])],
             'general_prices' => ['prohibited'],
             'prices' => ['prohibited'],
+            'manual_prices' => ['sometimes', 'array:POLLO_VIVO,POLLO_PELADO,PAVO'],
+            'manual_prices.*' => ['required', 'numeric', 'decimal:0,4', 'gt:0', 'max:99999999.9999'],
             'destination' => ['required', 'array:type,id'],
             'destination.type' => ['required', Rule::in(['CLIENTE', 'ALMACEN'])],
             'destination.id' => ['required', 'integer', 'min:1'],
@@ -126,6 +128,9 @@ class StoreDispatchTicketRequest extends FormRequest
     {
         return [
             'weighings.min' => 'El ticket debe contener al menos una pesada.',
+            'manual_prices.array' => 'Revisa los productos con precio manual del ticket.',
+            'manual_prices.*.decimal' => 'El precio por kilo admite hasta cuatro decimales.',
+            'manual_prices.*.gt' => 'El precio por kilo debe ser mayor que cero.',
             'weighings.*.origin.plate.regex' => 'La placa solo puede contener letras, números y guiones.',
             'weighings.*.local_id.distinct' => 'Cada pesada debe tener un identificador local diferente.',
             'delivery.required' => 'Selecciona el camión y el chofer que realizarán la entrega.',

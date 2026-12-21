@@ -49,6 +49,13 @@ class TerceroResource extends JsonResource
             'updatedAt' => $this->updated_at?->toISOString(),
         ];
 
+        if ($request->route('wholesale_one_directory')) {
+            unset($data['pricesKg']);
+            if ($role === TerceroRole::CLIENT) {
+                $data['dispatch_prices'] = (object) ($this->getAttribute('_dispatch_prices') ?? []);
+            }
+        }
+
         if ($role === TerceroRole::PROVIDER) {
             $data['vehicles'] = $this->relationLoaded('vehiculosProveedor')
                 ? $this->vehiculosProveedor

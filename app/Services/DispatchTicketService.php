@@ -43,6 +43,23 @@ class DispatchTicketService
             DB::table('empresas')->where('id', $companyId)->lockForUpdate()->first(['id']);
             $isMainWholesale = $this->sourceModule() === null;
             $operationType = $this->operationType($data['operation_type'] ?? null);
+            $overrides = $isMainWholesale ? ($data['manual_prices'] ?? []) : [];
+            if ($overrides) {
+                $codes = array_keys($overrides);
+                if ($operationType !== TicketDespacho::OPERATION_DISPATCH
+                    || $data['destination']['type'] !== 'CLIENTE'
+                    || array_diff($codes, array_column($data['weighings'], 'chicken_type_code'))) {
+                    throw ValidationException::withMessages([
+                        'manual_prices' => 'Solo se puede asignar precio a productos despachados a un cliente en este ticket.',
+                    ]);
+                }
+
+                if (array_diff($codes, WholesalePriceAccess::allowed($actor)->pluck('codigo')->all())) {
+                    throw ValidationException::withMessages([
+                        'manual_prices' => 'No tienes permiso para cambiar uno de los precios. Revisa las pesadas del ticket.',
+                    ]);
+                }
+            }
             $existing = TicketDespacho::query()
                 ->where('referencia_externa', $data['draft_id'])
                 ->lockForUpdate()
@@ -164,9 +181,16 @@ class DispatchTicketService
             $ticketPrices = $this->registrationPrices(
                 $companyId,
                 $destination['client_id'],
-                $types,
+                $overrides ? $types->reject(fn (TipoPollo $type) => isset($overrides[$type->codigo])) : $types,
                 $data,
             );
+            foreach ($overrides as $code => $price) {
+                $ticketPrices[$types->get($code)->id] = [
+                    'history_id' => null,
+                    'price_kg' => bcadd((string) $price, '0', 4),
+                    'source' => 'MANUAL',
+                ];
+            }
 
             foreach ($ticketPrices as $typeId => $price) {
                 TicketPrecio::query()->create([

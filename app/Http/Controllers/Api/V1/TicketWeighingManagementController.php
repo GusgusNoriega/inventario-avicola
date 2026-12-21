@@ -11,6 +11,7 @@ use App\Models\TicketDespacho;
 use App\Models\TicketPrecio;
 use App\Models\TipoJava;
 use App\Models\TipoPollo;
+use App\Models\User;
 use App\Services\FinancialAuditService;
 use App\Services\FinancialObligationService;
 use App\Services\JavaControlService;
@@ -18,6 +19,7 @@ use App\Services\LiveChickenReceptionTicketInventoryService;
 use App\Services\OperationContextService;
 use App\Services\TicketMessageService;
 use App\Services\TicketTitleService;
+use App\Services\WholesalePriceAccess;
 use App\Services\WholesaleTwoWeightAdjustmentService;
 use App\Support\WholesaleTwoChickenVariant;
 use Carbon\CarbonImmutable;
@@ -162,7 +164,7 @@ class TicketWeighingManagementController extends Controller
                     $selected,
                     $branch->zona_horaria,
                     $currentOperatingDate,
-                    $isAdministrator,
+                    $request->user(),
                     $allowHistoricalEditing
                 ),
                 'catalogs' => $this->catalogsFor($selected, (int) $branch->empresa_id),
@@ -249,7 +251,7 @@ class TicketWeighingManagementController extends Controller
                 $selected,
                 $branch->zona_horaria,
                 $currentOperatingDate,
-                $request->user()?->isAdministrator() === true
+                $request->user()
             )],
         ]);
     }
@@ -769,7 +771,7 @@ class TicketWeighingManagementController extends Controller
                 $selected,
                 $branch->zona_horaria,
                 $currentOperatingDate,
-                $request->user()?->isAdministrator() === true,
+                $request->user(),
                 $allowHistoricalEditing
             )],
         ]);
@@ -863,7 +865,7 @@ class TicketWeighingManagementController extends Controller
                 $selected,
                 $branch->zona_horaria,
                 $currentOperatingDate,
-                $request->user()?->isAdministrator() === true
+                $request->user()
             )],
         ]);
     }
@@ -936,7 +938,7 @@ class TicketWeighingManagementController extends Controller
         TicketDespacho $ticket,
         string $timezone,
         string $currentOperatingDate,
-        bool $isAdministrator = false,
+        ?User $user,
         bool $allowHistoricalEditing = false,
     ): array {
         $records = $ticket->pesadas->where('estado', Pesada::STATUS_ACTIVE)->values();
@@ -951,6 +953,9 @@ class TicketWeighingManagementController extends Controller
             || $isRetail
             || $ticket->modulo_origen === TicketDespacho::SOURCE_WHOLESALE_TWO;
         $pricesByType = $ticket->precios->keyBy('tipo_pollo_id');
+        $visibleProducts = ! $usesSalePrices && $ticket->isMainWholesaleSale()
+            ? WholesalePriceAccess::allowed($user)
+            : collect();
         $amount = $records->sum(function (Pesada $record) use ($ticket, $pricesByType): float {
             $price = $pricesByType->get($record->tipo_pollo_id);
 
@@ -970,7 +975,7 @@ class TicketWeighingManagementController extends Controller
             'editable' => $editable,
             'delivery_editable' => $deliveryEditable,
             'delivery_assignment_deferred' => (bool) $ticket->asignacion_transporte_posterior,
-            'can_void' => $isAdministrator
+            'can_void' => $user?->isAdministrator() === true
                 && $ticket->estado === TicketDespacho::STATUS_CLOSED,
             'edit_restriction' => $editable
                 ? null
@@ -1026,12 +1031,9 @@ class TicketWeighingManagementController extends Controller
                 'net_weight_kg' => round((float) $records->sum('peso_neto_kg'), 3),
                 'amount' => $usesSalePrices ? round((float) $amount, 2) : null,
             ],
-            'weighings' => $records->map(function (Pesada $record) use ($ticket, $usesSalePrices, $usesWholesaleTwoVariants, $pricesByType, $timezone): array {
+            'weighings' => $records->map(function (Pesada $record) use ($ticket, $usesSalePrices, $usesWholesaleTwoVariants, $pricesByType, $visibleProducts, $timezone): array {
                 $frozenPrice = $pricesByType->get($record->tipo_pollo_id);
-                $showPrice = $frozenPrice && (
-                    $usesSalePrices
-                    || ($record->tipoPollo?->codigo === TipoPollo::TURKEY && $ticket->isMainWholesaleSale())
-                );
+                $showPrice = $frozenPrice && ($usesSalePrices || $visibleProducts->has($record->tipo_pollo_id));
 
                 return [
                     'id' => $record->id,

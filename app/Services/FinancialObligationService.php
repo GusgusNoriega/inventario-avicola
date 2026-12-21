@@ -8,6 +8,7 @@ use App\Models\Tercero;
 use App\Models\TicketDespacho;
 use App\Models\TipoPollo;
 use App\Models\User;
+use App\Support\FinancialMoney;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -48,7 +49,7 @@ class FinancialObligationService
         $total = $rows->reduce(
             fn (string $sum, array $row): string => bcadd(
                 $sum,
-                $this->moneyProduct(number_format((float) $row['net_weight_kg'], 3, '.', ''), $priceKg),
+                FinancialMoney::weighingAmount(number_format((float) $row['net_weight_kg'], 3, '.', ''), $priceKg),
                 2,
             ),
             '0.00',
@@ -227,7 +228,7 @@ class FinancialObligationService
                 foreach ($typeRecords as $record) {
                     $subtotal = bcadd(
                         $subtotal,
-                        $this->moneyProduct((string) $record->peso_neto_kg, $priceKg),
+                        FinancialMoney::weighingAmount((string) $record->peso_neto_kg, $priceKg),
                         2
                     );
                 }
@@ -514,11 +515,6 @@ class FinancialObligationService
     private function companyCurrency(int $companyId): string
     {
         return (string) (DB::table('empresas')->where('id', $companyId)->value('moneda') ?: 'PEN');
-    }
-
-    private function moneyProduct(string $quantity, string $unitPrice): string
-    {
-        return bcadd(bcmul($quantity, $unitPrice, 6), '0.005', 2);
     }
 
     /** @param Collection<int, mixed> $values */

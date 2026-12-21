@@ -86,13 +86,34 @@ test("Mayorista 1 imprime solo el precio y la suma de las pesadas de pavo en un 
   const data = wholesalePrintData({
     ...ticket,
     operation_type: "DESPACHO",
-    weighings: [turkey, { ...ticket.weighings[0], price_kg: 8.5, amount: 107.95 }, turkey]
+    weighings: [turkey, ticket.weighings[0], turkey]
   });
   const html = buildWeightControlTicketHtml(data).replace(/\s+/g, " ");
   assert.match(html, /PRECIO\/KG PAVO<\/span> <span>S\/ 12\.50<\/span>/);
   assert.match(html, /TOTAL PAVO<\/span> <span>S\/ 275\.26<\/span>/);
   assert.deepEqual(html.match(/S\/ [\d.]+/g), ["S/ 12.50", "S/ 275.26"]);
   assert.match(html, /<td>PV<\/td>.*<td>12\.70<\/td>/);
+});
+
+test("el ticket de Mayorista 1 suma solo los productos autorizados y descarta totales externos", () => {
+  const data = wholesalePrintData({
+    ...ticket, operation_type: "DESPACHO",
+    weighings: [
+      { ...ticket.weighings[0], price_kg: 8.5, amount: 107.95 },
+      { ...ticket.weighings[0], chicken_type_code: "PAVO", price_kg: 10.1234, amount: 128.57 },
+      { ...ticket.weighings[0], chicken_type_code: "POLLO_PELADO" }
+    ]
+  });
+  data.totalAmount = 345.67;
+  const partial = buildWeightControlTicketHtml(data).replace(/\s+/g, " ");
+  assert.match(partial, /PRECIO\/KG PV<\/span> <span>S\/ 8\.50/);
+  assert.match(partial, /PRECIO\/KG PAVO<\/span> <span>S\/ 10\.1234/);
+  assert.match(partial, /SUBTOTAL VISIBLE<\/span> <span>S\/ 236\.52/);
+  assert.doesNotMatch(partial, /345\.67|TOTAL TICKET|PRECIO\/KG PP/);
+  data.records.pop();
+  const all = buildWeightControlTicketHtml(data).replace(/\s+/g, " ");
+  assert.match(all, /TOTAL TICKET<\/span> <span>S\/ 236\.52/);
+  assert.doesNotMatch(all, /345\.67|SUBTOTAL VISIBLE/);
 });
 
 test("Mayorista 1 conserva la columna y muestra el código y la pesada que difiere", async () => {

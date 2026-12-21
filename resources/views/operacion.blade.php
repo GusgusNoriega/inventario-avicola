@@ -463,7 +463,7 @@
         </div>
       </div>
 
-      <form id="itemEditForm" class="item-form" novalidate>
+      <form id="itemEditForm" class="item-form" data-operator-id="{{ auth()->id() }}" novalidate>
         <div class="item-form-grid">
           <label class="field">
             Tipo de pollo
@@ -525,6 +525,12 @@
             </select>
             <small id="editTruckPlateHelp" class="field-help">Selecciona una placa activa asignada al proveedor.</small>
           </label>
+
+            <label id="editPriceField" class="field" hidden>
+              Precio por kg (S/)
+              <input id="editPrice" type="number" min="0.0001" max="99999999.9999" step="0.0001" required readonly disabled inputmode="none" data-keypad-label="Precio por kg (S/)">
+              <small class="field-help">Para todas las pesadas de este producto en el ticket.</small>
+            </label>
         </div>
 
         <p id="itemFormMessage" class="item-form-message" role="status" aria-live="polite"></p>

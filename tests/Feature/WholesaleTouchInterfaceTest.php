@@ -60,7 +60,8 @@ class WholesaleTouchInterfaceTest extends TestCase
         }
 
         $numericInputs = $xpath->query('//input[translate(@type, "NUMBER", "number") = "number"]');
-        $this->assertCount(10, $numericInputs);
+        $this->assertCount(11, $numericInputs);
+        $this->assertCount(1, $xpath->query('//form[@id="itemEditForm"]//label[@hidden]/input[@id="editPrice" and @disabled and @step="0.0001"]'));
 
         foreach ($numericInputs as $input) {
             $this->assertTrue($input->hasAttribute('readonly'), "{$input->getAttribute('id')} debe ser readonly.");

@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Operation\StoreDispatchTicketRequest;
 use App\Models\TicketDespacho;
-use App\Models\TipoPollo;
+use App\Models\User;
 use App\Services\DispatchTicketIntegrity;
 use App\Services\DispatchTicketService;
 use App\Services\OperationContextService;
 use App\Services\TicketMessageService;
 use App\Services\TicketTitleService;
+use App\Services\WholesalePriceAccess;
+use App\Support\FinancialMoney;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -43,6 +45,7 @@ class DispatchTicketController extends Controller
             'already_registered' => $result['already_registered'],
             'data' => $this->formatTicket(
                 $result['ticket'],
+                $request->user(),
                 $this->ticketTitles->current($companyId),
                 $this->ticketMessages->current($companyId)
             ),
@@ -61,7 +64,7 @@ class DispatchTicketController extends Controller
         );
 
         return response()->json(['data' => $this->formatTicket(
-            $saved, $this->ticketTitles->current($companyId), $this->ticketMessages->current($companyId)
+            $saved, $request->user(), $this->ticketTitles->current($companyId), $this->ticketMessages->current($companyId)
         )]);
     }
 
@@ -70,15 +73,14 @@ class DispatchTicketController extends Controller
      */
     private function formatTicket(
         TicketDespacho $ticket,
+        ?User $user,
         string $ticketTitle,
         ?string $ticketMessage
     ): array {
-        $turkey = $ticket->isMainWholesaleSale()
-            ? $ticket->pesadas->firstWhere('tipoPollo.codigo', TipoPollo::TURKEY)
-            : null;
-        $turkeyPrice = $turkey
-            ? $ticket->precios()->where('tipo_pollo_id', $turkey->tipo_pollo_id)->value('precio_kg')
-            : null;
+        $prices = $ticket->isMainWholesaleSale()
+            ? $ticket->precios()->whereIn('tipo_pollo_id', WholesalePriceAccess::allowed($user)->keys())
+                ->pluck('precio_kg', 'tipo_pollo_id')
+            : collect();
 
         return [
             'id' => $ticket->id,
@@ -126,9 +128,11 @@ class DispatchTicketController extends Controller
                     'gross_weight_kg' => (float) $weighing->peso_bruto_kg,
                     'tare_weight_kg' => (float) $weighing->tara_total_kg,
                     'net_weight_kg' => (float) $weighing->peso_neto_kg,
-                    ...($weighing->tipoPollo->codigo === TipoPollo::TURKEY && $turkeyPrice !== null ? [
-                        'price_kg' => (float) $turkeyPrice,
-                        'amount' => round((float) $weighing->peso_neto_kg * (float) $turkeyPrice, 2),
+                    ...($prices->has($weighing->tipo_pollo_id) ? [
+                        'price_kg' => (float) $prices[$weighing->tipo_pollo_id],
+                        'amount' => (float) FinancialMoney::weighingAmount(
+                            $weighing->peso_neto_kg, $prices[$weighing->tipo_pollo_id]
+                        ),
                     ] : []),
                     'chicken_condition' => $weighing->condicion_pollo,
                     'chicken_sex' => $weighing->sexo,

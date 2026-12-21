@@ -26,6 +26,7 @@ class StoreWholesaleTwoDispatchTicketRequest extends StoreDispatchTicketRequest
     public function rules(): array
     {
         $rules = parent::rules();
+        unset($rules['manual_prices.*']);
         $rules['weighings.*'] = [
             'required',
             'array:local_id,chicken_type_code,chicken_condition,chicken_sex,chicken_variant_code,cage_type_code,origin,weight_source,scale_reading,birds_per_cage,cage_count,read_weight_kg,gross_weight_kg,weighed_at',

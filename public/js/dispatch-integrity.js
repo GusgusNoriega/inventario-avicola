@@ -151,6 +151,10 @@ export function wholesaleTicketMismatch(ticket, payload, cages) {
     if (row.chicken_type_code !== sent.chicken_type_code || row.chicken_condition !== sent.chicken_condition) {
       return `El tipo o la condición del pollo no coincide en la pesada ${i + 1}.`;
     }
+    const manualPrice = payload.manual_prices?.[sent.chicken_type_code];
+    if (manualPrice !== undefined && Number(row.price_kg) !== Number(manualPrice)) {
+      return `El precio del producto no coincide en la pesada ${i + 1}.`;
+    }
     if (row.birds_per_cage !== sent.birds_per_cage || row.cage_count !== sent.cage_count) {
       return `La cantidad de aves por java o de javas no coincide en la pesada ${i + 1}.`;
     }

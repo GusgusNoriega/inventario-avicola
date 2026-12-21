@@ -24,6 +24,13 @@ return [
             ],
             'legacy_permissions' => ['DESPACHOS_VER', 'DESPACHOS_CREAR'],
         ],
+        'MODULO_REPORTE_MAYORISTA_1' => [
+            'name' => 'Reporte de despacho mayorista 1',
+            'description' => 'Salidas por ticket y producto, con importes según el rol y descarga en PDF.',
+            'path' => '/despacho-mayorista-1/reporte',
+            'technical_permissions' => [],
+            'legacy_permissions' => [],
+        ],
         'MODULO_RECEPCION_POLLO_VIVO' => [
             'name' => 'Recepción de pollo vivo',
             'description' => 'Entrada diaria de pollo vivo propio o de terceros, con almacenes y despachos directos.',

@@ -22,7 +22,7 @@ class ProductDispatchReportPdf
         $palette = $this->reportPalettes->current($company);
         $html = view($view, [
             'company' => $company,
-            'filterProduct' => $report['product_id'] ? ProductoDespacho::query()
+            'filterProduct' => ! empty($report['product_id']) ? ProductoDespacho::query()
                 ->where('empresa_id', $companyId)->whereKey($report['product_id'])->value('nombre') : null,
             'report' => $report,
             'title' => $title,
@@ -63,14 +63,15 @@ class ProductDispatchReportPdf
         $pdf->render();
         $font = $pdf->getFontMetrics()->getFont('DejaVu Sans', 'normal');
         if (! empty($report['details'])) {
-            // Una tabla HTML de miles de etiquetas puede agotar la memoria de Dompdf.
+            // Dibujar el detalle directamente evita miles de filas HTML en memoria.
             $table = new ProductDispatchWholesalePdfTable(
                 $pdf->getCanvas(), $font, $pdf->getFontMetrics()->getFont('DejaVu Sans', 'bold'), $colors,
             );
             $table->draw($report, $detailTop);
         }
+        $area = ($report['section'] ?? null) === 'wholesale_tickets' ? 'Reporte de salidas' : 'Despacho de productos';
         $pdf->getCanvas()->page_text(
-            36, 568, 'Despacho de productos  |  '.$title.'  |  Página {PAGE_NUM} de {PAGE_COUNT}',
+            36, 568, $area.'  |  '.$title.'  |  Página {PAGE_NUM} de {PAGE_COUNT}',
             $font, 7, $colors['muted_text'],
         );
         if ($report['client'] ?? null) {

@@ -24,14 +24,15 @@ class SystemModuleAvailabilityTest extends TestCase
             ->filter(fn (array $module): bool => (bool) ($module['assignable'] ?? true))
             ->keys();
 
-        $this->assertCount(20, $moduleCodes);
-        $this->assertCount(17, $assignableCodes);
+        $this->assertCount(21, $moduleCodes);
+        $this->assertCount(18, $assignableCodes);
         $this->assertSame(count($moduleCodes), DB::table('modulos_sistema')->count());
         $this->assertSame(0, DB::table('modulos_sistema')->where('activo', false)->count());
 
         $this->artisan('modulos')
             ->expectsOutputToContain('Estado de los módulos del sistema')
             ->expectsOutputToContain('MODULO_PRECIOS_JORNADA')
+            ->expectsOutputToContain('MODULO_REPORTE_MAYORISTA_1')
             ->expectsOutputToContain('MODULO_DESPACHO_PRODUCTOS_2')
             ->expectsOutputToContain('MODULO_LOGO_TICKETS')
             ->expectsOutputToContain('MODULO_INSTALAR_APLICACION')

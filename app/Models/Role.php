@@ -12,6 +12,12 @@ class Role extends Model
 {
     use HasFactory;
 
+    /** @return BelongsToMany<TipoPollo, $this> */
+    public function wholesalePriceProducts(): BelongsToMany
+    {
+        return $this->belongsToMany(TipoPollo::class, 'rol_precios_mayorista', 'rol_id', 'tipo_pollo_id');
+    }
+
     /**
      * @return BelongsToMany<User, $this>
      */

@@ -332,6 +332,7 @@ Route::prefix('v1')->group(function (): void {
             'proveedores' => TerceroRole::PROVIDER,
         ] as $path => $role) {
             Route::get("/operacion/{$path}", [DirectoryController::class, 'index'])
+                ->defaults('wholesale_one_directory', true)
                 ->defaults('directory_role', $role);
         }
     });

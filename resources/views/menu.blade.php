@@ -77,6 +77,21 @@
         </a>
         @endif
 
+        @if ($user->hasModule('MODULO_REPORTE_MAYORISTA_1'))
+        <a class="menu-tile menu-tile-primary" href="{{ route('mayorista.reporte') }}">
+          <span class="menu-tile-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false">
+              <path d="M5 3h10l4 4v14H5zM14 3v5h5M8 17v-3M12 17v-6M16 17v-4"></path>
+            </svg>
+          </span>
+          <span class="menu-tile-text">
+            <strong>Reporte de despacho mayorista 1</strong>
+            <small>Salidas por fecha, ticket y producto</small>
+          </span>
+          <span class="menu-status">Abrir</span>
+        </a>
+        @endif
+
         @if ($user->hasModule('MODULO_RECEPCION_POLLO_VIVO'))
         <a class="menu-tile menu-tile-primary" href="{{ route('recepcion-pollo-vivo.menu') }}">
           <span class="menu-tile-icon" aria-hidden="true">

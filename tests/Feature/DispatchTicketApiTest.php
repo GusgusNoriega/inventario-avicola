@@ -514,6 +514,9 @@ class DispatchTicketApiTest extends TestCase
 
     public function test_wholesale_print_and_reprint_only_expose_the_turkey_sale_in_a_mixed_ticket(): void
     {
+        $this->user->roles()->firstOrFail()->wholesalePriceProducts()->attach(
+            TipoPollo::where('codigo', TipoPollo::TURKEY)->value('id')
+        );
         $this->user->roles()->firstOrFail()->permissions()->attach(
             Permission::query()->where('codigo', 'PESADAS_GESTIONAR')->firstOrFail()
         );
@@ -555,6 +558,171 @@ class DispatchTicketApiTest extends TestCase
             ->assertJsonPath('data.ticket.weighings.1.price_kg', 12.5)
             ->assertJsonPath('data.ticket.weighings.1.amount', 137.63)
             ->assertJsonPath('data.ticket.weighings.2.amount', 137.63);
+    }
+
+    public function test_wholesale_price_change_applies_to_the_product_only_on_this_ticket(): void
+    {
+        $role = $this->user->roles()->firstOrFail();
+        $product = TipoPollo::where('codigo', TipoPollo::CHICKEN_LIVE)->firstOrFail();
+        $role->wholesalePriceProducts()->attach($product);
+        $this->getJson('/api/v1/operacion/clientes')->assertOk()
+            ->assertJsonMissingPath('data.0.pricesKg')
+            ->assertJsonMissingPath('data.0.dispatch_prices.POLLO_PELADO')
+            ->assertJsonPath('data.0.dispatch_prices.POLLO_VIVO', '8.5000');
+        $this->getJson('/api/v1/operacion/proveedores')->assertOk()
+            ->assertJsonMissingPath('data.0.pricesKg')->assertJsonMissingPath('data.0.dispatch_prices');
+
+        $payload = $this->ticketPayload();
+        $payload['weighings'][] = [...$payload['weighings'][0], 'local_id' => 3];
+        $payload['manual_prices'] = ['POLLO_VIVO' => '11.1234'];
+        $url = '/api/v1/operacion/tickets';
+        $ticket = $this->postJson($url, $payload)->assertCreated()
+            ->assertJsonPath('data.weighings.0.price_kg', 11.1234)
+            ->assertJsonMissingPath('data.weighings.1.price_kg')
+            ->assertJsonMissingPath('data.weighings.1.amount')
+            ->assertJsonPath('data.weighings.2.amount', 177.97)
+            ->json('data');
+        $this->assertDatabaseHas('ticket_precios', [
+            'ticket_id' => $ticket['id'], 'tipo_pollo_id' => $product->id, 'precio_kg' => 11.1234,
+            'origen_precio' => 'MANUAL', 'precio_historial_id' => null,
+        ]);
+        $this->assertDatabaseHas('comprobante_detalles', ['tipo_pollo_id' => $product->id, 'subtotal' => 355.94]);
+        $this->assertDatabaseHas('comprobante_detalles', ['precio_kg' => 9.5, 'subtotal' => 124.45]);
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('already_registered', true);
+        $this->postJson($url, $this->ticketPayload())->assertCreated()->assertJsonPath('data.weighings.0.price_kg', 8.5);
+        $role->wholesalePriceProducts()->detach();
+        $this->postJson($url.'/'.$ticket['id'].'/impresion', ['draft_id' => $payload['draft_id']])
+            ->assertOk()->assertJsonMissingPath('data.weighings.0.price_kg')->assertJsonMissingPath('data.weighings.2.amount');
+    }
+
+    public function test_wholesale_manual_prices_are_restricted_on_the_server(): void
+    {
+        $payload = $this->ticketPayload();
+        $payload['manual_prices'] = [TipoPollo::CHICKEN_LIVE => '8.1234'];
+        $url = '/api/v1/operacion/tickets';
+        $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('manual_prices');
+        $this->user->roles()->firstOrFail()->wholesalePriceProducts()->attach(
+            TipoPollo::whereIn('codigo', [TipoPollo::CHICKEN_LIVE, TipoPollo::TURKEY])->pluck('id')
+        );
+        foreach ([0, -1, '0.00001', '100000000', 'x'] as $price) {
+            $this->postJson($url, [...$payload, 'manual_prices' => ['POLLO_VIVO' => $price]])
+                ->assertUnprocessable()->assertJsonValidationErrors('manual_prices.POLLO_VIVO');
+        }
+        $this->postJson($url, [...$payload, 'manual_prices' => ['PAVO' => 10]])
+            ->assertUnprocessable()->assertJsonValidationErrors('manual_prices');
+        $this->postJson($url, [...$payload, 'destination' => ['type' => 'ALMACEN', 'id' => $this->warehouseId]])
+            ->assertUnprocessable()->assertJsonValidationErrors('manual_prices');
+        $this->postJson($url, [...$payload, 'operation_type' => 'DEVOLUCION'])
+            ->assertUnprocessable()->assertJsonValidationErrors('manual_prices');
+        $this->assertDatabaseCount('tickets_despacho', 0);
+    }
+
+    public function test_wholesale_directory_and_ticket_share_the_general_rate_when_client_price_is_missing(): void
+    {
+        $this->createGeneralPrices();
+        $product = TipoPollo::where('codigo', TipoPollo::CHICKEN_LIVE)->firstOrFail();
+        $this->user->roles()->firstOrFail()->wholesalePriceProducts()->attach($product);
+        DB::table('precios_historial')->where('tipo_pollo_id', $product->id)
+            ->whereIn('lista_precio_id', DB::table('listas_precios')->where('tercero_id', $this->clientId)->select('id'))
+            ->update(['vigente_hasta' => now()]);
+        $this->getJson('/api/v1/operacion/clientes')->assertOk()
+            ->assertJsonPath('data.0.dispatch_prices.POLLO_VIVO', '8.7500')
+            ->assertJsonMissingPath('data.0.dispatch_prices.POLLO_PELADO');
+        $this->postJson('/api/v1/operacion/tickets', $this->ticketPayload())->assertCreated()
+            ->assertJsonPath('data.weighings.0.price_kg', 8.75)
+            ->assertJsonMissingPath('data.weighings.1.amount');
+    }
+
+    public function test_wholesale_report_and_pdf_include_only_authorized_prices_and_correct_dates(): void
+    {
+        $url = '/despacho-mayorista-1/reporte';
+        $payload = $this->ticketPayload();
+        $payload['weighings'][] = [...$payload['weighings'][0], 'local_id' => 3];
+        $ticket = $this->postJson('/api/v1/operacion/tickets', $payload)->assertCreated()->json('data');
+        $role = $this->user->roles()->firstOrFail();
+        $this->actingAs($this->user);
+        $this->get($url)->assertForbidden();
+        $this->get($url.'/pdf')->assertForbidden();
+        $role->permissions()->attach(Permission::where('codigo', 'MODULO_REPORTE_MAYORISTA_1')->firstOrFail());
+        $this->get($url)->assertOk()->assertSee($ticket['code'])->assertDontSee('Configurar permisos')
+            ->assertViewHas('report', fn ($report) => $report['summary']['amount'] === null);
+        $role->wholesalePriceProducts()->attach(TipoPollo::where('codigo', TipoPollo::CHICKEN_LIVE)->value('id'));
+        $day = $ticket['operating_date'];
+        $filters = "?desde=$day&hasta=$day";
+        $response = $this->get($url.$filters)->assertOk()->assertSee($ticket['code'])
+            ->assertSee('Pollo vivo')->assertSee('Pollo pelado')->assertSee('S/ 272.00')->assertSee('Parcial')
+            ->assertDontSee('9.50')->assertDontSee('124.45')->assertDontSee('396.45');
+        $data = $response->viewData('report');
+        $detail = $data['details'][$ticket['id']];
+        $this->assertSame(2, $detail['products'][0]['weighings']);
+        $this->assertNull($detail['products'][1]['price']);
+        $this->assertNull($detail['products'][1]['amount']);
+        $this->assertSame('272.00', $detail['amount']);
+        $pdfData = null;
+        view()->composer('reports.wholesale-dispatch', function ($view) use (&$pdfData): void {
+            $pdfData = $view->getData()['report'];
+        });
+        $this->get($url.'/pdf'.$filters)->assertOk()->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Disposition', 'attachment; filename="despacho-mayorista-1-'.$day.'-'.$day.'.pdf"');
+        $this->assertSame($data['summary'], $pdfData['summary']);
+        $this->assertSame($data['details'], $pdfData['details']);
+        $role->wholesalePriceProducts()->attach(TipoPollo::where('codigo', TipoPollo::CHICKEN_DRESSED)->value('id'));
+        $this->get($url.$filters)->assertOk()->assertSee('S/ 396.45')->assertDontSee('Parcial');
+        $this->get($url.'?desde=2000-01-01')->assertOk()->assertDontSee($ticket['code']);
+        $this->getJson($url.'/pdf?desde=2026-01-02&hasta=2026-01-01')->assertUnprocessable();
+        $this->get($url.'/permisos')->assertForbidden();
+        $this->put($url.'/permisos')->assertForbidden();
+    }
+
+    public function test_wholesale_report_includes_transfers_but_excludes_other_channels_voids_and_returns(): void
+    {
+        $role = $this->user->roles()->firstOrFail();
+        $role->wholesalePriceProducts()->attach(TipoPollo::where('codigo', TipoPollo::CHICKEN_LIVE)->value('id'));
+        $url = '/api/v1/operacion/tickets';
+        $ticket = $this->postJson($url, $this->ticketPayload())->assertCreated()->json('data');
+        $warehouse = $this->postJson($url, [
+            ...$this->ticketPayload(), 'destination' => ['type' => 'ALMACEN', 'id' => $this->warehouseId],
+        ])->assertCreated()->json('data');
+        $role->permissions()->attach(Permission::where('codigo', 'MODULO_REPORTE_MAYORISTA_1')->firstOrFail());
+        $this->actingAs($this->user);
+        $original = TicketDespacho::findOrFail($ticket['id']);
+        foreach ([
+            ['modulo_origen' => TicketDespacho::SOURCE_WHOLESALE_TWO],
+            ['modulo_origen' => TicketDespacho::SOURCE_LIVE_CHICKEN_RECEPTION],
+            ['tipo_operacion' => TicketDespacho::OPERATION_RETURN],
+            ['canal' => TicketDespacho::CHANNEL_RETAIL],
+            ['estado' => TicketDespacho::STATUS_VOIDED],
+        ] as $change) {
+            $copy = $original->replicate()->fill($change);
+            $copy->codigo = 'OTRO-'.Str::random(10);
+            $copy->referencia_externa = Str::uuid();
+            $copy->save();
+            $copy->pesadas()->save($original->pesadas->first()->replicate(['lectura_balanza_id']));
+        }
+        $data = $this->get('/despacho-mayorista-1/reporte')->assertOk()
+            ->assertSee('Almacén principal')->assertDontSee('OTRO-')->viewData('report');
+        $this->assertSame(2, $data['summary']['tickets']);
+        $this->assertSame(136.0, (float) $data['summary']['amount']);
+        $this->assertNull($data['details'][$warehouse['id']]['amount']);
+    }
+
+    public function test_only_an_administrator_can_configure_wholesale_prices_for_the_company(): void
+    {
+        $role = $this->user->roles()->firstOrFail();
+        $admin = Role::create(['empresa_id' => $this->user->empresa_id, 'codigo' => 'ADMINISTRADOR', 'nombre' => 'Administrador']);
+        $this->user->roles()->attach($admin);
+        $other = Role::create(['empresa_id' => User::factory()->create()->empresa_id, 'codigo' => 'OTRO', 'nombre' => 'Rol externo']);
+        $url = '/despacho-mayorista-1/reporte/permisos';
+        $this->actingAs($this->user);
+        $this->get('/despacho-mayorista-1/reporte')->assertOk()->assertSee('Configurar permisos');
+        $this->get($url)->assertOk()->assertSee('Operador')->assertDontSee('Rol externo');
+        $products = TipoPollo::whereIn('codigo', ['POLLO_VIVO', 'PAVO'])->pluck('id')->all();
+        $this->putJson($url, ['roles' => [['id' => $other->id, 'products' => $products]]])->assertUnprocessable();
+        $this->put($url, ['roles' => [['id' => $role->id, 'products' => $products]]])->assertRedirect($url);
+        $this->assertEqualsCanonicalizing($products, $role->wholesalePriceProducts->modelKeys());
+        $this->get($url)->assertOk()->assertSee('checked');
+        $this->put($url, ['roles' => [['id' => $role->id]]])->assertRedirect($url);
+        $this->assertDatabaseCount('rol_precios_mayorista', 0);
     }
 
     public function test_return_code_remains_reserved_after_changing_the_operating_day(): void

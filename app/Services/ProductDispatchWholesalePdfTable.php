@@ -23,23 +23,29 @@ final class ProductDispatchWholesalePdfTable
     public function draw(array $report, ?float $top): void
     {
         $incoming = $report['section'] === 'receipts';
+        $tickets = $report['section'] === 'wholesale_tickets';
         $from = CarbonImmutable::parse($report['period']['from'])->format('d/m/Y');
         $to = CarbonImmutable::parse($report['period']['to'])->format('d/m/Y');
-        $title = ($incoming ? 'Etiquetas recibidas' : 'Etiquetas despachadas').'  ·  '.$from.($to !== $from ? ' al '.$to : '');
+        $section = $tickets ? 'Mayorista 1 · Tickets de despacho' : ($incoming ? 'Etiquetas recibidas' : 'Etiquetas despachadas');
+        $title = $section.'  ·  '.$from.($to !== $from ? ' al '.$to : '');
         $width = $this->canvas->get_width() - 2 * self::MARGIN;
-        $columns = $this->columns($incoming, $width);
+        $columns = $this->columns($incoming, $width, $tickets);
         $bottom = $this->canvas->get_height() - 43;
         $y = $top ?? $bottom;
         $needsHeader = true;
 
         foreach ($report['details'] as $row) {
-            $row['date_time'] = CarbonImmutable::parse($row['date_time'])->format('d/m/Y H:i:s');
-            $row['weight_kg'] = ProductDispatchReportPdf::formatNumber($row['weight_kg'], 3);
-            if ($incoming) {
-                $row['weight_source'] = $row['weight_source'] === 'MANUAL' ? 'Manual' : 'Balanza';
+            if ($tickets) {
+                $row = $this->ticketRow($row);
             } else {
-                $row['code'] .= "\n".($row['truck_reference'] ?: 'Sin referencia');
-                $row['amount'] = $row['currency'].' '.ProductDispatchReportPdf::formatNumber($row['amount'], 2);
+                $row['date_time'] = CarbonImmutable::parse($row['date_time'])->format('d/m/Y H:i:s');
+                $row['weight_kg'] = ProductDispatchReportPdf::formatNumber($row['weight_kg'], 3);
+                if ($incoming) {
+                    $row['weight_source'] = $row['weight_source'] === 'MANUAL' ? 'Manual' : 'Balanza';
+                } else {
+                    $row['code'] .= "\n".($row['truck_reference'] ?: 'Sin referencia');
+                    $row['amount'] = $row['currency'].' '.ProductDispatchReportPdf::formatNumber($row['amount'], 2);
+                }
             }
 
             $cells = [];
@@ -72,9 +78,40 @@ final class ProductDispatchWholesalePdfTable
         }
     }
 
-    private function columns(bool $incoming, float $width): array
+    private function ticketRow(array $ticket): array
     {
-        $fields = [
+        $lines = collect($ticket['products']);
+        $number = ProductDispatchReportPdf::formatNumber(...);
+
+        return [
+            'date_time' => CarbonImmutable::parse($ticket['date'])->format('d/m/Y'),
+            'code' => $ticket['code'],
+            'client' => $ticket['destination'],
+            'product_name' => $lines->implode('name', "\n"),
+            'weighings' => $lines->implode('weighings', "\n"),
+            'birds' => $lines->implode('birds', "\n"),
+            'weight_kg' => $lines->map(fn ($row) => $number($row['kg'], 3))->implode("\n"),
+            'price' => $lines->map(fn ($row) => $row['price'] === null ? '—' : $number($row['price'], 4))->implode("\n"),
+            'amount' => $lines->map(fn ($row) => $row['amount'] === null ? '—' : $number($row['amount'], 2))->implode("\n"),
+            'visible' => $ticket['amount'] === null ? '—'
+                : ($ticket['partial'] ? "Parcial\n" : '').$number($ticket['amount'], 2),
+        ];
+    }
+
+    private function columns(bool $incoming, float $width, bool $tickets): array
+    {
+        $fields = $tickets ? [
+            'date_time' => ['Jornada', 9],
+            'code' => ['Ticket', 12],
+            'client' => ['Destino', 16],
+            'product_name' => ['Producto', 13],
+            'weighings' => ['Pesadas', 6],
+            'birds' => ['Aves', 5],
+            'weight_kg' => ['Neto (kg)', 10],
+            'price' => ['S/ por kg', 9],
+            'amount' => ['Importe S/', 10],
+            'visible' => ['Visible S/', 10],
+        ] : [
             'date_time' => ['Fecha y hora', $incoming ? 16 : 14],
             'code' => $incoming ? ['Recepción', 18] : ['Ticket / Camión', 16],
             'client' => ['Cliente', $incoming ? 0 : 16],
@@ -93,7 +130,7 @@ final class ProductDispatchWholesalePdfTable
             $columns[$field] = [
                 'label' => $label, 'x' => $x, 'width' => $width * $percent / 100,
                 'font' => in_array($field, ['product_name', 'weight_kg'], true) ? $this->bold : $this->font,
-                'right' => in_array($field, ['weight_kg', 'amount'], true),
+                'right' => in_array($field, ['weight_kg', 'amount', 'price', 'weighings', 'birds', 'visible'], true),
                 'color' => $this->colors[$field === 'weight_kg' ? 'primary' : 'body_text'],
             ];
             $x += $columns[$field]['width'];

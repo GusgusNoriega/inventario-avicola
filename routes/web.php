@@ -9,6 +9,7 @@ use App\Http\Controllers\Web\ProductDispatchAccountStatementReportController;
 use App\Http\Controllers\Web\ProductDispatchGeneralReportController;
 use App\Http\Controllers\Web\ProductDispatchWholesaleReportController;
 use App\Http\Controllers\Web\ReportController;
+use App\Http\Controllers\Web\WholesaleDispatchReportController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/login', [WebAuthController::class, 'create'])->name('login');
@@ -41,6 +42,14 @@ Route::middleware(['auth', 'active'])->group(function (): void {
         Route::view('/operacion', 'operacion')
             ->middleware('module:MODULO_DESPACHO_MAYORISTA')
             ->name('operacion');
+
+        Route::prefix('despacho-mayorista-1/reporte')->middleware('module:MODULO_REPORTE_MAYORISTA_1')
+            ->name('mayorista.')->controller(WholesaleDispatchReportController::class)->group(function (): void {
+                Route::get('/', 'index')->name('reporte');
+                Route::get('/pdf', 'pdf')->name('reporte.pdf');
+                Route::get('/permisos', 'permissions')->name('permisos');
+                Route::put('/permisos', 'savePermissions')->name('permisos.guardar');
+            });
 
         Route::middleware('module:MODULO_RECEPCION_POLLO_VIVO')->group(function (): void {
             Route::view('/recepcion-pollo-vivo/menu', 'recepcion-pollo-vivo-menu')

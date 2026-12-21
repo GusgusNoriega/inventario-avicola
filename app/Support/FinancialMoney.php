@@ -8,6 +8,11 @@ final class FinancialMoney
 {
     public const SCALE = 2;
 
+    public static function weighingAmount(string $netKg, string $priceKg): string
+    {
+        return bcadd(bcmul($netKg, $priceKg, 6), '0.005', self::SCALE);
+    }
+
     public static function normalize(mixed $value): string
     {
         if (is_int($value)) {

@@ -285,6 +285,14 @@ class DatabaseSeeder extends Seeder
             $permissions->only($operatorPermissionCodes->all())->pluck('id')
         );
 
+        foreach ([$administrator, $operator] as $role) {
+            if ($role->wasRecentlyCreated) {
+                $role->wholesalePriceProducts()->sync(
+                    DB::table('tipos_pollo')->where('codigo', 'PAVO')->pluck('id')
+                );
+            }
+        }
+
         if (env('ADMIN_EMAIL') && env('ADMIN_PASSWORD')) {
             $user = User::query()->updateOrCreate(
                 ['email' => str(env('ADMIN_EMAIL'))->lower()->toString()],

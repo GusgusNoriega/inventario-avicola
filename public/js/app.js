@@ -2,11 +2,13 @@
 
 import { apiRequest } from "./api-client.js";
 import { printWeightControlTicket } from "./ticket-printer.js";
+import { createWholesalePrices } from "./wholesale-ticket-prices.js";
 import { newestRecordsFirst } from "./record-order.js";
 
-import { claimDispatchStation, confirmNewDraft, matchesWholesaleTicket, wholesalePrintData, wholesaleTicketMismatch } from "./dispatch-integrity.js?v=mayorista-1-verificacion-2";
+import { claimDispatchStation, confirmNewDraft, matchesWholesaleTicket, wholesalePrintData, wholesaleTicketMismatch } from "./dispatch-integrity.js?v=mayorista-1-verificacion-3";
 
 const ownsDispatchStation = await claimDispatchStation("mayorista");
+const ticketPrices = createWholesalePrices(document.getElementById("itemEditForm").dataset.operatorId);
 const LEGACY_STORAGE_KEY = STORAGE_KEY;
 const STORAGE_KEY_PREFIX = "sistema-pollos-state-v2";
 const STORAGE_MIGRATION_KEY = "sistema-pollos-state-v2-migrated-branch";
@@ -372,6 +374,8 @@ const elements = {
   editSexButtons: document.querySelectorAll("[data-edit-sex]"),
   editCrateType: document.getElementById("editCrateType"),
   editWeight: document.getElementById("editWeight"),
+  editPrice: document.getElementById("editPrice"),
+  editPriceField: document.getElementById("editPriceField"),
   editWeightSource: document.getElementById("editWeightSource"),
   editSelectProviderBtn: document.getElementById("editSelectProviderBtn"),
   editSelectedProviderName: document.getElementById("editSelectedProviderName"),
@@ -3108,6 +3112,7 @@ function saveScaleSerialOptions(scaleId) {
 function saveState() {
   if (!ownsDispatchStation()) return false;
   try {
+    ticketPrices.save(state.trucks);
     localStorage.setItem(activeStorageKey, JSON.stringify(state));
     return true;
   } catch (error) {
@@ -3435,8 +3440,25 @@ function loadCurrentDirectoryData() {
 
     refreshClientsFromDirectory();
 
+    if (clientsResult.status === "fulfilled") {
+      const removed = ticketPrices.reconcile(state.trucks, liveDirectoryClients);
+      if (editingContext) {
+        const truck = state.trucks.find((item) => item.id === editingContext.truckId);
+        const code = getTypeMeta(elements.editType.value).apiCode;
+        const hidden = ticketPrices.price(truck, liveDirectoryClients, code) === null;
+        if (hidden !== elements.editPriceField.hidden) {
+          if (keypadContext.targetInput === elements.editPrice) closeNumericPad();
+          renderEditPrice();
+        }
+      }
+      if (removed) {
+        setFormMessage("Cambió el acceso a precios. Se restauraron las tarifas predeterminadas de los productos sin permiso.", true);
+      }
+    }
+
     if (
-      providersResult.status === "rejected"
+      clientsResult.status === "rejected"
+      || providersResult.status === "rejected"
       || catalogResult.status === "rejected"
       || journeyResult.status === "rejected"
     ) {
@@ -7093,6 +7115,11 @@ function buildDispatchTicketPayload(truck, deliverySelection = null) {
     })
   };
 
+  if (!isReturn && !isWarehouseDestination(destination)) {
+    const prices = ticketPrices.manualPrices(truck, liveDirectoryClients);
+    if (Object.keys(prices).length) ticketPayload.manual_prices = prices;
+  }
+
   if (!isReturn && !isInternalClientDestination(destination)) {
     ticketPayload.delivery = {
       vehicle_id: Number(deliverySelection?.vehicleId),
@@ -8195,6 +8222,18 @@ function selectOrigin(originId) {
   setFormMessage(`Origen seleccionado: ${origin.name}.${isWarehouseOrigin(origin) ? " No requiere placa." : ""}`);
 }
 
+function renderEditPrice() {
+  const truck = state.trucks.find((item) => item.id === editingContext?.truckId);
+  const code = getTypeMeta(elements.editType.value).apiCode;
+  const price = ticketPrices.price(truck, liveDirectoryClients, code);
+  elements.editPriceField.hidden = price === null;
+  elements.editPrice.disabled = price === null;
+  elements.editPrice.value = price ? Number(price).toLocaleString("en-US", {
+    useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 4
+  }) : "";
+  editingContext.initialPrice = elements.editPrice.value;
+}
+
 function openCageModal(truckId, cageId) {
   closeTextTouchKeyboard(true, false);
   closeNumericPad();
@@ -8225,6 +8264,7 @@ function openCageModal(truckId, cageId) {
   elements.editType.value = isReturnTicket(truck)
     ? normalizeReturnCondition(cage.chickenCondition)
     : normalizeType(cage.tipo);
+  renderEditPrice();
   const editJavaCount = normalizeJavaCount(cage.cantidadJavas, 1);
   const editBirdsPerJava = normalizeBirdCountPerJava(
     cage.cantidadAvesPorJava ?? cage.cantidadPollosPorJava,
@@ -8276,6 +8316,9 @@ function openCageModal(truckId, cageId) {
 
 function closeItemModal() {
   closeTextTouchKeyboard(true, false);
+  elements.editPrice.value = "";
+  elements.editPrice.disabled = true;
+  elements.editPriceField.hidden = true;
   editingContext = null;
   editSelectedOrigin = null;
   editingChickenSex = DEFAULT_CHICKEN_SEX;
@@ -8407,6 +8450,17 @@ function saveCageChanges(event) {
   if (!isReturn && !warehouseOrigin && !providerVehicle && !historicalPlateUnchanged) {
     setItemFormMessage("Selecciona una placa activa asignada al proveedor.", true);
     return;
+  }
+
+  if (!elements.editPrice.disabled) {
+    const price = elements.editPrice.value;
+    if (!/^\d{1,8}(\.\d{1,4})?$/.test(price) || Number(price) <= 0) {
+      setItemFormMessage("Ingresa un precio por kilo mayor que cero con hasta cuatro decimales.", true);
+      return;
+    }
+    if (price !== editingContext.initialPrice) {
+      ticketPrices.change(truck, liveDirectoryClients, getTypeMeta(type).apiCode, price);
+    }
   }
 
   cage.operationType = getTruckOperationType(truck);
@@ -8776,6 +8830,7 @@ function bindEvents() {
   elements.birdCount.addEventListener("change", () => updateEntryDefaults(true));
   elements.editBirdCount.addEventListener("input", handleEditBirdCountInput);
   elements.editType.addEventListener("change", () => {
+    renderEditPrice();
     const currentCrateTypeId = elements.editCrateType.value;
     if (normalizeType(elements.editType.value) === TURKEY_TYPE_ID) {
       if (currentCrateTypeId !== TURKEY_CRATE_TYPE_ID) {

@@ -93,6 +93,7 @@ class DevelopmentDataCleanupSeeder extends Seeder
         'modulos_sistema',
         'usuario_roles',
         'rol_permisos',
+        'rol_precios_mayorista',
         'terceros',
         'tercero_roles',
         'almacenes',

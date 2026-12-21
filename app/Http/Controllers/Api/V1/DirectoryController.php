@@ -13,6 +13,7 @@ use App\Models\Tercero;
 use App\Models\TerceroRole;
 use App\Models\User;
 use App\Services\TerceroDirectoryService;
+use App\Services\WholesalePriceAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -64,6 +65,10 @@ class DirectoryController extends Controller
             ->orderByDesc('updated_at')
             ->paginate($perPage)
             ->withQueryString();
+
+        if ($request->route('wholesale_one_directory') && $role === TerceroRole::CLIENT) {
+            WholesalePriceAccess::clientDefaults($request->user(), $records->getCollection());
+        }
 
         $records->getCollection()->transform(function (Tercero $tercero) use ($role): Tercero {
             $tercero->setAttribute('_directory_role', $role);

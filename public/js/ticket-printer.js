@@ -615,9 +615,6 @@ export function buildWeightControlTicketHtml(ticket, emittedAt = null) {
   const isMainWholesaleDispatch = ticket?.channel === "MAYORISTA"
     && ticket.sourceModule == null
     && ticket.operationType === "DESPACHO";
-  const turkeySale = isMainWholesaleDispatch
-    ? typeTotals.find((total) => total.typeCode === "PAVO" && total.priceKg > 0)
-    : null;
   const customerKind = ticket?.customerKind === "VENTA_EXTERNA" ? "VENTA EXTERNA" : "CLIENTE REGISTRADO";
   const documentTitle = isRetail
     ? (isReturn ? "DEVOLUCION MINORISTA" : "DESPACHO MINORISTA")
@@ -667,6 +664,28 @@ export function buildWeightControlTicketHtml(ticket, emittedAt = null) {
   `).join("");
   const pricedRecords = records.filter((record) => record.hasPrice);
   const pricedTypeTotals = summarizeTicketRecords(pricedRecords);
+  // El servidor omite las tarifas restringidas. Un total global podría incluirlas.
+  const wholesaleAmount = pricedRecords.reduce((sum, row) => sum + Math.round(row.amount * 100), 0) / 100;
+  const wholesaleSummary = isMainWholesaleDispatch && pricedRecords.length ? `
+    <section class="sale-total wholesale-sale">
+      ${pricedTypeTotals.map((total) => `
+        <p class="unit-price">
+          <span>PRECIO/KG ${escapeTicketHtml(total.typeCode)}</span>
+          <span>S/ ${total.priceKg.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</span>
+        </p>
+        <p>
+          <span>TOTAL ${escapeTicketHtml(total.typeCode)}</span>
+          <span>${formatTicketMoney(total.amount)}</span>
+        </p>
+      `).join("")}
+      ${pricedTypeTotals.length > 1 ? `
+        <p class="visible-total">
+          <span>${pricedRecords.length === records.length ? "TOTAL TICKET" : "SUBTOTAL VISIBLE"}</span>
+          <span>${formatTicketMoney(wholesaleAmount)}</span>
+        </p>
+      ` : ""}
+    </section>
+  ` : "";
   const suppliedTotalAmount = ticket?.totalAmount === null || ticket?.totalAmount === undefined
     || String(ticket.totalAmount).trim() === ""
     ? null
@@ -916,20 +935,26 @@ export function buildWeightControlTicketHtml(ticket, emittedAt = null) {
       font-weight: 900;
     }
 
-    .turkey-sale {
+    .wholesale-sale {
       display: block;
       break-inside: avoid;
     }
 
-    .turkey-sale p {
+    .wholesale-sale p {
       display: flex;
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 0 1mm;
     }
 
-    .turkey-sale p:first-child {
+    .wholesale-sale .unit-price {
       font-size: 16px;
+    }
+
+    .wholesale-sale .visible-total {
+      border-top: 1px dashed #000;
+      margin-top: 1mm;
+      padding-top: 1mm;
     }
   </style>
 </head>
@@ -983,18 +1008,7 @@ export function buildWeightControlTicketHtml(ticket, emittedAt = null) {
 
   ${wholesaleTwoSaleSummaryHtml}
 
-  ${turkeySale ? `
-    <section class="sale-total turkey-sale">
-      <p>
-        <span>PRECIO/KG PAVO</span>
-        <span>S/ ${turkeySale.priceKg.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</span>
-      </p>
-      <p>
-        <span>TOTAL PAVO</span>
-        <span>${formatTicketMoney(turkeySale.amount)}</span>
-      </p>
-    </section>
-  ` : ""}
+  ${wholesaleSummary}
 
   ${isRetail ? `
     <p class="sale-total">

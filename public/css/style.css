@@ -4255,6 +4255,10 @@ body.daily-ticket-modal-open {
   gap: 10px;
 }
 
+.item-form-grid > [hidden] {
+  display: none;
+}
+
 .item-form-message {
   margin: 0;
   min-height: 20px;
