@@ -98,7 +98,7 @@ body.product-catalog-page {
     grid-column: span 2;
   }
 
-  .product-dispatch-menu-grid[data-dual="1"] > .product-dispatch-menu-card:nth-last-child(-n+4) {
+  .product-dispatch-menu-grid[data-dual="1"] > .product-dispatch-menu-card:nth-last-child(-n+2) {
     grid-column: span 3;
   }
 }

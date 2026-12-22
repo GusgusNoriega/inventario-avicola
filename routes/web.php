@@ -7,6 +7,7 @@ use App\Http\Controllers\Web\AuthController as WebAuthController;
 use App\Http\Controllers\Web\LiveChickenReceptionJourneyReportController;
 use App\Http\Controllers\Web\ProductDispatchAccountStatementReportController;
 use App\Http\Controllers\Web\ProductDispatchGeneralReportController;
+use App\Http\Controllers\Web\ProductDispatchQuickReportController;
 use App\Http\Controllers\Web\ProductDispatchWholesaleReportController;
 use App\Http\Controllers\Web\ReportController;
 use App\Http\Controllers\Web\WholesaleDispatchReportController;
@@ -16,6 +17,11 @@ Route::get('/login', [WebAuthController::class, 'create'])->name('login');
 Route::post('/login', [WebAuthController::class, 'store'])
     ->middleware('throttle:login')
     ->name('login.store');
+
+Route::match(['get', 'head', 'post'], '/reporte-despacho/{token}', [ProductDispatchQuickReportController::class, 'shared'])
+    ->where('token', '[a-f0-9]{64}')
+    ->middleware('throttle:60,1')
+    ->name('reporte-despacho.publico');
 
 Route::middleware(['auth', 'active'])->group(function (): void {
     Route::post('/logout', [WebAuthController::class, 'destroy'])->name('logout');
@@ -134,6 +140,17 @@ Route::middleware(['auth', 'active'])->group(function (): void {
             Route::view('/despacho-productos/estado-cuenta', 'despacho-productos-estado-cuenta')
                 ->middleware('permission:PRODUCTOS_DESPACHO_TICKETS_GESTIONAR')
                 ->name('despacho-productos.estado-cuenta');
+            Route::prefix('/despacho-productos/reportes-rapidos')
+                ->middleware('permission:PRODUCTOS_DESPACHO_TICKETS_GESTIONAR')
+                ->controller(ProductDispatchQuickReportController::class)
+                ->group(function (): void {
+                    Route::get('/', 'index')->name('despacho-productos.reportes-rapidos');
+                    Route::get('/{cliente}/pdf', 'pdf')->whereNumber('cliente')
+                        ->name('despacho-productos.reportes-rapidos.pdf');
+                    Route::post('/{cliente}/whatsapp', 'whatsapp')->whereNumber('cliente')
+                        ->middleware('throttle:60,1')
+                        ->name('despacho-productos.reportes-rapidos.whatsapp');
+                });
             Route::view('/despacho-productos/reporte-general', 'despacho-productos-reporte-general')
                 ->middleware('permission:PRODUCTOS_DESPACHO_TICKETS_GESTIONAR')
                 ->name('despacho-productos.reporte-general');

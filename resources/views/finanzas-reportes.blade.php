@@ -98,7 +98,7 @@
           <label class="fin-field report-wide"><span>Cliente</span><select name="cliente_id" required><option value="">Selecciona un cliente</option>@foreach($clients as $client)<option value="{{ $client->id }}">{{ $client->nombre_razon_social }}</option>@endforeach</select></label>
           @include('reports.partials.product-field')
           @include('reports.partials.date-fields')
-          <p class="report-form-hint report-wide">Al filtrar, verás el importe del producto y el saldo de cada ticket completo. Los abonos sin aplicar aparecen en «Todos los productos».</p>
+          <p class="report-form-hint report-wide">Al filtrar, verás el importe de los productos elegidos y el saldo de cada ticket completo. Para incluir los abonos sin aplicar, deja todas las casillas sin marcar.</p>
           @include('reports.partials.form-actions', ['reportType' => 'estado-cliente'])
         </form>
       </article>
@@ -182,6 +182,30 @@
       </article>
     </section>
   </main>
+
+  <script>
+    document.querySelectorAll('.report-products').forEach((field) => {
+      const options = field.querySelectorAll('input[type="checkbox"]');
+      const status = field.querySelector('[role="status"]');
+      const clear = field.querySelector('button');
+
+      function updateSelection() {
+        const count = field.querySelectorAll('input:checked').length;
+        status.textContent = count === 0 ? 'Todos los productos'
+          : count === 1 ? '1 producto seleccionado' : `${count} productos seleccionados`;
+        clear.hidden = count === 0;
+      }
+
+      field.addEventListener('change', updateSelection);
+      clear.addEventListener('click', () => {
+        options.forEach((option) => { option.checked = false; });
+        options[0]?.focus();
+        updateSelection();
+      });
+      window.addEventListener('pageshow', updateSelection);
+      updateSelection();
+    });
+  </script>
 
   @if($canConfigureReportPalette)
     <dialog

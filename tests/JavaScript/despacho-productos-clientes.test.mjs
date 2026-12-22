@@ -32,6 +32,7 @@ test("normaliza los datos mínimos de un cliente externo", () => {
       document: "20123456789",
       name: "COMERCIAL EL SOL",
       address: "Av. Principal 123",
+      phone: "",
       createdAt: "2026-09-02T12:30:00.000000Z",
       isExternal: true
     }
@@ -48,7 +49,8 @@ test("limpia el formulario y valida DNI, RUC y campos obligatorios", () => {
     {
       name: "COMERCIAL ÁGUILA",
       document: "20123456789",
-      address: "Jr. Norte 40"
+      address: "Jr. Norte 40",
+      phone: ""
     }
   );
 
@@ -74,7 +76,7 @@ test("limpia el formulario y valida DNI, RUC y campos obligatorios", () => {
   assert.match(invalid.errors.address, /dirección/i);
 });
 
-test("construye un payload cerrado a los tres datos básicos", () => {
+test("envía únicamente los datos básicos y permite limpiar el teléfono", () => {
   const payload = buildProductDispatchClientPayload({
     name: "  Cliente rápido ",
     document: "12 345 678",
@@ -87,13 +89,27 @@ test("construye un payload cerrado a los tres datos básicos", () => {
   assert.deepEqual(payload, {
     nombre_razon_social: "CLIENTE RÁPIDO",
     numero_documento: "12345678",
-    direccion: "Av. Mercado 5"
+    direccion: "Av. Mercado 5",
+    telefono: null
   });
   assert.deepEqual(Object.keys(payload), [
     "nombre_razon_social",
     "numero_documento",
-    "direccion"
+    "direccion",
+    "telefono"
   ]);
+});
+
+test("admite WhatsApp local o internacional y rechaza letras y números incompletos", () => {
+  const client = normalizeProductDispatchClient({ name: "Sol", document: "12345678", address: "Calle 1", phone: "987654321" });
+  assert.equal(buildProductDispatchClientPayload(client).telefono, "987654321");
+  assert.equal(buildProductDispatchClientPayload({ telefono: "+51 987-654-321" }).telefono, "51987654321");
+  for (const phone of ["", "987654321", "+57 300 555 4433"]) {
+    assert.equal(validateProductDispatchClientForm({ ...client, phone }).valid, true);
+  }
+  for (const phone of ["1234", "abcd987654321", "9876543211234567"]) {
+    assert.ok(validateProductDispatchClientForm({ ...client, phone }).errors.phone);
+  }
 });
 
 test("genera la consulta del listado sin interrogación vacía y codifica la búsqueda", () => {

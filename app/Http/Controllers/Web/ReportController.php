@@ -279,12 +279,20 @@ class ReportController extends Controller
                 'hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:desde'],
                 'descargar' => ['nullable', 'boolean'],
             ];
+        $products = collect();
         if (in_array($type, self::PRODUCT_REPORTS, true)) {
             $products = $this->reportProducts();
             if ($type === 'despachos-minoristas') {
                 $products = $products->whereIn('codigo', TipoPollo::retailDispatchCodes());
             }
-            $rules['producto_id'] = ['nullable', 'integer', Rule::in($products->keys()->all())];
+            $allowedProduct = Rule::in($products->keys()->all());
+            if (is_array($request->input('producto_id'))) {
+                $rules['producto_id'] = ['array', 'list'];
+                $rules['producto_id.*'] = ['required', 'integer', 'distinct', $allowedProduct];
+            } else {
+                // Los enlaces anteriores envían un solo identificador.
+                $rules['producto_id'] = ['nullable', 'integer', $allowedProduct];
+            }
         }
         if ($type === 'estado-cliente') {
             $rules['cliente_id'] = ['required', 'integer'];
@@ -310,7 +318,8 @@ class ReportController extends Controller
             $rules['cuenta_id'] = ['nullable', 'integer'];
         }
         $validated = $request->validate($rules);
-        $product = isset($validated['producto_id']) ? $products->get((int) $validated['producto_id']) : null;
+        $productIds = array_map('intval', (array) ($validated['producto_id'] ?? []));
+        $selectedProducts = $products->only($productIds);
         if ($type === 'ruta-cobranza-2') {
             $validated['desde'] = CarbonImmutable::parse($validated['fecha'])->subDay()->format('Y-m-d');
             $validated['hasta'] = $validated['fecha'];
@@ -346,23 +355,23 @@ class ReportController extends Controller
                 $validated['desde'],
                 $validated['hasta'],
                 $validated['moneda'],
-                $product?->id,
+                $productIds,
             ),
             'ruta-cobranza-2' => $this->reports->collectionRouteTwo(
                 $companyId,
                 $validated['fecha'],
                 $this->defaultReportCurrency($company),
             ),
-            'ventas-clientes' => $this->reports->salesByCustomer($companyId, $validated['desde'], $validated['hasta'], $product?->id),
+            'ventas-clientes' => $this->reports->salesByCustomer($companyId, $validated['desde'], $validated['hasta'], $productIds),
             'despachos-minoristas' => DB::transaction(fn () => $this->retailReports->build(
                 $companyId,
                 $validated['desde'],
                 $validated['hasta'],
                 isset($validated['modulo']) ? (int) $validated['modulo'] : null,
                 $validated['estado_pago'] ?? null,
-                $product?->id,
+                $productIds,
             )),
-            'estado-cliente' => $this->reports->customerStatement($companyId, (int) $validated['cliente_id'], $validated['desde'], $validated['hasta'], $product?->id),
+            'estado-cliente' => $this->reports->customerStatement($companyId, (int) $validated['cliente_id'], $validated['desde'], $validated['hasta'], $productIds),
             'estado-proveedor' => $this->reports->providerStatement($companyId, (int) $validated['proveedor_id'], $validated['desde'], $validated['hasta']),
             'pagos' => $this->reports->payments($companyId, $validated['desde'], $validated['hasta'], $validated),
             'responsable' => $this->reports->responsibleMovements(
@@ -387,12 +396,13 @@ class ReportController extends Controller
         return [
             'company' => $company,
             'type' => $type,
-            'title' => $titles[$type].($product ? ' · '.$product->nombre : ''),
-            'productSuffix' => $product ? '-'.Str::slug($product->codigo) : '',
-            'productNote' => $product ? match ($type) {
-                'estado-cliente' => 'Los cargos y abonos corresponden al ticket completo. El saldo acumulado reúne los tickets que incluyen el producto.',
-                'deuda-clientes' => 'El importe incluye solo el producto elegido durante el periodo. Las deudas y los pagos corresponden a los tickets completos.',
-                'despachos-minoristas' => 'Las cantidades y el peso corresponden al producto. Los descuentos, pagos y saldos corresponden al ticket completo.',
+            'title' => $titles[$type].(count($productIds) === 1 ? ' · '.$selectedProducts->first()->nombre : ''),
+            'productNames' => $selectedProducts->pluck('nombre')->all(),
+            'productSuffix' => $productIds ? '-'.Str::slug($selectedProducts->implode('codigo', '-')) : '',
+            'productNote' => $productIds ? match ($type) {
+                'estado-cliente' => 'Los cargos, abonos y saldos corresponden a los tickets completos que incluyen al menos un producto seleccionado.',
+                'deuda-clientes' => 'El importe filtrado suma los productos elegidos en el periodo. Las deudas y los pagos corresponden a los tickets completos.',
+                'despachos-minoristas' => 'Las cantidades y el peso corresponden a los productos elegidos. Los descuentos, pagos y saldos corresponden al ticket completo.',
                 default => null,
             } : null,
             'from' => $validated['desde'],

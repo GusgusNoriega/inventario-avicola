@@ -97,6 +97,53 @@
 .report-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .report-wide { grid-column: 1 / -1; }
 .report-form-hint { margin: -2px 0 0; color: var(--fin-muted, #66706b); font-size: 12px; }
+.report-products { min-width: 0; margin: 0; padding: 0; border: 0; }
+.report-products legend { padding: 0; color: var(--fin-soft); font-size: 12px; font-weight: 800; }
+.report-products legend span { margin-left: 6px; color: var(--fin-muted); font-weight: 500; }
+.report-product-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+.report-product-options .fin-check {
+  align-items: center;
+  min-height: 40px;
+  padding: 7px 9px;
+  gap: 7px;
+  border: 1px solid var(--fin-border-strong);
+  border-radius: 9px;
+  background: var(--fin-input);
+  color: var(--fin-text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.report-product-options input { min-height: 0; margin: 0; padding: 0; cursor: pointer; }
+.report-product-options .fin-check:hover { border-color: var(--fin-blue); }
+.report-product-options .fin-check:has(input:checked) {
+  border-color: var(--fin-blue);
+  background: rgba(50, 202, 255, .1);
+}
+.report-product-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--fin-soft);
+  font-size: 12px;
+}
+.report-product-status button {
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  color: var(--fin-blue);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.report-product-status button:hover { text-decoration: underline; }
 .report-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding-top: 3px; }
 .report-actions .fin-btn { min-width: 128px; }
 .fin-btn-image { border-color: #315b8a; background: #eaf2fb; color: #244d79; }

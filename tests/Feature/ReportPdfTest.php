@@ -57,18 +57,24 @@ class ReportPdfTest extends TestCase
         $live = TipoPollo::query()->firstOrCreate(['codigo' => TipoPollo::CHICKEN_LIVE], [
             'nombre' => 'Pollo vivo', 'permite_despacho' => true, 'estado' => TipoPollo::STATUS_ACTIVE,
         ]);
+        $turkey = TipoPollo::query()->where('codigo', TipoPollo::TURKEY)->firstOrFail();
+        $chicken = TipoPollo::query()->firstOrCreate(['codigo' => TipoPollo::CHICKEN_DRESSED], [
+            'nombre' => 'Pollo pelado', 'permite_despacho' => true, 'estado' => TipoPollo::STATUS_ACTIVE,
+        ]);
         $html = $this->get(route('finanzas.reportes'))->assertOk()->getContent();
         $document = new \DOMDocument;
         @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
         $xpath = new \DOMXPath($document);
-        $this->assertCount(4, $xpath->query('//select[@name="producto_id"]'));
+        $this->assertCount(0, $xpath->query('//select[@name="producto_id"]'));
+        $this->assertCount(4, $xpath->query('//form[.//input[@name="producto_id[]"]]'));
         foreach (['ventas-clientes', 'estado-cliente', 'deuda-clientes', 'despachos-minoristas'] as $type) {
             $action = route('finanzas.reportes.pdf', $type);
-            $options = $xpath->query("//form[@action='{$action}']//select[@name='producto_id']/option");
-            $this->assertSame('Todos los productos', $options->item(0)->textContent);
-            $names = collect($options)->pluck('textContent');
-            $this->assertContains('Pavo', $names);
-            $this->assertSame($type !== 'despachos-minoristas', $names->contains('Pollo vivo'));
+            $options = $xpath->query("//form[@action='{$action}']//input[@type='checkbox' and @name='producto_id[]']");
+            $ids = collect($options)->map(fn ($input) => (int) $input->getAttribute('value'));
+            $this->assertContains($turkey->id, $ids);
+            $this->assertContains($chicken->id, $ids);
+            $this->assertSame($type !== 'despachos-minoristas', $ids->contains($live->id));
+            $this->assertFalse(collect($options)->contains(fn ($input) => $input->hasAttribute('checked')));
         }
 
         $dates = ['desde' => '2026-07-01', 'hasta' => '2026-07-31'];
@@ -78,6 +84,15 @@ class ReportPdfTest extends TestCase
         $this->getJson(route('finanzas.reportes.imagen', [
             ...$dates, 'type' => 'ventas-clientes', 'producto_id' => -1,
         ]))->assertUnprocessable()->assertJsonValidationErrors('producto_id');
+        $this->getJson(route('finanzas.reportes.pdf', [
+            ...$dates, 'type' => 'despachos-minoristas', 'producto_id' => [$turkey->id, $live->id],
+        ]))->assertUnprocessable()->assertJsonValidationErrors('producto_id.1');
+        $this->getJson(route('finanzas.reportes.imagen', [
+            ...$dates, 'type' => 'ventas-clientes', 'producto_id' => [$turkey->id, $turkey->id],
+        ]))->assertUnprocessable()->assertJsonValidationErrors('producto_id.1');
+        $this->get(route('finanzas.reportes.pdf', [
+            ...$dates, 'type' => 'ventas-clientes', 'producto_id' => [$turkey->id], 'descargar' => 1,
+        ]))->assertOk()->assertDownload('ventas-clientes-pavo-2026-07-01-2026-07-31.pdf');
     }
 
     public function test_collection_route_two_card_uses_one_required_date_selector(): void
@@ -1816,6 +1831,7 @@ class ReportPdfTest extends TestCase
         $client = $this->thirdParty('Cliente de prueba', TerceroRole::CLIENT);
         $company = (int) $this->user->empresa_id;
         $turkey = TipoPollo::query()->where('codigo', TipoPollo::TURKEY)->firstOrFail();
+        $hen = TipoPollo::query()->where('codigo', TipoPollo::HEN_RED)->firstOrFail();
         $chicken = TipoPollo::query()->firstOrCreate(['codigo' => TipoPollo::CHICKEN_DRESSED], [
             'nombre' => 'Pollo pelado', 'permite_despacho' => true, 'estado' => TipoPollo::STATUS_ACTIVE,
         ]);
@@ -1838,7 +1854,7 @@ class ReportPdfTest extends TestCase
             'peso_neto_kg' => $kg, 'precio_kg' => 10, 'subtotal' => 10 * $kg,
         ];
         DB::table('comprobante_detalles')->insert([
-            $line($mixed, $turkey, 2), $line($mixed, $turkey, 4), $line($mixed, $chicken, 4),
+            $line($mixed, $turkey, 2), $line($mixed, $turkey, 4), $line($mixed, $chicken, 3), $line($mixed, $hen, 1),
             $line($other, $chicken, 8),
         ]);
         $collection = [
@@ -1874,7 +1890,7 @@ class ReportPdfTest extends TestCase
         $this->assertSame('50.00', $summary['rows']->sole()['balance']);
         $this->assertEmpty($reports->customerDebtSummary($company, $date, $date, 'USD', $turkey->id)['rows']);
         $chickenSummary = $reports->customerDebtSummary($company, $date, $date, 'PEN', $chicken->id);
-        $this->assertSame('120.00', $chickenSummary['totals']['product_amount']);
+        $this->assertSame('110.00', $chickenSummary['totals']['product_amount']);
         $this->assertSame('70.00', $chickenSummary['totals']['payments']);
         $chickenStatement = $reports->customerStatement($company, $client->id, $date, $date, $chicken->id);
         $this->assertSame([100.0, 80.0, 50.0, 60.0], $chickenStatement['rows']->pluck('ticket_balance')->all());
@@ -1887,6 +1903,21 @@ class ReportPdfTest extends TestCase
         $this->assertSame('0.00', $later['product_amount']);
         $this->assertSame('50.00', $later['opening']);
 
+        $products = [$chicken->id, $turkey->id];
+        $combined = $reports->customerStatement($company, $client->id, $date, $date, $products);
+        $this->assertSame([100.0, 80.0, 50.0, 60.0], $combined['rows']->pluck('ticket_balance')->all());
+        $this->assertSame(9.0, $combined['rows'][0]['weight']);
+        $this->assertSame(90.0, $combined['rows'][0]['product_amount']);
+        $this->assertSame(170.0, $combined['product_amount']);
+        $this->assertSame(180.0, $combined['charges']);
+        $this->assertSame(70.0, $combined['credits']);
+        $this->assertSame(110.0, $combined['balance']);
+        $this->assertSame([
+            'product_amount' => '170.00', 'opening' => '0.00', 'period_debt' => '180.00',
+            'debt_to_date' => '180.00', 'payments' => '70.00', 'balance' => '110.00',
+        ], $reports->customerDebtSummary($company, $date, $date, 'PEN', $products)['totals']);
+        $this->assertSame(110.0, $reports->customerStatement($company, $client->id, $next, $next, $products)['opening']);
+
         foreach (['estado-cliente', 'deuda-clientes'] as $type) {
             $query = [
                 'type' => $type, 'desde' => $date, 'hasta' => $date, 'producto_id' => $turkey->id,
@@ -1894,6 +1925,9 @@ class ReportPdfTest extends TestCase
             ];
             $this->get(route('finanzas.reportes.pdf', $query))->assertOk()->assertDownload("{$type}-pavo-{$date}-{$date}.pdf");
             $this->get(route('finanzas.reportes.imagen', $query))->assertOk()->assertDownload("{$type}-pavo-{$date}-{$date}.png");
+            $query['producto_id'] = $products;
+            $this->get(route('finanzas.reportes.pdf', $query))->assertOk()->assertDownload("{$type}-pavo-pollo-pelado-{$date}-{$date}.pdf");
+            $this->get(route('finanzas.reportes.imagen', $query))->assertOk()->assertDownload("{$type}-pavo-pollo-pelado-{$date}-{$date}.png");
         }
 
         $laterPayment = $this->reportPayment('PG-POSTERIOR', [

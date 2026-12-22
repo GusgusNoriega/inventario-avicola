@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   @php
     $reportPalette = $reportPalette ?? app(\App\Services\ReportPaletteService::class)->defaults();
-    $productFiltered = isset($validated['producto_id']);
+    $productFiltered = !empty($productNames);
   @endphp
   <style>
     @page { margin: 25px 30px 38px; }
@@ -12,6 +12,7 @@
     body { margin: 0; background: {{ $reportPalette['page_background'] }}; color: {{ $reportPalette['body_text'] }}; font-family: "DejaVu Sans", sans-serif; font-size: 9px; }
     .brand { color: {{ $reportPalette['muted_text'] }}; font-size: 9px; text-align: center; }
     h1 { margin: 5px 0 2px; color: {{ $reportPalette['primary'] }}; font-size: 17px; text-align: center; text-transform: uppercase; }
+    .product-list { margin: 0 0 4px; font-size: 10px; text-align: center; font-weight: bold; }
     .period { margin: 0 0 12px; color: {{ $reportPalette['muted_text'] }}; text-align: center; }
     .updated { margin: -7px 0 10px; color: {{ $reportPalette['muted_text'] }}; text-align: center; }
     .subject { margin: 8px 0 10px; border: 1px solid {{ $reportPalette['border'] }}; background: {{ $reportPalette['accent'] }}; padding: 7px 9px; }
@@ -81,6 +82,9 @@
 <body>
   <div class="brand">{{ $company->nombre_comercial ?: $company->razon_social }} @if($company->ruc) - RUC {{ $company->ruc }} @endif</div>
   <h1>{{ $title }}</h1>
+  @if(count($productNames ?? []) > 1)
+    <p class="product-list">{{ implode(' · ', $productNames) }}</p>
+  @endif
   <p class="period">Periodo: {{ \Carbon\CarbonImmutable::parse($from)->format('d/m/Y') }} al {{ \Carbon\CarbonImmutable::parse($to)->format('d/m/Y') }}</p>
   @if($productNote ?? null)
     <p class="period">{{ $productNote }}</p>
@@ -129,7 +133,7 @@
       <thead><tr>
         <th style="width: {{ $productFiltered ? 22 : 35 }}%; text-align: left">Clientes</th>
         @if($productFiltered)
-          <th style="width: 13%">Importe del producto<span class="debt-date">{{ $singleDay ? $toLabel : $fromLabel.' al '.$toLabel }}</span></th>
+          <th style="width: 13%">Importe filtrado<span class="debt-date">{{ $singleDay ? $toLabel : $fromLabel.' al '.$toLabel }}</span></th>
         @endif
         <th style="width: 13%">{{ $singleDay ? 'Deuda hasta ayer' : 'Deuda anterior al' }}<span class="debt-date">{{ $singleDay ? $previousLabel : $fromLabel }}</span></th>
         <th style="width: 13%">{{ $singleDay ? 'Deuda' : 'Deuda del periodo' }}<span class="debt-date">{{ $singleDay ? $toLabel : $fromLabel.' al '.$toLabel }}</span></th>
@@ -160,7 +164,7 @@
       {{ $type === 'estado-cliente' ? 'Cliente' : 'Proveedor' }}:
       <strong>{{ $data['counterparty']->nombre_razon_social }}</strong>
       @if($productFiltered)
-        · Importe del producto en el periodo &nbsp;<strong>{{ number_format($data['product_amount'], 2) }}</strong>
+        · Importe filtrado en el periodo &nbsp;<strong>{{ number_format($data['product_amount'], 2) }}</strong>
       @endif
       @if($type === 'estado-proveedor' && $data['counterparty']->numero_documento)
         <span class="muted"> - {{ $data['counterparty']->tipo_documento }} {{ $data['counterparty']->numero_documento }}</span>
@@ -175,7 +179,7 @@
           <th style="width: {{ $productFiltered ? 7 : 8 }}%">Kg</th>
           <th style="width: {{ $productFiltered ? 6 : 7 }}%">P/Kg</th>
           @if($productFiltered)
-            <th style="width: 10%">Importe producto</th>
+            <th style="width: 10%">Importe filtrado</th>
           @endif
           <th style="width: 9%"><span class="debit">C</span>/<span class="credit">A</span>{{ $productFiltered ? ' ticket' : '' }}</th>
           @if($productFiltered)

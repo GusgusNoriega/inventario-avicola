@@ -51,6 +51,7 @@ class ProductDispatchClientController extends Controller
                 'numero_documento',
                 'nombre_razon_social',
                 'direccion',
+                'telefono',
                 'created_at',
             ]);
 
@@ -77,6 +78,7 @@ class ProductDispatchClientController extends Controller
                     'numero_documento',
                     'direccion',
                 ]),
+                ...($request->filled('telefono') ? $request->safe()->only('telefono') : []),
                 'es_cliente_interno' => false,
                 'precios' => [],
             ],
@@ -101,6 +103,7 @@ class ProductDispatchClientController extends Controller
                     'nombre_razon_social',
                     'numero_documento',
                     'direccion',
+                    'telefono',
                 ]),
                 'es_cliente_interno' => false,
             ],
@@ -153,6 +156,7 @@ class ProductDispatchClientController extends Controller
             'document' => (string) $client->numero_documento,
             'name' => (string) $client->nombre_razon_social,
             'address' => (string) $client->direccion,
+            'phone' => $client->telefono,
             'created_at' => $client->created_at?->toISOString(),
             'is_external' => true,
         ];

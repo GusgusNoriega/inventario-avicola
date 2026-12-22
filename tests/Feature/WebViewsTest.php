@@ -207,12 +207,14 @@ class WebViewsTest extends TestCase
             ->assertSee('href="'.route('despacho-productos.tickets').'"', false)
             ->assertSee('href="'.route('despacho-productos.estado-cuenta').'"', false)
             ->assertSee('href="'.route('despacho-productos.reporte-general').'"', false)
+            ->assertSee('Reportes rápidos')
+            ->assertSee('href="'.route('despacho-productos.reportes-rapidos').'"', false)
             ->assertSee('href="'.route('despacho-productos.reporte-mayorista').'"', false)
             ->assertSee('href="'.route('despacho-productos.pagos').'"', false)
             ->assertSee(route('menu'), false);
 
         $this->assertSame(
-            13,
+            14,
             substr_count($menu->getContent(), 'class="product-dispatch-menu-card card'),
         );
 
@@ -482,6 +484,7 @@ class WebViewsTest extends TestCase
             ->assertSee('id="productDispatchQuickClients"', false)
             ->assertSee('data-api-base="/despacho-productos/clientes"', false)
             ->assertSee('id="pdqcForm"', false)
+            ->assertSee('name="telefono"', false)
             ->assertSee('name="nombre_razon_social"', false)
             ->assertSee('name="numero_documento"', false)
             ->assertSee('name="direccion"', false)

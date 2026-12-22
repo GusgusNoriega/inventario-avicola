@@ -115,7 +115,7 @@
           <span class="product-dispatch-menu-copy">
             <small>Registro rápido</small>
             <strong>Agregar clientes</strong>
-            <span>Crea, consulta, edita o elimina clientes externos desde una pantalla sencilla del módulo.</span>
+            <span>Registra y edita clientes externos y agrega su teléfono de WhatsApp para enviarles reportes.</span>
           </span>
           <span class="product-dispatch-menu-action">Gestionar clientes <span aria-hidden="true">→</span></span>
         </a>
@@ -197,6 +197,19 @@
             <span>Revisa las ventas y abonos de cada cliente en este módulo, consulta su deuda y prepara el reporte para enviarlo.</span>
           </span>
           <span class="product-dispatch-menu-action">Consultar cuenta <span aria-hidden="true">→</span></span>
+        </a>
+        <a class="product-dispatch-menu-card card is-statement" href="{{ route('despacho-productos.reportes-rapidos') }}">
+          <span class="product-dispatch-menu-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false">
+              <path d="M5 2h9l5 5v5M14 2v6h5M5 2v19h5M8 11h5M8 15h2M12 16l10-4-4 10-1.5-4.5zM16.5 17.5 22 12"></path>
+            </svg>
+          </span>
+          <span class="product-dispatch-menu-copy">
+            <small>PDF por cliente · WhatsApp</small>
+            <strong>Reportes rápidos</strong>
+            <span>Revisa los tickets y productos de cada cliente. Descarga el PDF o comparte un enlace de un solo uso.</span>
+          </span>
+          <span class="product-dispatch-menu-action">Abrir reportes <span aria-hidden="true">→</span></span>
         </a>
         <a class="product-dispatch-menu-card card is-statement" href="{{ route('despacho-productos.reporte-general') }}">
           <span class="product-dispatch-menu-icon" aria-hidden="true">

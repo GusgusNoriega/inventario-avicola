@@ -1700,6 +1700,18 @@ class RetailDispatchApiTest extends TestCase
         ], $filtered['totals']);
         $this->assertEmpty($reports->build($company, $date, $date, 2, null, $turkey)['sections']);
         $this->assertEmpty($reports->build($company, $date, $date, 1, 'PAGADO', $turkey)['sections']);
+        $products = [$turkey, $this->typeId];
+        $combined = $reports->build($company, $date, $date, 1, 'PARCIAL', $products)['sections']->sole();
+        $this->assertCount(2, $combined['modules']->sole()['rows']->sole()['products']);
+        $this->assertSame(1, $combined['totals']['tickets']);
+        $this->assertSame('16.500', $combined['totals']['weight']);
+        $this->assertSame('154.50', $combined['totals']['product_amount']);
+        $this->assertSame('50.00', $combined['totals']['paid']);
+        $this->assertSame('104.50', $combined['totals']['balance']);
+        $sales = app(ReportDataService::class)->salesByCustomer($company, $date, $date, $products);
+        $this->assertEqualsCanonicalizing($products, $sales['rows']->pluck('product_id')->all());
+        $this->assertSame(154.5, $sales['totals']['amount']);
+
         $this->actingAs($this->user, 'web');
         $filters = ['desde' => $date, 'hasta' => $date, 'producto_id' => $turkey, 'descargar' => 1];
         $this->get(route('finanzas.reportes.pdf', [
@@ -1709,6 +1721,13 @@ class RetailDispatchApiTest extends TestCase
             ->assertOk()->assertDownload("ventas-clientes-pavo-{$date}-{$date}.pdf");
         $this->get(route('finanzas.reportes.imagen', [...$filters, 'type' => 'ventas-clientes']))
             ->assertOk()->assertDownload("ventas-clientes-pavo-{$date}-{$date}.png");
+        $filters['producto_id'] = $products;
+        foreach (['despachos-minoristas', 'ventas-clientes'] as $type) {
+            $this->get(route('finanzas.reportes.pdf', [...$filters, 'type' => $type]))
+                ->assertOk()->assertDownload("{$type}-pavo-pollo-pelado-{$date}-{$date}.pdf");
+        }
+        $this->get(route('finanzas.reportes.imagen', [...$filters, 'type' => 'ventas-clientes']))
+            ->assertOk()->assertDownload("ventas-clientes-pavo-pollo-pelado-{$date}-{$date}.png");
         app(FinancialMovementService::class)->void($company, $this->user, $payment['pago_id'], 'Anulación de cobro');
 
         // Un ticket histórico sin comprobante sigue siendo una salida, sin atribuirle un pago.

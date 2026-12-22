@@ -43,7 +43,7 @@
           </div>
         </header>
 
-        <p id="pdqcFormIntro" class="pdqc-section-intro">Completa los tres datos y guarda. El formulario quedará listo para registrar al siguiente cliente.</p>
+        <p id="pdqcFormIntro" class="pdqc-section-intro">El teléfono es opcional. Puedes agregarlo después para enviar reportes por WhatsApp.</p>
 
         <form id="pdqcForm" class="pdqc-form" novalidate>
           <label class="pdqc-field" for="pdqcName">
@@ -98,6 +98,14 @@
               inputmode="none"
               virtualkeyboardpolicy="manual"
             >
+          </label>
+
+          <label class="pdqc-field" for="pdqcPhone">
+            <span>Teléfono de WhatsApp (opcional)</span>
+            <input id="pdqcPhone" name="telefono" type="tel" maxlength="15" autocomplete="tel"
+              placeholder="987654321" aria-describedby="pdqcPhoneHelp"
+              data-pdd-keyboard="digits" readonly inputmode="none" virtualkeyboardpolicy="manual">
+            <small id="pdqcPhoneHelp">Para Perú, escribe los 9 dígitos del celular. Para otros países, incluye el código de país.</small>
           </label>
 
           <div class="pdqc-form-actions">

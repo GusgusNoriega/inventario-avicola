@@ -127,6 +127,41 @@ Las fechas corresponden al día local de la sucursal. Si una etiqueta se recibe
 un día y sale al siguiente, figura en cada reporte en la fecha de su movimiento.
 Los tickets eliminados quedan fuera de las salidas y del reporte general.
 
+### Reportes rápidos por WhatsApp
+
+1. En **Despacho de productos → Agregar clientes**, registra o edita el
+   teléfono opcional. Para un celular peruano basta con los nueve dígitos.
+   Para otro país, incluye el código de país.
+2. Abre **Reportes rápidos** (`/despacho-productos/reportes-rapidos`).
+   Al entrar se consulta el puesto 1 para el día actual de la sucursal.
+   Elige el puesto 1, el puesto 2 o camiones y pulsa **Consultar**. Las dos
+   fechas están incluidas. Puedes buscar por nombre, DNI o RUC.
+3. Selecciona un cliente para ver su PDF. El resumen incluye cada producto y
+   presentación, seguido de las líneas de cada ticket. **Descargar PDF**
+   funciona aunque el cliente no tenga teléfono.
+4. **Enviar por WhatsApp** abre WhatsApp Web con el número y el mensaje
+   preparados. Revisa el destinatario y confirma el envío en WhatsApp.
+   El cliente abre el enlace y pulsa **Descargar PDF** sin iniciar sesión.
+
+Para habilitar el envío, publica el sistema con HTTPS y configura `APP_URL`.
+Si el operador usa una dirección interna, define en `.env` la URL pública
+del mismo sistema en `PRODUCT_DISPATCH_REPORTS_URL`. Por ejemplo,
+`PRODUCT_DISPATCH_REPORTS_URL=https://ventas.example.com`. Si utilizas
+configuración en caché, actualízala con `php artisan config:cache`.
+La ruta pública `/reporte-despacho/{token}` debe aceptar GET y POST sin
+caché y con las sesiones web habilitadas.
+
+Cada envío genera un enlace válido para una descarga durante 24 horas.
+La vista previa de WhatsApp no consume el enlace. La aplicación genera
+el PDF en memoria y elimina el registro del enlace al entregar el archivo.
+Si la transferencia se interrumpe, envía otro enlace. Las ventas posteriores
+al envío quedan fuera. Si cambia el reporte o el teléfono, vuelve a consultar
+y genera un enlace nuevo. Al generar enlaces se eliminan los vencidos.
+
+El visor usa los archivos locales de PDF.js 5.7.284 en
+`public/js/pdfjs-5.7.284`, con su licencia. Son los dos módulos minimizados
+de `pdfjs-dist/build` con extensión `.js` para los servidores web del sistema.
+
 ## Etiquetas de recepción
 
 En **Despacho de productos → Recibir productos → Configurar etiqueta** puedes

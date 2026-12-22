@@ -27,7 +27,7 @@ final class RetailDispatchReportService
     ];
 
     /** @return iterable<TicketDespacho> */
-    private function tickets(int $companyId, string $from, string $to, ?string $status, ?int $productId): iterable
+    private function tickets(int $companyId, string $from, string $to, ?string $status, array $productIds): iterable
     {
         $statuses = match ($status) {
             null => [Comprobante::STATUS_PENDING, Comprobante::STATUS_PARTIAL, Comprobante::STATUS_PAID],
@@ -43,9 +43,9 @@ final class RetailDispatchReportService
             ->where('jornada.fecha_operativa', '<', CarbonImmutable::parse($to)->addDay()->toDateString())
             ->where('tickets_despacho.canal', TicketDespacho::CHANNEL_RETAIL)
             ->where('tickets_despacho.estado', TicketDespacho::STATUS_CLOSED)
-            ->when($productId, fn ($query) => $query->whereHas('pesadas', fn ($records) => $records
+            ->when($productIds, fn ($query) => $query->whereHas('pesadas', fn ($records) => $records
                 ->where('estado', Pesada::STATUS_ACTIVE)
-                ->where('tipo_pollo_id', $productId)))
+                ->whereIn('tipo_pollo_id', $productIds)))
             ->when($status, fn ($query) => $query->where('tickets_despacho.tipo_operacion', TicketDespacho::OPERATION_DISPATCH))
             ->select([
                 'tickets_despacho.id', 'tickets_despacho.codigo', 'tickets_despacho.canal',
@@ -64,10 +64,10 @@ final class RetailDispatchReportService
                     ->where('operacion', Comprobante::OPERATION_SALE)
                     ->whereIn('estado', $statuses)
                     ->select('comprobantes.id', 'codigo', 'moneda', 'total', 'saldo_pendiente', 'estado', 'naturaleza')
-                    ->when($productId, fn ($query) => $query->addSelect([
+                    ->when($productIds, fn ($query) => $query->addSelect([
                         'product_amount' => DB::table('comprobante_detalles')
                             ->whereColumn('comprobante_id', 'comprobantes.id')
-                            ->where('tipo_pollo_id', $productId)
+                            ->whereIn('tipo_pollo_id', $productIds)
                             ->selectRaw('SUM(subtotal)'),
                     ]))
                     ->withSum([
@@ -89,13 +89,14 @@ final class RetailDispatchReportService
         string $to,
         ?int $station = null,
         ?string $status = null,
-        ?int $productId = null,
+        array|int|null $productIds = null,
     ): array {
+        $productIds = (array) $productIds;
         $rows = collect();
-        foreach ($this->tickets($companyId, $from, $to, $status, $productId) as $ticket) {
+        foreach ($this->tickets($companyId, $from, $to, $status, $productIds) as $ticket) {
             // La estación se determina con todas las pesadas activas del ticket.
             $module = $ticket->resolvedRetailStation();
-            $records = $productId ? $ticket->pesadas->where('tipo_pollo_id', $productId) : $ticket->pesadas;
+            $records = $productIds ? $ticket->pesadas->whereIn('tipo_pollo_id', $productIds) : $ticket->pesadas;
             if ($records->isEmpty() || ($station !== null && $module !== $station)) {
                 continue;
             }
@@ -126,7 +127,7 @@ final class RetailDispatchReportService
                 'weight' => $this->sum($products, 'weight', 3),
                 'is_return' => $isReturn,
                 'currency' => $document?->moneda,
-                ...($productId ? ['product_amount' => $document?->product_amount === null
+                ...($productIds ? ['product_amount' => $document?->product_amount === null
                     ? null : FinancialMoney::normalize($document->product_amount)] : []),
                 'total' => $document?->total,
                 'discount' => $discount,

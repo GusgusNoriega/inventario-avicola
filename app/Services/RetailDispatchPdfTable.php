@@ -58,7 +58,7 @@ final class RetailDispatchPdfTable
                 $count = $group['totals']['tickets'];
                 $title = $module.'   /   '.$operation.'   /   '.($section['currency'] ?: 'Sin comprobante vigente')
                     .'   ·   '.$count.($count === 1 ? ' ticket' : ' tickets');
-                $y = $this->tickets($title, $group['rows'], $section['is_return'], isset($payload['validated']['producto_id']), $y + 10);
+                $y = $this->tickets($title, $group['rows'], $section['is_return'], ! empty($payload['productNames']), $y + 10);
             }
         }
 
@@ -81,15 +81,16 @@ final class RetailDispatchPdfTable
             'date' => ['Jornada', 7], 'ticket' => ['Ticket / Doc.', 10],
             'customer' => ['Cliente', 14], 'products' => ['Producto', $productFiltered ? 8 : 16],
             'trays' => ['Band.', 4], 'birds' => ['Aves', 4], 'weight' => ['Kg netos', 7],
-            ...($productFiltered ? ['product_amount' => ['Imp. producto', 8]] : []),
+            ...($productFiltered ? ['product_amount' => ['Imp. filtrado', 8]] : []),
             'total' => [$productFiltered ? 'Total ticket' : 'Importe', 8], 'discount' => ['Dscto.', 6],
             'paid' => [$returns ? 'Reembolsado' : 'Pagado', 8],
             'balance' => [$returns ? 'Por devolver' : 'Por cobrar', 8], 'status' => ['Estado', 8],
         ];
+        $weightSeparator = $productFiltered ? "\n" : ' ';
         $header = true;
         foreach ($rows as $index => $row) {
             $products = $row['products']->map(fn ($product) => $product['name'].($row['products']->count() > 1
-                ? ' ('.number_format((float) $product['weight'], 3).' kg)' : ''))->implode("\n");
+                ? $weightSeparator.'('.number_format((float) $product['weight'], 3).' kg)' : ''))->implode("\n");
             [$status, $statusColor] = match ($row['status']) {
                 Comprobante::STATUS_PAID => [$returns ? 'Reembolsado' : 'Pagado', 'primary'],
                 Comprobante::STATUS_PARTIAL => ['Parcial', 'debit'],

@@ -76,6 +76,25 @@ class ProductDispatchQuickClientTest extends TestCase
         $this->assertDatabaseCount('precios_historial', 0);
     }
 
+    public function test_optional_whatsapp_phone_can_be_created_edited_omitted_or_cleared(): void
+    {
+        $url = '/api/v1/despacho-productos/clientes';
+        $client = $this->postJson($url, $this->payload(['telefono' => '987 654 321']))
+            ->assertCreated()->assertJsonPath('data.phone', '987654321')->json('data.id');
+
+        $this->getJson($url)->assertOk()->assertJsonPath('data.0.phone', '987654321');
+        $this->putJson("$url/$client", $this->payload(['telefono' => '+57 300-555-4433']))
+            ->assertOk()->assertJsonPath('data.phone', '573005554433');
+        $this->putJson("$url/$client", $this->payload())->assertOk()->assertJsonPath('data.phone', '573005554433');
+
+        foreach (['123', '0', 'abc987654321', '1234567890123456', ['987654321']] as $invalid) {
+            $this->putJson("$url/$client", $this->payload(['telefono' => $invalid]))
+                ->assertUnprocessable()->assertJsonValidationErrors('telefono');
+        }
+        $this->putJson("$url/$client", $this->payload(['telefono' => null]))->assertOk()->assertJsonPath('data.phone', null);
+        $this->assertDatabaseHas('terceros', ['id' => $client, 'telefono' => null]);
+    }
+
     public function test_it_lists_and_searches_only_active_external_clients_from_its_company(): void
     {
         $sol = $this->createClient(

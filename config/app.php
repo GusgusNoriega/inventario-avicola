@@ -54,6 +54,8 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    'product_dispatch_reports_url' => env('PRODUCT_DISPATCH_REPORTS_URL'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

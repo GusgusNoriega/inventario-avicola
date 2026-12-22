@@ -21,6 +21,7 @@ export function normalizeProductDispatchClient(source = {}) {
       ?? ""
     ).trim(),
     address: String(source.address ?? source.direccion ?? "").trim(),
+    phone: String(source.phone ?? source.telefono ?? "").trim(),
     createdAt: source.created_at ?? source.createdAt ?? null,
     isExternal: externalValue === undefined ? true : Boolean(externalValue)
   };
@@ -33,7 +34,8 @@ export function normalizeProductDispatchClientForm(values = {}) {
       .toLocaleUpperCase("es-PE"),
     document: String(values.document ?? values.numero_documento ?? "")
       .replace(/\D+/g, ""),
-    address: String(values.address ?? values.direccion ?? "").trim()
+    address: String(values.address ?? values.direccion ?? "").trim(),
+    phone: String(values.phone ?? values.telefono ?? "").trim().replace(/^\+|[\s()\-]/g, "")
   };
 }
 
@@ -57,6 +59,10 @@ export function validateProductDispatchClientForm(values = {}) {
     errors.address = "La dirección no puede superar los 250 caracteres.";
   }
 
+  if (normalized.phone && !/^(?:9\d{8}|[1-9]\d{9,14})$/.test(normalized.phone)) {
+    errors.phone = "Ingresa un celular peruano de 9 dígitos o un número internacional con código de país.";
+  }
+
   return {
     valid: Object.keys(errors).length === 0,
     values: normalized,
@@ -70,7 +76,8 @@ export function buildProductDispatchClientPayload(values = {}) {
   return {
     nombre_razon_social: normalized.name,
     numero_documento: normalized.document,
-    direccion: normalized.address
+    direccion: normalized.address,
+    telefono: normalized.phone || null
   };
 }
 
@@ -128,6 +135,7 @@ if (root) {
     name: document.querySelector("#pdqcName"),
     document: document.querySelector("#pdqcDocument"),
     address: document.querySelector("#pdqcAddress"),
+    phone: document.querySelector("#pdqcPhone"),
     save: document.querySelector("#pdqcSave"),
     clear: document.querySelector("#pdqcClear"),
     cancelEdit: document.querySelector("#pdqcCancelEdit"),
@@ -157,6 +165,7 @@ if (root) {
     elements.name.setAttribute("aria-invalid", errors.name ? "true" : "false");
     elements.document.setAttribute("aria-invalid", errors.document ? "true" : "false");
     elements.address.setAttribute("aria-invalid", errors.address ? "true" : "false");
+    elements.phone.setAttribute("aria-invalid", errors.phone ? "true" : "false");
   }
 
   function setSaving(saving) {
@@ -174,7 +183,7 @@ if (root) {
     elements.formTitle.textContent = editing ? "Editar cliente" : "Nuevo cliente";
     elements.formIntro.textContent = editing
       ? "Corrige los datos básicos y guarda los cambios."
-      : "Completa los tres datos y guarda. El formulario quedará listo para registrar al siguiente cliente.";
+      : "El teléfono es opcional. Puedes agregarlo después para enviar reportes por WhatsApp.";
     elements.editBadge.hidden = !editing;
     elements.clear.hidden = editing;
     elements.cancelEdit.hidden = !editing;
@@ -201,7 +210,8 @@ if (root) {
     return {
       name: elements.name.value,
       document: elements.document.value,
-      address: elements.address.value
+      address: elements.address.value,
+      phone: elements.phone.value
     };
   }
 
@@ -221,6 +231,7 @@ if (root) {
           <strong>${escapeHtml(client.name || "Cliente sin nombre")}</strong>
           <span>${escapeHtml([client.documentType, client.document].filter(Boolean).join(" ") || "Sin documento")}</span>
           <address>${escapeHtml(client.address || "Sin dirección registrada")}</address>
+          ${client.phone ? `<span>WhatsApp · ${escapeHtml(client.phone)}</span>` : ""}
         </div>
         <div class="pdqc-client-actions" role="group" aria-label="Acciones para ${escapeHtml(client.name || "cliente")}">
           <button class="pdqc-client-action" type="button" data-action="edit" data-client-id="${escapeHtml(client.id)}" aria-label="Editar a ${escapeHtml(client.name || "cliente")}" ${busy ? "disabled" : ""}>
@@ -326,6 +337,7 @@ if (root) {
     elements.name.value = client.name;
     elements.document.value = client.document;
     elements.address.value = client.address;
+    elements.phone.value = client.phone;
     setFieldErrors();
     setMessage(elements.formMessage);
     renderFormMode();
@@ -426,6 +438,7 @@ if (root) {
   });
   elements.name.addEventListener("input", () => elements.name.setAttribute("aria-invalid", "false"));
   elements.address.addEventListener("input", () => elements.address.setAttribute("aria-invalid", "false"));
+  elements.phone.addEventListener("input", () => elements.phone.setAttribute("aria-invalid", "false"));
   elements.clear.addEventListener("click", () => resetForm());
   elements.cancelEdit.addEventListener("click", () => resetForm());
   elements.search.addEventListener("input", () => {
@@ -454,5 +467,9 @@ if (root) {
   });
 
   renderFormMode();
+  const documentToEdit = new URLSearchParams(window.location.search).get("documento");
+  if (/^(?:\d{8}|\d{11})$/.test(documentToEdit)) elements.search.value = documentToEdit;
   await loadClients();
+  const requestedClient = state.clients.find((client) => client.document === documentToEdit);
+  if (requestedClient) beginEdit(requestedClient.id);
 }

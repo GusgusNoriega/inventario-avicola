@@ -23,13 +23,13 @@ use Illuminate\Support\Facades\DB;
 class ReportDataService
 {
     /** @return array<string, mixed> */
-    public function customerStatement(int $companyId, int $customerId, string $from, string $to, ?int $productId = null): array
+    public function customerStatement(int $companyId, int $customerId, string $from, string $to, array|int|null $productIds = null): array
     {
         $customer = Tercero::query()
             ->where('empresa_id', $companyId)
             ->findOrFail($customerId);
 
-        return $this->statement($companyId, $customer, 'VENTA', 'cliente_id', $from, $to, true, $productId);
+        return $this->statement($companyId, $customer, 'VENTA', 'cliente_id', $from, $to, true, (array) $productIds);
     }
 
     /** @return array<string, mixed> */
@@ -312,24 +312,24 @@ class ReportDataService
         ];
     }
 
-    // Una fila por comprobante, aunque el producto figure en varias líneas.
-    private function productSubtotals(int $productId): QueryBuilder
+    // Una fila por comprobante, aunque coincidan varias líneas o productos.
+    private function productSubtotals(array $productIds): QueryBuilder
     {
         return DB::table('comprobante_detalles')
-            ->where('tipo_pollo_id', $productId)
+            ->whereIn('tipo_pollo_id', $productIds)
             ->groupBy('comprobante_id')
             ->selectRaw('comprobante_id, SUM(subtotal) AS product_amount');
     }
 
     // Un pago puede cubrir comprobantes de distintos productos y dejar un remanente sin aplicar.
-    private function productApplications(int $companyId, int $productId, string $dayAfter, bool $historical): QueryBuilder
+    private function productApplications(int $companyId, array $productIds, string $dayAfter, bool $historical): QueryBuilder
     {
         return DB::table('pago_aplicaciones as application')
             ->join('comprobantes as doc', 'doc.id', '=', 'application.comprobante_id')
             ->whereExists(fn (QueryBuilder $lines) => $lines->selectRaw('1')
                 ->from('comprobante_detalles')
                 ->whereColumn('comprobante_id', 'doc.id')
-                ->where('tipo_pollo_id', $productId))
+                ->whereIn('tipo_pollo_id', $productIds))
             ->where('doc.empresa_id', $companyId)
             ->where('doc.operacion', Comprobante::OPERATION_SALE)
             ->where('doc.fecha_emision', '<', $dayAfter)
@@ -353,8 +353,9 @@ class ReportDataService
         string $from,
         string $to,
         string $currency = 'PEN',
-        ?int $productId = null,
+        array|int|null $productIds = null,
     ): array {
+        $productIds = (array) $productIds;
         $timezone = $this->companyTimezone($companyId);
         $databaseTimezone = $this->databaseTimezone();
         $operatingCutoff = $this->companyCutoff($companyId);
@@ -369,8 +370,8 @@ class ReportDataService
             $databaseFrom, $databaseToExclusive, Comprobante::NATURE_CREDIT,
         ];
         $documentBalances = DB::table('comprobantes')
-            ->when($productId, fn ($query) => $query->joinSub(
-                $this->productSubtotals($productId), 'lines', 'lines.comprobante_id', '=', 'comprobantes.id'
+            ->when($productIds, fn ($query) => $query->joinSub(
+                $this->productSubtotals($productIds), 'lines', 'lines.comprobante_id', '=', 'comprobantes.id'
             ))
             ->where('empresa_id', $companyId)
             ->where('operacion', Comprobante::OPERATION_SALE)
@@ -401,7 +402,7 @@ class ReportDataService
                 ],
             )
             ->selectRaw($periodEffect($documentEffect).' AS period_debt', $periodBindings)
-            ->when($productId, fn ($query) => $query->selectRaw(
+            ->when($productIds, fn ($query) => $query->selectRaw(
                 $periodEffect('CASE WHEN naturaleza = ? THEN -ABS(product_amount) ELSE ABS(product_amount) END').' AS product_amount',
                 $periodBindings,
             ))
@@ -417,7 +418,7 @@ class ReportDataService
             $timezone,
             $databaseTimezone,
             $operatingCutoff,
-            $productId,
+            $productIds,
         );
 
         $negativePaymentTypes = [
@@ -428,7 +429,7 @@ class ReportDataService
             Pago::TYPE_OPENING_BALANCE,
         ];
         $paymentTypePlaceholders = implode(', ', array_fill(0, count($negativePaymentTypes), '?'));
-        $amount = $productId ? 'applied.applied_amount' : 'payment.importe';
+        $amount = $productIds ? 'applied.applied_amount' : 'payment.importe';
         $paymentEffect = "CASE
             WHEN payment.tipo = ? THEN ABS({$amount})
             WHEN payment.tipo IN ({$paymentTypePlaceholders}) THEN -ABS({$amount})
@@ -441,8 +442,8 @@ class ReportDataService
             Pago::DIRECTION_INCOME,
         ];
         $paymentBalances = DB::table('pagos as payment')
-            ->when($productId, fn ($query) => $query->joinSub(
-                $this->productApplications($companyId, $productId, $dayAfter, true), 'applied',
+            ->when($productIds, fn ($query) => $query->joinSub(
+                $this->productApplications($companyId, $productIds, $dayAfter, true), 'applied',
                 fn ($join) => $join->on('applied.pago_id', '=', 'payment.id')
                     ->on('applied.tercero_id', '=', 'payment.cliente_id')
                     ->on('applied.moneda', '=', 'payment.moneda')
@@ -525,7 +526,7 @@ class ReportDataService
             ->unique()
             ->values();
         $fields = [
-            ...($productId ? ['product_amount'] : []),
+            ...($productIds ? ['product_amount'] : []),
             'opening', 'period_debt', 'debt_to_date', 'payments', 'balance',
         ];
         $rows = DB::table('terceros as tercero')
@@ -534,7 +535,7 @@ class ReportDataService
             ->orderBy('tercero.nombre_razon_social')
             ->orderBy('tercero.id')
             ->get(['tercero.id', 'tercero.nombre_razon_social'])
-            ->map(function (object $customer) use ($documentBalances, $paymentBalances, $productId): array {
+            ->map(function (object $customer) use ($documentBalances, $paymentBalances, $productIds): array {
                 $documents = $documentBalances->get((int) $customer->id);
                 $payments = $paymentBalances->get((int) $customer->id);
                 $opening = FinancialMoney::add(
@@ -551,7 +552,7 @@ class ReportDataService
                 return [
                     'customer_id' => (int) $customer->id,
                     'customer' => (string) $customer->nombre_razon_social,
-                    ...($productId ? ['product_amount' => FinancialMoney::normalize($documents?->product_amount ?? 0)] : []),
+                    ...($productIds ? ['product_amount' => FinancialMoney::normalize($documents?->product_amount ?? 0)] : []),
                     'opening' => $opening,
                     'period_debt' => $periodDebt,
                     'debt_to_date' => $debtToDate,
@@ -594,11 +595,11 @@ class ReportDataService
         string $timezone,
         string $databaseTimezone,
         string $operatingCutoff,
-        ?int $productId,
+        array $productIds,
     ): void {
         $documents = DB::table('comprobantes')
-            ->when($productId, fn ($query) => $query->joinSub(
-                $this->productSubtotals($productId), 'lines', 'lines.comprobante_id', '=', 'comprobantes.id'
+            ->when($productIds, fn ($query) => $query->joinSub(
+                $this->productSubtotals($productIds), 'lines', 'lines.comprobante_id', '=', 'comprobantes.id'
             ))
             ->where('empresa_id', $companyId)
             ->where('operacion', Comprobante::OPERATION_SALE)
@@ -622,7 +623,7 @@ class ReportDataService
                 'naturaleza',
                 'moneda',
                 'total',
-                ...($productId ? ['product_amount'] : []),
+                ...($productIds ? ['product_amount'] : []),
                 'estado',
                 'anulada_at',
             ])
@@ -727,7 +728,7 @@ class ReportDataService
                     FinancialMoney::normalize($row->{$field} ?? '0'),
                     $adjustment,
                 );
-                if ($productId && $eventDate >= $from) {
+                if ($productIds && $eventDate >= $from) {
                     $productEffect = $this->documentSnapshotEffect([
                         'naturaleza' => $document->naturaleza, 'total' => $document->product_amount,
                     ]);
@@ -774,7 +775,7 @@ class ReportDataService
         string $from,
         string $to,
         bool $abbreviateChickenTypes = false,
-        ?int $productId = null,
+        array $productIds = [],
     ): array {
         $timezone = $this->companyTimezone($companyId);
         $databaseTimezone = $this->databaseTimezone();
@@ -787,9 +788,9 @@ class ReportDataService
             ->where('pagos.'.$paymentPartyColumn, $counterparty->id);
 
         $dayAfter = CarbonImmutable::parse($to)->addDay()->toDateString();
-        if ($productId) {
+        if ($productIds) {
             $paymentBase->joinSub(
-                $this->productApplications($companyId, $productId, $dayAfter, false), 'applied',
+                $this->productApplications($companyId, $productIds, $dayAfter, false), 'applied',
                 fn ($join) => $join->on('applied.pago_id', '=', 'pagos.id')
                     ->on('applied.tercero_id', '=', 'pagos.cliente_id')
                     ->on('applied.moneda', '=', 'pagos.moneda')
@@ -809,16 +810,16 @@ class ReportDataService
             ->where('tercero_id', $counterparty->id)
             ->where('operacion', $operation)
             ->where('estado', '<>', Comprobante::STATUS_VOIDED)
-            ->when($productId, fn ($query) => $query->joinSub(
-                $this->productSubtotals($productId), 'lines', 'lines.comprobante_id', '=', 'comprobantes.id'
+            ->when($productIds, fn ($query) => $query->joinSub(
+                $this->productSubtotals($productIds), 'lines', 'lines.comprobante_id', '=', 'comprobantes.id'
             ));
         $ticketBalances = [];
         $openingDocuments = (clone $documentBase)
             ->whereDate('fecha_emision', '<', $from)
             ->get(['id', 'naturaleza', 'total'])
-            ->sum(function (Comprobante $document) use ($productId, &$ticketBalances): float {
+            ->sum(function (Comprobante $document) use ($productIds, &$ticketBalances): float {
                 $effect = $this->documentEffect($document);
-                if ($productId) {
+                if ($productIds) {
                     $ticketBalances[$document->id] = $effect;
                 }
 
@@ -837,9 +838,9 @@ class ReportDataService
                 }
             })
             ->get()
-            ->sum(function (Pago $payment) use ($operation, $productId, &$ticketBalances): float {
+            ->sum(function (Pago $payment) use ($operation, $productIds, &$ticketBalances): float {
                 $effect = $this->paymentEffect($payment, $operation);
-                if ($productId) {
+                if ($productIds) {
                     $ticketBalances[$payment->document_id] = round(($ticketBalances[$payment->document_id] ?? 0) + $effect, 2);
                 }
 
@@ -856,18 +857,18 @@ class ReportDataService
         $details = DB::table('comprobante_detalles as detalle')
             ->leftJoin('tipos_pollo as tipo_pollo', 'tipo_pollo.id', '=', 'detalle.tipo_pollo_id')
             ->whereIn('detalle.comprobante_id', $documents->pluck('id'))
-            ->when($productId, fn ($query) => $query->where('detalle.tipo_pollo_id', $productId))
+            ->when($productIds, fn ($query) => $query->whereIn('detalle.tipo_pollo_id', $productIds))
             ->get([
                 'detalle.*',
                 'tipo_pollo.codigo as tipo_pollo_codigo',
             ])
             ->groupBy('comprobante_id');
 
-        $transactions = $documents->map(function (Comprobante $document) use ($details, $operation, $abbreviateChickenTypes, $productId): array {
+        $transactions = $documents->map(function (Comprobante $document) use ($details, $operation, $abbreviateChickenTypes, $productIds): array {
             $lines = $details->get($document->id, collect());
             $effect = $this->documentEffect($document);
             $singlePrice = $lines->count() === 1
-                || ($productId && $lines->map(fn (object $line) => $this->detailPrice($line))->unique()->count() === 1);
+                || ($productIds && $lines->map(fn (object $line) => $this->detailPrice($line))->unique()->count() === 1);
 
             return [
                 'date' => $document->fecha_emision->format('Y-m-d'),
@@ -883,7 +884,7 @@ class ReportDataService
                     ->unique()
                     ->implode(', '),
                 'weight' => (float) $lines->sum('peso_neto_kg'),
-                ...($productId ? [
+                ...($productIds ? [
                     'document_id' => $document->id,
                     'product_amount' => (float) $document->product_amount * ($document->naturaleza === Comprobante::NATURE_CREDIT ? -1 : 1),
                 ] : []),
@@ -920,9 +921,9 @@ class ReportDataService
             ])
             ->orderBy('fecha_hora')
             ->orderBy('id')
-            ->when($productId, fn ($query) => $query->orderBy('applied.comprobante_id'))
+            ->when($productIds, fn ($query) => $query->orderBy('applied.comprobante_id'))
             ->get()
-            ->map(function (Pago $payment) use ($operation, $timezone, $databaseTimezone, $operatingCutoff, $productId): array {
+            ->map(function (Pago $payment) use ($operation, $timezone, $databaseTimezone, $operatingCutoff, $productIds): array {
                 $effect = $this->paymentEffect($payment, $operation);
                 $recordedAt = $operation === Comprobante::OPERATION_SALE
                     ? CarbonImmutable::parse((string) $payment->getRawOriginal('fecha_hora'), $databaseTimezone)->setTimezone($timezone)
@@ -953,8 +954,8 @@ class ReportDataService
                         .str_pad((string) $payment->id, 12, '0', STR_PAD_LEFT),
                     'code' => $payment->codigo ?: 'PG-'.$payment->id,
                     'type' => str_replace('_', ' ', $payment->tipo ?: $payment->direccion),
-                    ...($productId ? ['document_id' => $payment->document_id] : []),
-                    'detail' => $productId ? $payment->document_code.' · '.$detail : $detail,
+                    ...($productIds ? ['document_id' => $payment->document_id] : []),
+                    'detail' => $productIds ? $payment->document_code.' · '.$detail : $detail,
                     'weight' => null,
                     'price' => null,
                     'debit' => $effect > 0 ? abs($effect) : 0,
@@ -979,10 +980,10 @@ class ReportDataService
         $rows = $transactions->concat($payments)
             ->sortBy('sort')
             ->values()
-            ->map(function (array $row) use (&$balance, &$ticketBalances, $productId): array {
+            ->map(function (array $row) use (&$balance, &$ticketBalances, $productIds): array {
                 $balance = round($balance + $row['effect'], 2);
                 $row['balance'] = $balance;
-                if ($productId) {
+                if ($productIds) {
                     $id = $row['document_id'];
                     $ticketBalances[$id] = round(($ticketBalances[$id] ?? 0) + $row['effect'], 2);
                     $row['ticket_balance'] = $ticketBalances[$id];
@@ -993,7 +994,7 @@ class ReportDataService
 
         return [
             'counterparty' => $counterparty,
-            ...($productId ? ['product_amount' => round($transactions->sum('product_amount'), 2)] : []),
+            ...($productIds ? ['product_amount' => round($transactions->sum('product_amount'), 2)] : []),
             'opening' => $opening,
             'rows' => $rows,
             'charges' => $rows->sum('debit'),
@@ -1003,8 +1004,9 @@ class ReportDataService
     }
 
     /** @return array<string, mixed> */
-    public function salesByCustomer(int $companyId, string $from, string $to, ?int $productId = null): array
+    public function salesByCustomer(int $companyId, string $from, string $to, array|int|null $productIds = null): array
     {
+        $productIds = (array) $productIds;
         $tickets = TicketDespacho::query()
             ->where('estado', TicketDespacho::STATUS_CLOSED)
             ->whereHas('jornada', fn (Builder $query) => $query
@@ -1012,9 +1014,9 @@ class ReportDataService
                 ->where('fecha_operativa', '<', CarbonImmutable::parse($to)->addDay()->toDateString())
                 ->whereHas('sucursal', fn (Builder $branch) => $branch->where('empresa_id', $companyId)))
             ->with(['jornada', 'clienteDestino', 'pesadas.tipoPollo', 'precios'])
-            ->when($productId, fn ($query) => $query->withWhereHas('pesadas', fn ($records) => $records
+            ->when($productIds, fn ($query) => $query->withWhereHas('pesadas', fn ($records) => $records
                 ->where('estado', Pesada::STATUS_ACTIVE)
-                ->where('tipo_pollo_id', $productId)))
+                ->whereIn('tipo_pollo_id', $productIds)))
             ->orderBy('id')
             ->get();
 
@@ -1060,7 +1062,7 @@ class ReportDataService
                 $existing['returns'] += $sign < 0 ? abs((float) $weighings->sum('peso_neto_kg')) : 0;
                 $existing['net_weight'] += $net;
                 // El comprobante redondea cada pesada antes de sumar las líneas del producto.
-                $existing['amount'] += $productId
+                $existing['amount'] += $productIds
                     ? $sign * $weighings->sum(fn (Pesada $row): float => round((float) $row->peso_neto_kg * $price, 2))
                     : $net * $price;
                 $rows->put($key, $existing);

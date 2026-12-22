@@ -22,7 +22,7 @@
         <th class="num" style="width: 7%">Aves</th>
         <th class="num" style="width: 11%">Kg netos</th>
         @if($productFiltered)
-          <th class="num">Importe producto</th>
+          <th class="num">Importe filtrado</th>
         @endif
         <th class="num">{{ $productFiltered ? 'Total ticket' : 'Importe' }}</th>
         <th class="num">Descuento</th>

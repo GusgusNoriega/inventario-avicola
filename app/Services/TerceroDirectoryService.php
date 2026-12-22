@@ -242,6 +242,10 @@ class TerceroDirectoryService
             $attributes['es_cliente_interno'] = (bool) $data['es_cliente_interno'];
         }
 
+        if (array_key_exists('telefono', $data)) {
+            $attributes['telefono'] = $data['telefono'];
+        }
+
         return $attributes;
     }
 

@@ -1,9 +1,15 @@
-<label class="fin-field report-wide">
-  <span>Tipo de producto</span>
-  <select name="producto_id">
-    <option value="">Todos los productos</option>
+<fieldset class="report-products report-wide">
+  <legend>Productos <span>Elige uno o varios</span></legend>
+  <div class="report-product-options">
     @foreach($reportProducts as $product)
-      <option value="{{ $product->id }}">{{ $product->nombre }}</option>
+      <label class="fin-check">
+        <input type="checkbox" name="producto_id[]" value="{{ $product->id }}">
+        <span>{{ $product->nombre }}</span>
+      </label>
     @endforeach
-  </select>
-</label>
+  </div>
+  <div class="report-product-status">
+    <span role="status">Sin selección se incluyen todos los productos.</span>
+    <button type="button" hidden>Limpiar selección</button>
+  </div>
+</fieldset>

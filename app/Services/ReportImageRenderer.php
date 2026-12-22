@@ -41,6 +41,9 @@ class ReportImageRenderer
         if ($payload['productNote'] ?? null) {
             $firstCapacity -= $payload['type'] === 'estado-cliente' ? 2 : 1;
         }
+        if (count($payload['productNames'] ?? []) > 1) {
+            $firstCapacity--;
+        }
         $followingCapacity = $landscape ? 27 : ($payload['type'] === 'deuda-clientes' ? 37 : 42);
         $chunks = $this->chunkRows($rows, $firstCapacity, $followingCapacity);
 
@@ -124,6 +127,11 @@ class ReportImageRenderer
             $this->centerText($image, $company, 15, $cursorY, $muted, false, $width);
             $cursorY += 48;
             $this->centerText($image, mb_strtoupper($payload['title']), 28, $cursorY, $primary, true, $width);
+            if (count($payload['productNames'] ?? []) > 1) {
+                $cursorY += 36;
+                $products = implode(' · ', $payload['productNames']);
+                $this->centerText($image, $products, 14, $cursorY, $ink, true, $width);
+            }
             $cursorY += 57;
             $period = 'Periodo: '.CarbonImmutable::parse($payload['from'])->format('d/m/Y')
                 .' al '.CarbonImmutable::parse($payload['to'])->format('d/m/Y');
@@ -155,7 +163,7 @@ class ReportImageRenderer
             if ($payload['type'] === 'estado-cliente') {
                 if (isset($payload['data']['product_amount'])) {
                     $amount = number_format($payload['data']['product_amount'], 2);
-                    $this->centerText($image, 'Importe del producto en el periodo  '.$amount, 15, $cursorY, $primary, true, $width);
+                    $this->centerText($image, 'Importe filtrado en el periodo  '.$amount, 15, $cursorY, $primary, true, $width);
                     $cursorY += 36;
                 }
                 $cursorY += 10;
@@ -391,7 +399,7 @@ class ReportImageRenderer
         return match ($type) {
             'deuda-clientes' => [
                 ...(isset($data['totals']['product_amount']) ? [
-                    ['Importe producto', number_format((float) $data['totals']['product_amount'], 2)],
+                    ['Importe filtrado', number_format((float) $data['totals']['product_amount'], 2)],
                 ] : []),
                 ['Deuda anterior', number_format((float) $data['totals']['opening'], 2)],
                 ['Deuda del periodo', number_format((float) $data['totals']['period_debt'], 2)],
@@ -439,7 +447,7 @@ class ReportImageRenderer
             $filtered = isset($data['totals']['product_amount']);
             $columns = [
                 ['label' => 'Cliente', 'width' => $filtered ? .22 : .35],
-                ...($filtered ? [['label' => 'Importe producto', 'width' => .13, 'align' => 'right']] : []),
+                ...($filtered ? [['label' => 'Importe filtrado', 'width' => .13, 'align' => 'right']] : []),
                 ['label' => 'Deuda anterior', 'width' => .13, 'align' => 'right'],
                 ['label' => 'Deuda periodo', 'width' => .13, 'align' => 'right'],
                 ['label' => 'Total al corte', 'width' => .13, 'align' => 'right'],
@@ -469,7 +477,7 @@ class ReportImageRenderer
                 ['label' => 'TIPO', 'width' => $filtered ? .13 : .14], ['label' => 'DET.', 'width' => $filtered ? .13 : .27],
                 ['label' => 'KG', 'width' => $filtered ? .07 : .08, 'align' => 'right'],
                 ['label' => 'P/KG', 'width' => $filtered ? .06 : .07, 'align' => 'right'],
-                ...($filtered ? [['label' => 'Imp. producto', 'width' => .11, 'align' => 'right']] : []),
+                ...($filtered ? [['label' => 'Imp. filtrado', 'width' => .11, 'align' => 'right']] : []),
                 ['label' => $filtered ? 'C/A ticket' : 'C/A', 'width' => .09, 'align' => 'right', 'movement' => true],
                 ...($filtered ? [['label' => 'Saldo ticket', 'width' => .09, 'align' => 'right']] : []),
                 ['label' => $filtered ? 'Saldo acum.' : 'Saldo', 'width' => .10, 'align' => 'right'],

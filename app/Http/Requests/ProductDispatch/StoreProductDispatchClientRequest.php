@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\ProductDispatch;
 
+use App\Support\WhatsAppPhone;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreProductDispatchClientRequest extends FormRequest
@@ -18,6 +19,7 @@ class StoreProductDispatchClientRequest extends FormRequest
             'nombre_razon_social' => ['required', 'string', 'max:180'],
             'numero_documento' => ['required', 'string', 'regex:/^(?:\d{8}|\d{11})$/'],
             'direccion' => ['required', 'string', 'max:250'],
+            'telefono' => ['bail', 'nullable', 'string', 'regex:'.WhatsAppPhone::PATTERN],
             'precios' => ['prohibited'],
             'es_cliente_interno' => ['prohibited'],
         ];
@@ -36,6 +38,7 @@ class StoreProductDispatchClientRequest extends FormRequest
             'direccion.required' => 'Ingresa la dirección.',
             'direccion.string' => 'La dirección debe ser un texto.',
             'direccion.max' => 'La dirección no puede superar los 250 caracteres.',
+            'telefono.*' => 'Ingresa un celular peruano de 9 dígitos o un número internacional con código de país.',
             'precios.prohibited' => 'Esta vista no permite registrar precios para el cliente.',
             'es_cliente_interno.prohibited' => 'Los clientes registrados desde este módulo siempre son externos.',
         ];
@@ -46,6 +49,7 @@ class StoreProductDispatchClientRequest extends FormRequest
         $name = $this->input('nombre_razon_social');
         $document = $this->input('numero_documento');
         $address = $this->input('direccion');
+        $phone = $this->input('telefono');
         $normalized = [];
 
         if (is_string($name)) {
@@ -58,6 +62,10 @@ class StoreProductDispatchClientRequest extends FormRequest
 
         if (is_string($address)) {
             $normalized['direccion'] = trim($address);
+        }
+
+        if (is_string($phone)) {
+            $normalized['telefono'] = WhatsAppPhone::clean($phone);
         }
 
         if ($normalized !== []) {
