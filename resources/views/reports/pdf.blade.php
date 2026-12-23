@@ -164,7 +164,6 @@
       {{ $type === 'estado-cliente' ? 'Cliente' : 'Proveedor' }}:
       <strong>{{ $data['counterparty']->nombre_razon_social }}</strong>
       @if($productFiltered)
-        · Importe filtrado en el periodo &nbsp;<strong>{{ number_format($data['product_amount'], 2) }}</strong>
         · Saldo final &nbsp;<strong>{{ number_format($data['balance'], 2) }}</strong>
       @endif
       @if($type === 'estado-proveedor' && $data['counterparty']->numero_documento)
@@ -174,25 +173,16 @@
     @if($type === 'estado-cliente')
       <table class="report">
         <thead><tr>
-          <th style="width: 10%">Fec.</th><th style="width: {{ $productFiltered ? 12 : 15 }}%">Cód.</th>
-          <th style="width: {{ $productFiltered ? 13 : 14 }}%">Tipo</th>
-          <th style="width: {{ $productFiltered ? 14 : 27 }}%">Det.</th>
-          <th style="width: {{ $productFiltered ? 7 : 8 }}%">Kg</th>
-          <th style="width: {{ $productFiltered ? 6 : 7 }}%">P/Kg</th>
-          @if($productFiltered)
-            <th style="width: 10%">Importe filtrado</th>
-          @endif
-          <th style="width: 9%"><span class="debit">C</span>/<span class="credit">A</span></th>
-          @if($productFiltered)
-            <th style="width: 9%">Saldo ticket</th>
-          @endif
-          <th style="width: 10%">{{ $productFiltered ? 'Saldo cliente' : 'Saldo' }}</th>
+          <th style="width: 11%">Fec.</th><th style="width: 15%">Cód.</th>
+          <th style="width: 15%">Tipo</th><th style="width: 20%">Det.</th>
+          <th style="width: 8%">Kg</th><th style="width: 7%">P/Kg</th>
+          <th style="width: 12%">Importe</th><th style="width: 12%">Saldo cliente</th>
         </tr></thead>
         <tbody>
-          <tr><td colspan="{{ $productFiltered ? 9 : 7 }}" class="muted">Saldo anterior</td><td class="num balance">{{ number_format($data['opening'], 2) }}</td></tr>
+          <tr><td colspan="7" class="muted">Saldo anterior</td><td class="num balance">{{ number_format($data['opening'], 2) }}</td></tr>
           @forelse($data['rows']->groupBy('date') as $date => $rows)
             <tr class="day-separator">
-              <td colspan="{{ $productFiltered ? 10 : 8 }}">Movimientos del {{ \Carbon\CarbonImmutable::parse($date)->format('d/m/Y') }}</td>
+              <td colspan="8">Movimientos del {{ \Carbon\CarbonImmutable::parse($date)->format('d/m/Y') }}</td>
             </tr>
             @foreach($rows as $row)
               <tr>
@@ -200,20 +190,14 @@
                 <td>{{ $row['code'] }}</td><td>{{ $row['type'] }}</td><td>{{ $row['detail'] ?: '-' }}</td>
                 <td class="num">{{ $row['weight'] !== null ? number_format($row['weight'], 3) : '-' }}</td>
                 <td class="num">{{ $row['price'] !== null ? number_format($row['price'], 2) : '-' }}</td>
-                @if($productFiltered)
-                  <td class="num">{{ isset($row['product_amount']) ? number_format($row['product_amount'], 2) : '-' }}</td>
-                @endif
                 <td class="num {{ $row['effect'] > 0 ? 'debit' : ($row['effect'] < 0 ? 'credit' : '') }}">
-                  {{ $row['effect'] != 0 ? number_format(abs($row['effect']), 2) : '-' }}
+                  {{ $row['effect'] != 0 ? number_format($row['effect'], 2) : '-' }}
                 </td>
-                @if($productFiltered)
-                  <td class="num">{{ isset($row['ticket_balance']) ? number_format($row['ticket_balance'], 2) : '-' }}</td>
-                @endif
                 <td class="num balance">{{ number_format($row['balance'], 2) }}</td>
               </tr>
             @endforeach
           @empty
-            <tr><td colspan="{{ $productFiltered ? 10 : 8 }}" class="empty">No hay movimientos en el periodo seleccionado.</td></tr>
+            <tr><td colspan="8" class="empty">No hay movimientos en el periodo seleccionado.</td></tr>
           @endforelse
         </tbody>
       </table>

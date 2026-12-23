@@ -323,6 +323,8 @@ class ReportController extends Controller
         $hasTurkey = $selectedProducts->contains('codigo', TipoPollo::TURKEY);
         $accountNote = match (true) {
             $hasTurkey && $selectedProducts->count() === 1 => 'Cuenta Pavo. Los cargos, pagos y saldos corresponden únicamente a pavo, incluso en tickets mixtos.',
+            $type === 'estado-cliente' && $hasTurkey => 'Cuenta consolidada. El detalle muestra los productos elegidos. Los importes y saldos incluyen ambas cuentas.',
+            $type === 'estado-cliente' => 'Cuenta General (sin pavo). El detalle muestra los productos elegidos. Los importes y saldos incluyen toda la cuenta General.',
             $hasTurkey => 'Cuenta consolidada. El importe filtrado suma los productos elegidos. Los pagos y saldos incluyen ambas cuentas.',
             default => 'Cuenta General (sin pavo). El importe filtrado suma los productos elegidos. Los pagos y saldos excluyen pavo.',
         };

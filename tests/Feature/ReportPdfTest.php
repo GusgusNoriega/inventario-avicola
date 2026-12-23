@@ -2275,14 +2275,58 @@ class ReportPdfTest extends TestCase
         $this->assertStringNotContainsString((string) $client->numero_documento, $plainText);
         $this->assertStringNotContainsString('<table class="summary">', $html);
         $this->assertStringNotContainsString('Cargos del periodo', $plainText);
-        foreach (['Fec.', 'Cód.', 'Tipo', 'Det.', 'Kg', 'P/Kg', 'C/A', 'Saldo'] as $heading) {
+        foreach (['Fec.', 'Cód.', 'Tipo', 'Det.', 'Kg', 'P/Kg', 'Importe', 'Saldo cliente'] as $heading) {
             $this->assertStringContainsString($heading, $plainText);
         }
+        $this->assertStringNotContainsString('C/A', $plainText);
+        $this->assertStringContainsString('-20.00', $plainText);
         $this->assertStringContainsString('Saldo anterior', $plainText);
         $this->assertStringNotContainsString('Saldo anterior al', $plainText);
         $this->assertSame(2, substr_count($plainText, 'Movimientos del'));
         $this->assertStringContainsString('class="num debit"', $html);
         $this->assertStringContainsString('class="num credit"', $html);
+    }
+
+    public function test_filtered_customer_statement_shows_only_the_signed_movement_and_running_balance(): void
+    {
+        $client = $this->thirdParty('Cliente con ticket mixto', TerceroRole::CLIENT);
+        $html = view('reports.pdf', [
+            'company' => $this->user->empresa,
+            'type' => 'estado-cliente',
+            'title' => 'Estado de cuenta de cliente',
+            'productNames' => ['Pavo', 'Pollo pelado'],
+            'from' => '2026-07-10',
+            'to' => '2026-07-10',
+            'data' => [
+                'counterparty' => $client, 'opening' => 30.0, 'product_amount' => 90.0, 'balance' => 105.0,
+                'rows' => collect([
+                    [
+                        'date' => '2026-07-10', 'code' => 'V-1', 'type' => 'INTERNO', 'detail' => 'Pavo, PP',
+                        'weight' => 9.0, 'price' => 10.0, 'product_amount' => 90.0, 'effect' => 100.0,
+                        'ticket_balance' => 100.0, 'balance' => 130.0,
+                    ],
+                    [
+                        'date' => '2026-07-10', 'code' => 'PG-1', 'type' => 'COBRO', 'detail' => 'EFECTIVO',
+                        'weight' => null, 'price' => null, 'effect' => -25.0,
+                        'ticket_balance' => 75.0, 'balance' => 105.0,
+                    ],
+                ]),
+            ],
+            'generatedAt' => CarbonImmutable::parse('2026-07-10 12:00:00'),
+        ])->render();
+
+        $document = new \DOMDocument;
+        @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
+        $xpath = new \DOMXPath($document);
+        $cells = static fn (string $path): array => collect($xpath->query($path))
+            ->map(fn (\DOMNode $node): string => trim($node->textContent))->all();
+
+        $this->assertSame(['Fec.', 'Cód.', 'Tipo', 'Det.', 'Kg', 'P/Kg', 'Importe', 'Saldo cliente'], $cells('//thead/tr/th'));
+        $this->assertSame(['100.00', '130.00'], $cells('//tbody/tr[td[2]="V-1"]/td[position() > 6]'));
+        $this->assertSame(['-25.00', '105.00'], $cells('//tbody/tr[td[2]="PG-1"]/td[position() > 6]'));
+        $this->assertSame(['Cliente con ticket mixto', '105.00'], $cells('//div[@class="subject"]/strong'));
+        $this->assertStringNotContainsString('Importe filtrado', $html);
+        $this->assertStringNotContainsString('Saldo ticket', $html);
     }
 
     public function test_customer_debt_pdf_layout_matches_the_daily_reference_columns(): void

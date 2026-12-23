@@ -44,8 +44,9 @@ marcar únicamente Pavo muestra esa cuenta. Elegir otros productos sin pavo
 muestra General y detalla los productos seleccionados. Sin filtro o al elegir
 pavo junto con otro producto se consolidan las dos cuentas. Cada pago se
 cuenta una sola vez. El saldo de cada ticket descuenta solo lo aplicado a él.
-En un pago sin aplicación o distribuido entre varios tickets, la columna
-«Saldo ticket» muestra un guion y «Saldo cliente» muestra el saldo actualizado.
+En el estado de cuenta, «Importe» muestra cuánto cambia la deuda en cada
+movimiento. Los pagos y devoluciones que la reducen llevan signo negativo.
+«Saldo cliente» muestra el saldo acumulado después de cada movimiento.
 
 Los cobros históricos sin cuenta se separan por aplicación a cada comprobante.
 En un ticket mixto se cubren primero los demás productos y después pavo.

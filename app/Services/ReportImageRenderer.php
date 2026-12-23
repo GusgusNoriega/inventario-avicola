@@ -162,9 +162,8 @@ class ReportImageRenderer
             }
             if ($payload['type'] === 'estado-cliente') {
                 if (isset($payload['data']['product_amount'])) {
-                    $amount = number_format($payload['data']['product_amount'], 2);
                     $balance = number_format($payload['data']['balance'], 2);
-                    $this->centerText($image, 'Importe filtrado en el periodo  '.$amount.'  ·  Saldo final  '.$balance, 15, $cursorY, $primary, true, $width);
+                    $this->centerText($image, 'Saldo final  '.$balance, 15, $cursorY, $primary, true, $width);
                     $cursorY += 36;
                 }
                 $cursorY += 10;
@@ -472,16 +471,13 @@ class ReportImageRenderer
         }
 
         if ($type === 'estado-cliente') {
-            $filtered = isset($data['product_amount']);
             $columns = [
-                ['label' => 'FEC.', 'width' => .10], ['label' => 'CÓD.', 'width' => $filtered ? .12 : .15],
-                ['label' => 'TIPO', 'width' => $filtered ? .13 : .14], ['label' => 'DET.', 'width' => $filtered ? .13 : .27],
-                ['label' => 'KG', 'width' => $filtered ? .07 : .08, 'align' => 'right'],
-                ['label' => 'P/KG', 'width' => $filtered ? .06 : .07, 'align' => 'right'],
-                ...($filtered ? [['label' => 'Imp. filtrado', 'width' => .11, 'align' => 'right']] : []),
-                ['label' => 'C/A', 'width' => .09, 'align' => 'right', 'movement' => true],
-                ...($filtered ? [['label' => 'Saldo ticket', 'width' => .09, 'align' => 'right']] : []),
-                ['label' => $filtered ? 'Saldo cliente' : 'Saldo', 'width' => .10, 'align' => 'right'],
+                ['label' => 'FEC.', 'width' => .11], ['label' => 'CÓD.', 'width' => .15],
+                ['label' => 'TIPO', 'width' => .15], ['label' => 'DET.', 'width' => .20],
+                ['label' => 'KG', 'width' => .08, 'align' => 'right'],
+                ['label' => 'P/KG', 'width' => .07, 'align' => 'right'],
+                ['label' => 'Importe', 'width' => .12, 'align' => 'right', 'movement' => true],
+                ['label' => 'Saldo cliente', 'width' => .12, 'align' => 'right'],
             ];
             $rows = [[
                 'kind' => 'opening',
@@ -514,9 +510,7 @@ class ReportImageRenderer
                                 $row['detail'] ?: '-',
                                 $row['weight'] !== null ? number_format($row['weight'], 3) : '-',
                                 $row['price'] !== null ? number_format($row['price'], 2) : '-',
-                                ...($filtered ? [isset($row['product_amount']) ? number_format($row['product_amount'], 2) : '-'] : []),
-                                $row['effect'] != 0 ? number_format(abs($row['effect']), 2) : '-',
-                                ...($filtered ? [isset($row['ticket_balance']) ? number_format($row['ticket_balance'], 2) : '-'] : []),
+                                $row['effect'] != 0 ? number_format($row['effect'], 2) : '-',
                                 number_format($row['balance'], 2),
                             ],
                         ];
