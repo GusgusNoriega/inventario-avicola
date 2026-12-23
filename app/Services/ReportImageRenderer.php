@@ -163,7 +163,8 @@ class ReportImageRenderer
             if ($payload['type'] === 'estado-cliente') {
                 if (isset($payload['data']['product_amount'])) {
                     $amount = number_format($payload['data']['product_amount'], 2);
-                    $this->centerText($image, 'Importe filtrado en el periodo  '.$amount, 15, $cursorY, $primary, true, $width);
+                    $balance = number_format($payload['data']['balance'], 2);
+                    $this->centerText($image, 'Importe filtrado en el periodo  '.$amount.'  ·  Saldo final  '.$balance, 15, $cursorY, $primary, true, $width);
                     $cursorY += 36;
                 }
                 $cursorY += 10;
@@ -464,7 +465,7 @@ class ReportImageRenderer
                 $amount($row['period_debt']),
                 $amount($row['debt_to_date']),
                 $amount($row['payments']),
-                $amount($row['balance']),
+                $filtered ? number_format((float) $row['balance'], 2) : $amount($row['balance']),
             ])->all();
 
             return [$columns, $rows];
@@ -478,9 +479,9 @@ class ReportImageRenderer
                 ['label' => 'KG', 'width' => $filtered ? .07 : .08, 'align' => 'right'],
                 ['label' => 'P/KG', 'width' => $filtered ? .06 : .07, 'align' => 'right'],
                 ...($filtered ? [['label' => 'Imp. filtrado', 'width' => .11, 'align' => 'right']] : []),
-                ['label' => $filtered ? 'C/A ticket' : 'C/A', 'width' => .09, 'align' => 'right', 'movement' => true],
+                ['label' => 'C/A', 'width' => .09, 'align' => 'right', 'movement' => true],
                 ...($filtered ? [['label' => 'Saldo ticket', 'width' => .09, 'align' => 'right']] : []),
-                ['label' => $filtered ? 'Saldo acum.' : 'Saldo', 'width' => .10, 'align' => 'right'],
+                ['label' => $filtered ? 'Saldo cliente' : 'Saldo', 'width' => .10, 'align' => 'right'],
             ];
             $rows = [[
                 'kind' => 'opening',
@@ -515,7 +516,7 @@ class ReportImageRenderer
                                 $row['price'] !== null ? number_format($row['price'], 2) : '-',
                                 ...($filtered ? [isset($row['product_amount']) ? number_format($row['product_amount'], 2) : '-'] : []),
                                 $row['effect'] != 0 ? number_format(abs($row['effect']), 2) : '-',
-                                ...($filtered ? [number_format($row['ticket_balance'], 2)] : []),
+                                ...($filtered ? [isset($row['ticket_balance']) ? number_format($row['ticket_balance'], 2) : '-'] : []),
                                 number_format($row['balance'], 2),
                             ],
                         ];

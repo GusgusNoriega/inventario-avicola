@@ -32,6 +32,14 @@ horarios ya cambiados. Los anticipos reales siguen mostrándose como saldo a
 favor. Los estados de proveedores y los movimientos de caja conservan su
 periodo calendario.
 
+En Estado de cuenta de cliente y Cuentas de clientes, el filtro de productos
+limita el detalle de productos y el importe filtrado del periodo. El saldo
+anterior, los cargos, las devoluciones y los pagos reflejan la cuenta completa.
+Cada pago se registra una vez por su importe total, incluido cualquier anticipo
+sin aplicar. El saldo de cada ticket descuenta solo lo aplicado a ese ticket.
+En un pago sin aplicación o distribuido entre varios tickets, la columna
+«Saldo ticket» muestra un guion y «Saldo cliente» muestra el saldo actualizado.
+
 La vista de caja de efectivo agrega una capa operativa en
 `movimientos_caja_efectivo`. Cada registro apunta al asiento vigente en
 `pagos`, por lo que no mantiene un saldo paralelo. Si se corrigen el importe,

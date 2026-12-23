@@ -152,7 +152,7 @@
             <td class="num">{{ (float) $row['period_debt'] !== 0.0 ? number_format((float) $row['period_debt'], 2) : '' }}</td>
             <td class="num">{{ (float) $row['debt_to_date'] !== 0.0 ? number_format((float) $row['debt_to_date'], 2) : '' }}</td>
             <td class="num">{{ (float) $row['payments'] !== 0.0 ? number_format((float) $row['payments'], 2) : '' }}</td>
-            <td class="num balance">{{ (float) $row['balance'] !== 0.0 ? number_format((float) $row['balance'], 2) : '' }}</td>
+            <td class="num balance">{{ $productFiltered || (float) $row['balance'] !== 0.0 ? number_format((float) $row['balance'], 2) : '' }}</td>
           </tr>
         @empty
           <tr><td colspan="{{ $productFiltered ? 7 : 6 }}" class="empty">No hay deuda ni movimientos de clientes en el periodo seleccionado.</td></tr>
@@ -165,6 +165,7 @@
       <strong>{{ $data['counterparty']->nombre_razon_social }}</strong>
       @if($productFiltered)
         · Importe filtrado en el periodo &nbsp;<strong>{{ number_format($data['product_amount'], 2) }}</strong>
+        · Saldo final &nbsp;<strong>{{ number_format($data['balance'], 2) }}</strong>
       @endif
       @if($type === 'estado-proveedor' && $data['counterparty']->numero_documento)
         <span class="muted"> - {{ $data['counterparty']->tipo_documento }} {{ $data['counterparty']->numero_documento }}</span>
@@ -181,11 +182,11 @@
           @if($productFiltered)
             <th style="width: 10%">Importe filtrado</th>
           @endif
-          <th style="width: 9%"><span class="debit">C</span>/<span class="credit">A</span>{{ $productFiltered ? ' ticket' : '' }}</th>
+          <th style="width: 9%"><span class="debit">C</span>/<span class="credit">A</span></th>
           @if($productFiltered)
             <th style="width: 9%">Saldo ticket</th>
           @endif
-          <th style="width: 10%">{{ $productFiltered ? 'Saldo acum.' : 'Saldo' }}</th>
+          <th style="width: 10%">{{ $productFiltered ? 'Saldo cliente' : 'Saldo' }}</th>
         </tr></thead>
         <tbody>
           <tr><td colspan="{{ $productFiltered ? 9 : 7 }}" class="muted">Saldo anterior</td><td class="num balance">{{ number_format($data['opening'], 2) }}</td></tr>
@@ -206,7 +207,7 @@
                   {{ $row['effect'] != 0 ? number_format(abs($row['effect']), 2) : '-' }}
                 </td>
                 @if($productFiltered)
-                  <td class="num">{{ number_format($row['ticket_balance'], 2) }}</td>
+                  <td class="num">{{ isset($row['ticket_balance']) ? number_format($row['ticket_balance'], 2) : '-' }}</td>
                 @endif
                 <td class="num balance">{{ number_format($row['balance'], 2) }}</td>
               </tr>

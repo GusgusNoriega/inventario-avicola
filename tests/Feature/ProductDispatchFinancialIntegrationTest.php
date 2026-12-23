@@ -6,6 +6,7 @@ use App\Models\Comprobante;
 use App\Models\Pago;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\TipoPollo;
 use App\Models\User;
 use App\Services\FinancialQueryService;
 use App\Services\ReportDataService;
@@ -259,6 +260,17 @@ class ProductDispatchFinancialIntegrationTest extends TestCase
 
         $this->assertSame(2.75, $statementRows->get('VPD-UNIDADES')['price']);
         $this->assertSame(5.0, $statementRows->get('VD-KILOS')['price']);
+
+        $filtered = $service->customerStatement(
+            (int) $this->user->empresa_id,
+            $this->customerId,
+            '2026-08-01',
+            '2026-08-31',
+            TipoPollo::query()->whereIn('codigo', [TipoPollo::TURKEY, TipoPollo::HEN_RED])->pluck('id')->all(),
+        );
+        $this->assertSame(['Otros productos', 'Otros productos'], $filtered['rows']->pluck('detail')->all());
+        $this->assertSame(0.0, $filtered['product_amount']);
+        $this->assertSame($statement['balance'], $filtered['balance']);
     }
 
     private function createDocument(string $code, string $date, string $amount): int

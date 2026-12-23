@@ -400,8 +400,8 @@ class ReportController extends Controller
             'productNames' => $selectedProducts->pluck('nombre')->all(),
             'productSuffix' => $productIds ? '-'.Str::slug($selectedProducts->implode('codigo', '-')) : '',
             'productNote' => $productIds ? match ($type) {
-                'estado-cliente' => 'Los cargos, abonos y saldos corresponden a los tickets completos que incluyen al menos un producto seleccionado.',
-                'deuda-clientes' => 'El importe filtrado suma los productos elegidos en el periodo. Las deudas y los pagos corresponden a los tickets completos.',
+                'estado-cliente' => 'El importe filtrado suma los productos elegidos. El saldo del cliente incluye todos los cargos, devoluciones y pagos.',
+                'deuda-clientes' => 'Solo el importe filtrado corresponde a los productos elegidos. La deuda y los pagos incluyen toda la cuenta de cada cliente.',
                 'despachos-minoristas' => 'Las cantidades y el peso corresponden a los productos elegidos. Los descuentos, pagos y saldos corresponden al ticket completo.',
                 default => null,
             } : null,
