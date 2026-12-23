@@ -98,7 +98,7 @@
           <label class="fin-field report-wide"><span>Cliente</span><select name="cliente_id" required><option value="">Selecciona un cliente</option>@foreach($clients as $client)<option value="{{ $client->id }}">{{ $client->nombre_razon_social }}</option>@endforeach</select></label>
           @include('reports.partials.product-field')
           @include('reports.partials.date-fields')
-          <p class="report-form-hint report-wide">El filtro muestra el detalle y el importe de los productos elegidos. El saldo incluye todos los cargos, devoluciones y pagos del cliente, incluso los abonos sin aplicar.</p>
+          <p class="report-form-hint report-wide">Marca solo Pavo para ver su cuenta. Los demás productos comparten la cuenta General. Si combinas ambos grupos o dejas el filtro vacío, verás el saldo consolidado.</p>
           @include('reports.partials.form-actions', ['reportType' => 'estado-cliente'])
         </form>
       </article>
@@ -140,7 +140,7 @@
           <label class="fin-field report-wide"><span>Moneda</span><select name="moneda" required>@foreach($reportCurrencies as $currency)<option value="{{ $currency }}" @selected($currency === $defaultReportCurrency)>{{ $currency === 'PEN' ? 'Soles (PEN)' : ($currency === 'USD' ? 'Dólares (USD)' : $currency) }}</option>@endforeach</select></label>
           @include('reports.partials.product-field')
           @include('reports.partials.date-fields')
-          <p class="report-form-hint report-wide">Para consultar un solo día, selecciona la misma fecha en Desde y Hasta. El filtro muestra el importe de los productos elegidos y conserva la deuda, los pagos y el saldo de cada cliente.</p>
+          <p class="report-form-hint report-wide">Marca solo Pavo para ver sus deudas, pagos y saldos. Si eliges otros productos sin pavo, verás la cuenta General. Sin filtro o al combinar ambas cuentas, verás el consolidado.</p>
           @include('reports.partials.form-actions', ['reportType' => 'deuda-clientes'])
         </form>
       </article>
@@ -176,7 +176,7 @@
           @include('reports.partials.product-field', ['reportProducts' => $retailProducts])
           <label class="fin-field"><span>Desde</span><input type="date" name="desde" value="{{ $retailOperatingDate }}" required></label>
           <label class="fin-field"><span>Hasta</span><input type="date" name="hasta" value="{{ $retailOperatingDate }}" required></label>
-          <p class="report-form-hint report-wide">«Con saldo» reúne pagos parciales y pendientes. «Todos los estados» incluye las devoluciones por separado. El estado de pago corresponde al ticket completo.</p>
+          <p class="report-form-hint report-wide">Marca solo Pavo para consultar sus pagos y saldos por ticket. «Con saldo» reúne pagos parciales y pendientes. «Todos los estados» incluye las devoluciones por separado.</p>
           @include('reports.partials.form-actions', ['reportType' => 'despachos-minoristas', 'showImage' => false])
         </form>
       </article>

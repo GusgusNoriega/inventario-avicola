@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\TipoPollo;
 use App\Models\User;
 use App\Support\FinancialMoney;
 use Illuminate\Database\QueryException;
@@ -104,6 +105,7 @@ class ManualCustomerDebtService
                 'cliente.nombre_razon_social as cliente_nombre',
                 'cliente.numero_documento as cliente_documento',
                 'detalle.descripcion as detalle',
+                'detalle.tipo_pollo_id',
             ]);
 
         $paginator = $query->paginate((int) ($filters['per_page'] ?? 25));
@@ -118,6 +120,7 @@ class ManualCustomerDebtService
                 'saldo_pendiente' => FinancialMoney::normalize((string) $document->saldo_pendiente),
                 'estado' => $document->estado,
                 'detalle' => $document->detalle,
+                'cuenta_cliente' => $document->tipo_pollo_id ? CustomerProductAccountService::PAVO : CustomerProductAccountService::GENERAL,
                 'anulada_at' => $document->anulada_at,
                 'motivo_anulacion' => $document->motivo_anulacion,
                 'cliente' => [
@@ -151,6 +154,7 @@ class ManualCustomerDebtService
                 'cliente.nombre_razon_social as cliente_nombre',
                 'cliente.numero_documento as cliente_documento',
                 'detalle.descripcion as detalle',
+                'detalle.tipo_pollo_id',
             ])
             ->first();
 
@@ -170,6 +174,7 @@ class ManualCustomerDebtService
             'saldo_pendiente' => FinancialMoney::normalize((string) $document->saldo_pendiente),
             'estado' => $document->estado,
             'detalle' => $document->detalle,
+            'cuenta_cliente' => $document->tipo_pollo_id ? CustomerProductAccountService::PAVO : CustomerProductAccountService::GENERAL,
             'anulada_at' => $document->anulada_at,
             'motivo_anulacion' => $document->motivo_anulacion,
             'puede_editar' => $document->estado !== 'ANULADO',
@@ -356,6 +361,13 @@ class ManualCustomerDebtService
             ]);
         }
 
+        $turkeyId = null;
+        if (($data['cuenta_cliente'] ?? null) === CustomerProductAccountService::PAVO) {
+            $turkeyId = TipoPollo::query()->where('codigo', TipoPollo::TURKEY)->value('id');
+            if (! $turkeyId) {
+                throw ValidationException::withMessages(['cuenta_cliente' => 'Falta Pavo en el catálogo de productos.']);
+            }
+        }
         $now = now();
         $documentId = DB::table('comprobantes')->insertGetId([
             'empresa_id' => $companyId,
@@ -387,7 +399,7 @@ class ManualCustomerDebtService
 
         DB::table('comprobante_detalles')->insert([
             'comprobante_id' => $documentId,
-            'tipo_pollo_id' => null,
+            'tipo_pollo_id' => $turkeyId,
             'descripcion' => $data['detalle'],
             'cantidad_aves' => null,
             'peso_neto_kg' => null,
@@ -398,6 +410,7 @@ class ManualCustomerDebtService
 
         $after = (array) DB::table('comprobantes')->where('id', $documentId)->first();
         $after['detalle'] = $data['detalle'];
+        $after['cuenta_cliente'] = $data['cuenta_cliente'] ?? CustomerProductAccountService::GENERAL;
         $this->audit->record(
             $companyId,
             $actor->id,
@@ -420,12 +433,13 @@ class ManualCustomerDebtService
     {
         $detail = DB::table('comprobante_detalles')
             ->where('comprobante_id', $document->id)
-            ->value('descripcion');
+            ->first(['descripcion', 'tipo_pollo_id']);
         $same = (int) $document->tercero_id === (int) $data['cliente_id']
             && (string) $document->fecha_emision === (string) $data['fecha_emision']
             && (string) $document->moneda === (string) $data['moneda']
             && FinancialMoney::compare((string) $document->total, (string) $data['importe']) === 0
-            && (string) $detail === (string) $data['detalle'];
+            && (bool) $detail?->tipo_pollo_id === (($data['cuenta_cliente'] ?? null) === CustomerProductAccountService::PAVO)
+            && (string) $detail?->descripcion === (string) $data['detalle'];
 
         if (! $same) {
             throw ValidationException::withMessages([

@@ -124,7 +124,7 @@ test("only a 4xx response makes an assignment failure deterministic", () => {
 test("an ambiguous assignment retry preserves an independent exact payload snapshot", () => {
   const payload = {
     idempotency_key: "12345678-1234-4234-8234-123456789abc",
-    detalles: [{ cliente_id: 17, fecha_recepcion: "2026-08-01", importe: "45.20" }]
+    detalles: [{ cliente_id: 17, cuenta_cliente: "PAVO", fecha_recepcion: "2026-08-01", importe: "45.20" }]
   };
   const snapshot = createPendingAssignmentRetrySnapshot({
     availableCents: 10000,
@@ -133,12 +133,13 @@ test("an ambiguous assignment retry preserves an independent exact payload snaps
   });
 
   payload.detalles[0].importe = "99.99";
+  payload.detalles[0].cuenta_cliente = "GENERAL";
   assert.deepEqual(snapshot, {
     availableCents: 10000,
     message: "Respuesta no confirmada",
     payload: {
       idempotency_key: "12345678-1234-4234-8234-123456789abc",
-      detalles: [{ cliente_id: 17, fecha_recepcion: "2026-08-01", importe: "45.20" }]
+      detalles: [{ cliente_id: 17, cuenta_cliente: "PAVO", fecha_recepcion: "2026-08-01", importe: "45.20" }]
     }
   });
 });

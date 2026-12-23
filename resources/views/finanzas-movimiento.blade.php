@@ -80,6 +80,14 @@
               <select id="financeMovementClient"><option value="">Selecciona un cliente</option></select>
               <small id="financeMovementClientHelp">Se mostrarán sus documentos pendientes.</small>
             </label>
+            <label id="financeMovementClientAccountField" class="fin-field">
+              <span>Cuenta del cliente <b>*</b></span>
+              <select id="financeMovementClientAccount" required>
+                <option value="GENERAL">General (sin pavo)</option>
+                <option value="PAVO">Pavo</option>
+              </select>
+              <small>El movimiento afecta únicamente a la cuenta elegida, incluso si queda saldo a favor.</small>
+            </label>
             <label id="financeMovementProviderField" class="fin-field" hidden>
               <span>Proveedor beneficiario <b>*</b></span>
               <select id="financeMovementProvider"><option value="">Selecciona un proveedor</option></select>
@@ -246,6 +254,6 @@
     </section>
   </main>
 
-  <script type="module" src="{{ asset('js/finanzas-movimiento.js') }}"></script>
+  <script type="module" src="{{ asset('js/finanzas-movimiento.js') }}?v={{ filemtime(public_path('js/finanzas-movimiento.js')) }}"></script>
 </body>
 </html>

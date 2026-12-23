@@ -32,13 +32,25 @@ horarios ya cambiados. Los anticipos reales siguen mostrándose como saldo a
 favor. Los estados de proveedores y los movimientos de caja conservan su
 periodo calendario.
 
-En Estado de cuenta de cliente y Cuentas de clientes, el filtro de productos
-limita el detalle de productos y el importe filtrado del periodo. El saldo
-anterior, los cargos, las devoluciones y los pagos reflejan la cuenta completa.
-Cada pago se registra una vez por su importe total, incluido cualquier anticipo
-sin aplicar. El saldo de cada ticket descuenta solo lo aplicado a ese ticket.
+Los clientes tienen dos cuentas en Finanzas. Pavo reúne las líneas de pavo
+de cada comprobante y General reúne el resto. En un ticket mixto se puede
+saldar una cuenta y dejar pendiente la otra. Al cobrar, aplicar descuentos o
+registrar deudas anteriores se elige la cuenta. El importe no aplicado queda
+como anticipo en la cuenta elegida. Un pago directo al proveedor mantiene su
+aplicación a la cuenta por pagar independientemente de la cuenta del cliente.
+
+En Estado de cuenta de cliente, Cuentas de clientes y Despachos minoristas,
+marcar únicamente Pavo muestra esa cuenta. Elegir otros productos sin pavo
+muestra General y detalla los productos seleccionados. Sin filtro o al elegir
+pavo junto con otro producto se consolidan las dos cuentas. Cada pago se
+cuenta una sola vez. El saldo de cada ticket descuenta solo lo aplicado a él.
 En un pago sin aplicación o distribuido entre varios tickets, la columna
 «Saldo ticket» muestra un guion y «Saldo cliente» muestra el saldo actualizado.
+
+Los cobros históricos sin cuenta se separan por aplicación a cada comprobante.
+En un ticket mixto se cubren primero los demás productos y después pavo.
+Los anticipos anteriores sin aplicación permanecen en General. El cálculo
+conserva el importe original del pago y los movimientos de caja y banco.
 
 La vista de caja de efectivo agrega una capa operativa en
 `movimientos_caja_efectivo`. Cada registro apunta al asiento vigente en

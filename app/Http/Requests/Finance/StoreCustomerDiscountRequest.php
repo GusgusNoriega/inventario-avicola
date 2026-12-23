@@ -10,6 +10,7 @@ class StoreCustomerDiscountRequest extends FinancialFormRequest
         return [
             'idempotency_key' => ['required', 'uuid'],
             'cliente_id' => ['required', 'integer', 'min:1'],
+            'cuenta_cliente' => ['sometimes', 'required', 'string', 'in:GENERAL,PAVO'],
             'fecha_transaccion' => [
                 'nullable',
                 'date_format:Y-m-d',

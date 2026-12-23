@@ -11,7 +11,10 @@ use Illuminate\Support\Facades\DB;
 
 class FinancialQueryService
 {
-    public function __construct(private readonly FinancialAccountBalanceService $balances) {}
+    public function __construct(
+        private readonly FinancialAccountBalanceService $balances,
+        private readonly CustomerProductAccountService $customerAccounts,
+    ) {}
 
     /** @return array<string, mixed> */
     public function catalog(int $companyId): array
@@ -87,6 +90,7 @@ class FinancialQueryService
     public function portfolio(int $companyId, array $filters): array
     {
         $side = $filters['lado'];
+        $account = $side === 'CXC' ? ($filters['cuenta_cliente'] ?? null) : null;
         $currency = $filters['moneda'] ?? $this->companyCurrency($companyId);
         $operation = $side === 'CXC' ? 'VENTA' : 'COMPRA';
         $thirdPartyId = $side === 'CXC'
@@ -99,7 +103,7 @@ class FinancialQueryService
             ->where('comprobante.operacion', $operation)
             ->where('comprobante.moneda', $currency)
             ->when($thirdPartyId, fn (Builder $query, int|string $id) => $query->where('comprobante.tercero_id', $id))
-            ->when($filters['estado'] ?? null, fn (Builder $query, string $status) => $query->where('comprobante.estado', $status))
+            ->when($account === null && isset($filters['estado']), fn (Builder $query) => $query->where('comprobante.estado', $filters['estado']))
             ->when($filters['naturaleza'] ?? null, fn (Builder $query, string $nature) => $query->where('comprobante.naturaleza', $nature))
             ->when(($filters['solo_pendientes'] ?? true), fn (Builder $query) => $query
                 ->where('comprobante.saldo_pendiente', '>', 0)
@@ -142,7 +146,31 @@ class FinancialQueryService
                 'tercero.numero_documento as tercero_documento',
             ]);
 
-        $summaryRows = (clone $query)->get(['comprobante.naturaleza', 'comprobante.saldo_pendiente']);
+        $summaryRows = (clone $query)->select([
+            'comprobante.id', 'comprobante.naturaleza', 'comprobante.estado', 'comprobante.total', 'comprobante.saldo_pendiente',
+        ])->get()->keyBy('id');
+        if ($account !== null) {
+            // En un ticket mixto una cuenta puede estar saldada y la otra seguir pendiente.
+            $amounts = $this->customerAccounts->documentBreakdowns($companyId, $summaryRows, $account);
+            $summaryRows = $summaryRows->filter(function (object $row) use ($amounts, $filters): bool {
+                $row->total = $amounts[$row->id]['total'];
+                $row->saldo_pendiente = $amounts[$row->id]['pending'];
+                $paid = FinancialMoney::compare($row->saldo_pendiente, '0.00') <= 0;
+                if (FinancialMoney::compare($row->total, '0.00') <= 0 || (($filters['solo_pendientes'] ?? true) && $paid)) {
+                    return false;
+                }
+                if (! in_array($row->estado, ['ANULADO', 'BORRADOR'], true)) {
+                    $row->estado = match (true) {
+                        $paid => 'PAGADO',
+                        FinancialMoney::compare($row->saldo_pendiente, $row->total) < 0 => 'PARCIAL',
+                        default => 'PENDIENTE',
+                    };
+                }
+
+                return ! isset($filters['estado']) || $filters['estado'] === $row->estado;
+            });
+            $query->whereIntegerInRaw('comprobante.id', $summaryRows->keys()->all());
+        }
         $charges = '0.00';
         $credits = '0.00';
         foreach ($summaryRows as $row) {
@@ -162,10 +190,13 @@ class FinancialQueryService
         $details = $this->detailsForDocuments($documentIds);
 
         return [
-            'data' => collect($paginator->items())->map(function (object $document) use ($tickets, $details, $side): array {
+            'data' => collect($paginator->items())->map(function (object $document) use ($tickets, $details, $side, $account, $summaryRows): array {
+                $amounts = $account === null ? $document : $summaryRows->get($document->id);
+
                 return [
                     'id' => (int) $document->id,
                     'lado' => $side,
+                    ...($account !== null ? ['cuenta_cliente' => $account] : []),
                     'operacion' => $document->operacion,
                     'naturaleza' => $document->naturaleza,
                     'tipo_documento' => $document->tipo_documento,
@@ -174,9 +205,9 @@ class FinancialQueryService
                     'fecha_emision' => $document->fecha_emision,
                     'fecha_vencimiento' => $document->fecha_vencimiento,
                     'moneda' => $document->moneda,
-                    'total' => FinancialMoney::normalize((string) $document->total),
-                    'saldo_pendiente' => FinancialMoney::normalize((string) $document->saldo_pendiente),
-                    'estado' => $document->estado,
+                    'total' => FinancialMoney::normalize((string) $amounts->total),
+                    'saldo_pendiente' => FinancialMoney::normalize((string) $amounts->saldo_pendiente),
+                    'estado' => $amounts->estado,
                     'tercero' => $this->documentThirdParty($document),
                     'tickets' => $tickets[(int) $document->id] ?? [],
                     'detalle' => $document->tipo_documento === 'SALDO_ANTERIOR'
@@ -187,6 +218,7 @@ class FinancialQueryService
             })->all(),
             'resumen' => [
                 'lado' => $side,
+                ...($account !== null ? ['cuenta_cliente' => $account] : []),
                 'moneda' => $currency,
                 'cargos_pendientes' => $charges,
                 'abonos_pendientes' => $credits,
@@ -603,6 +635,7 @@ class FinancialQueryService
                 'id' => (int) $payment->id,
                 'codigo' => $payment->codigo,
                 'tipo' => $payment->tipo,
+                'cuenta_cliente' => $payment->cuenta_cliente,
                 'fecha_hora' => $payment->fecha_hora,
                 'cliente' => $payment->cliente_id === null ? null : [
                     'id' => (int) $payment->cliente_id,

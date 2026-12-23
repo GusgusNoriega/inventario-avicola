@@ -15,6 +15,8 @@ use Illuminate\Validation\ValidationException;
 
 class FinancialObligationService
 {
+    public function __construct(private readonly CustomerProductAccountService $productAccounts) {}
+
     /**
      * Values an offline dispatch without creating operational tickets or stock movements.
      * The caller supplies the price selected and retained exclusively on the server.
@@ -105,7 +107,7 @@ class FinancialObligationService
             refreshCounterpartySnapshot: $refreshCounterpartySnapshot,
             currentReadPayments: true,
         );
-        $this->syncDocumentDetails($documentId, $lines);
+        $this->syncDocumentDetails($companyId, $documentId, $lines);
 
         return $documentId;
     }
@@ -285,7 +287,7 @@ class FinancialObligationService
             refreshCounterpartySnapshot: $refreshCounterpartySnapshot,
         );
 
-        $this->syncDocumentDetails($documentId, $lines);
+        $this->syncDocumentDetails($companyId, $documentId, $lines);
 
         DB::table('comprobante_tickets')->updateOrInsert(
             ['comprobante_id' => $documentId, 'ticket_id' => $ticket->id],
@@ -444,7 +446,7 @@ class FinancialObligationService
     }
 
     /** @param Collection<int, array<string, mixed>> $lines */
-    private function syncDocumentDetails(int $documentId, Collection $lines): void
+    private function syncDocumentDetails(int $companyId, int $documentId, Collection $lines): void
     {
         $requested = $lines
             ->map(fn (array $line): array => $this->canonicalDocumentLine($line))
@@ -477,6 +479,12 @@ class FinancialObligationService
                 ...$line,
                 'created_at' => now(),
             ]);
+        }
+
+        // Una rebaja de precio puede dejar una cuenta sobrepagada aunque el
+        // total del comprobante mixto siga cubriendo todos los pagos.
+        if ($stored !== []) {
+            $this->productAccounts->assertApplicationsFit($companyId, $documentId);
         }
     }
 

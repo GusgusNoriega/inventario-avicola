@@ -218,6 +218,40 @@ class FinancialObligationServiceTest extends TestCase
         ]);
     }
 
+    public function test_repricing_a_mixed_ticket_cannot_transfer_a_turkey_payment_to_other_products(): void
+    {
+        $ticket = $this->createTicket([$this->firstProviderId, $this->secondProviderId]);
+        $turkey = TipoPollo::query()->where('codigo', TipoPollo::TURKEY)->firstOrFail();
+        DB::table('pesadas')->where('ticket_id', $ticket->id)->where('numero', 2)->update(['tipo_pollo_id' => $turkey->id]);
+        DB::table('ticket_precios')->insert([
+            'ticket_id' => $ticket->id, 'tipo_pollo_id' => $turkey->id, 'precio_kg' => 10,
+            'origen_precio' => 'MANUAL', 'congelado_por' => $this->user->id, 'created_at' => now(),
+        ]);
+        $document = $this->sync($ticket)['sale_document_id'];
+        $payment = DB::table('pagos')->insertGetId([
+            'empresa_id' => $this->user->empresa_id, 'cliente_id' => $this->clientId, 'tercero_id' => $this->clientId,
+            'codigo' => 'PG-PAVO', 'tipo' => 'COBRO_CLIENTE', 'cuenta_cliente' => 'PAVO',
+            'direccion' => 'INGRESO', 'fecha_hora' => now(), 'metodo' => 'EFECTIVO', 'moneda' => 'PEN',
+            'importe' => 150, 'estado' => 'REGISTRADO', 'created_by' => $this->user->id,
+        ]);
+        DB::table('pago_aplicaciones')->insert([
+            'pago_id' => $payment, 'comprobante_id' => $document, 'lado' => 'CXC', 'importe_aplicado' => 150,
+        ]);
+        DB::table('comprobantes')->where('id', $document)->update(['saldo_pendiente' => 150, 'estado' => 'PARCIAL']);
+        $prices = DB::table('ticket_precios')->where('ticket_id', $ticket->id)->where('tipo_pollo_id', $turkey->id);
+        $prices->update(['precio_kg' => 5]);
+        try {
+            $this->sync($ticket->fresh());
+            $this->fail('Una rebaja del pavo no debe consumir el saldo de pollo.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('importe', $exception->errors());
+        }
+        $this->assertDatabaseHas('comprobantes', ['id' => $document, 'total' => 300, 'saldo_pendiente' => 150]);
+        $prices->update(['precio_kg' => 8]);
+        $this->sync($ticket->fresh());
+        $this->assertDatabaseHas('comprobantes', ['id' => $document, 'total' => 260, 'saldo_pendiente' => 110]);
+    }
+
     public function test_a_return_creates_a_sale_credit_and_no_purchase_obligation(): void
     {
         $ticket = $this->createTicket(

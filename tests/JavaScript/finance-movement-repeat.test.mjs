@@ -6,6 +6,7 @@ import { movementRepeatContext } from "../../public/js/finanzas-movimiento-repet
 const filledMovement = {
   currency: "USD",
   client: "12",
+  clientAccount: "PAVO",
   provider: "34",
   method: "5",
   date: "2026-08-01T09:45",
@@ -21,6 +22,7 @@ test("conserva el contexto útil para registrar otro cobro de cliente", () => {
   assert.deepEqual(movementRepeatContext("COBRO_CLIENTE", filledMovement), {
     currency: "USD",
     client: "12",
+    clientAccount: "PAVO",
     method: "5",
     date: "2026-08-01T09:45",
     destination: "78"
@@ -31,6 +33,7 @@ test("conserva también el proveedor para registrar otro pago directo", () => {
   assert.deepEqual(movementRepeatContext("PAGO_DIRECTO", filledMovement), {
     currency: "USD",
     client: "12",
+    clientAccount: "PAVO",
     provider: "34",
     method: "5",
     date: "2026-08-01T09:45",

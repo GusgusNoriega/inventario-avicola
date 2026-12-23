@@ -155,6 +155,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="{{ asset('js/finanzas-movimientos.js') }}"></script>
+  <script type="module" src="{{ asset('js/finanzas-movimientos.js') }}?v={{ filemtime(public_path('js/finanzas-movimientos.js')) }}"></script>
 </body>
 </html>

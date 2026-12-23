@@ -8,13 +8,17 @@ use Illuminate\Support\Facades\DB;
 
 class FinancialCounterpartySummaryService
 {
+    public function __construct(private readonly CustomerProductAccountService $productAccounts) {}
+
     /**
      * @return array<string, mixed>
      */
-    public function forCustomer(int $companyId, int $customerId): array
+    public function forCustomer(int $companyId, int $customerId, ?string $account = null): array
     {
         $currency = $this->companyCurrency($companyId);
-        $documents = $this->documentTotals($companyId, $customerId, 'VENTA', $currency);
+        $documents = $account
+            ? $this->customerAccountDocuments($companyId, $customerId, $currency, $account)
+            : $this->documentTotals($companyId, $customerId, 'VENTA', $currency);
         $payments = $this->paymentTotals(
             $companyId,
             'cliente_id',
@@ -27,6 +31,7 @@ class FinancialCounterpartySummaryService
             ],
             'CXC',
             $currency,
+            $account,
         );
         $portfolio = FinancialMoney::subtract($documents['cargo_pendiente'], $documents['abono_pendiente']);
         $unapplied = $this->positiveDifference($payments['pagado'], $payments['aplicado']);
@@ -40,7 +45,7 @@ class FinancialCounterpartySummaryService
             'applied' => $payments['aplicado'],
             'unapplied' => $unapplied,
             'pending' => FinancialMoney::subtract($portfolio, $unapplied),
-            'direct_to_providers' => $this->sumPayments(
+            'direct_to_providers' => $payments['directo'] ?? $this->sumPayments(
                 $companyId,
                 'cliente_id',
                 $customerId,
@@ -50,6 +55,31 @@ class FinancialCounterpartySummaryService
             'document_count' => $documents['cantidad'],
             'payment_count' => $payments['cantidad'],
         ];
+    }
+
+    private function customerAccountDocuments(int $companyId, int $customerId, string $currency, string $account): array
+    {
+        $documents = DB::table('comprobantes')
+            ->where('empresa_id', $companyId)
+            ->where('tercero_id', $customerId)
+            ->where('operacion', 'VENTA')
+            ->where('moneda', $currency)
+            ->where('estado', '<>', 'ANULADO')
+            ->get(['id', 'total', 'saldo_pendiente', 'naturaleza']);
+        $portions = $this->productAccounts->documentBreakdowns($companyId, $documents, $account);
+        $totals = ['cargos' => '0.00', 'abonos' => '0.00', 'cargo_pendiente' => '0.00', 'abono_pendiente' => '0.00', 'cantidad' => 0];
+        foreach ($documents as $document) {
+            $portion = $portions[$document->id];
+            if (FinancialMoney::compare($portion['total'], '0.00') <= 0) {
+                continue;
+            }
+            $type = $document->naturaleza === 'CARGO' ? 'cargo' : 'abono';
+            $totals[$type.'s'] = FinancialMoney::add($totals[$type.'s'], $portion['total']);
+            $totals[$type.'_pendiente'] = FinancialMoney::add($totals[$type.'_pendiente'], $portion['pending']);
+            $totals['cantidad']++;
+        }
+
+        return $totals;
     }
 
     /**
@@ -172,7 +202,7 @@ class FinancialCounterpartySummaryService
 
     /**
      * @param  list<string>  $types
-     * @return array{pagado: string, aplicado: string, cantidad: int}
+     * @return array{pagado: string, aplicado: string, cantidad: int, directo?: string}
      */
     private function paymentTotals(
         int $companyId,
@@ -181,6 +211,7 @@ class FinancialCounterpartySummaryService
         array $types,
         string $side,
         string $currency,
+        ?string $account = null,
     ): array {
         $base = DB::table('pagos')
             ->where('empresa_id', $companyId)
@@ -189,6 +220,22 @@ class FinancialCounterpartySummaryService
             ->where('moneda', $currency)
             ->where('estado', 'REGISTRADO')
             ->whereNull('reversa_de_pago_id');
+        if ($account) {
+            $base->joinSub($this->productAccounts->paymentPortions($companyId, $account, $partyId),
+                'portion', 'portion.account_payment_id', '=', 'pagos.id');
+            $totals = $base->selectRaw('COUNT(*) AS quantity, SUM(account_payment_amount) AS paid')
+                ->selectRaw("SUM(CASE WHEN tipo = 'PAGO_DIRECTO' THEN account_payment_amount ELSE 0 END) AS direct")->first();
+            $applied = $this->productAccounts->applications($companyId, $account, customerId: $partyId)
+                ->where('pay.moneda', $currency)->whereIn('pay.tipo', $types)
+                ->get()->reduce(fn ($sum, $row) => FinancialMoney::add($sum, FinancialMoney::normalize($row->account_applied)), '0.00');
+
+            return [
+                'pagado' => FinancialMoney::normalize($totals->paid ?? 0),
+                'aplicado' => $applied,
+                'cantidad' => (int) $totals->quantity,
+                'directo' => FinancialMoney::normalize($totals->direct ?? 0),
+            ];
+        }
         $paid = (clone $base)->sum('importe');
         $count = (clone $base)->count();
         $applied = DB::table('pago_aplicaciones as aplicacion')

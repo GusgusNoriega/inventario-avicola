@@ -24,6 +24,7 @@ class CollectionBatchService
         private readonly FinancialAuditService $audit,
         private readonly FinancialAccountBalanceService $balances,
         private readonly CollectionQueryService $queries,
+        private readonly CustomerProductAccountService $productAccounts,
     ) {}
 
     /**
@@ -403,7 +404,7 @@ class CollectionBatchService
             ->all();
         $this->assertClients($companyId, $clientIds);
 
-        $receivablePools = $this->receivablePools($companyId, $clientIds, $payload['moneda']);
+        $receivablePools = $this->receivablePools($companyId, $clientIds, $payload['moneda'], $payload['detalles']);
         $payablePool = $context['proveedor_id'] === null
             ? []
             : $this->payablePool($companyId, $context['proveedor_id'], $payload['moneda']);
@@ -444,9 +445,10 @@ class CollectionBatchService
         $registeredDetails = [];
         foreach ($payload['detalles'] as $index => $detail) {
             $clientId = (int) $detail['cliente_id'];
-            $receivablePools[$clientId] ??= [];
+            $account = $detail['cuenta_cliente'];
+            $receivablePools[$clientId][$account] ??= [];
             $applications = $this->allocateApplications(
-                $receivablePools[$clientId],
+                $receivablePools[$clientId][$account],
                 $detail['importe'],
                 'CXC',
             );
@@ -470,6 +472,7 @@ class CollectionBatchService
                         : Pago::TYPE_DIRECT_PAYMENT,
                     'fecha_hora' => $payload['fecha_hora'],
                     'cliente_id' => $clientId,
+                    'cuenta_cliente' => $account,
                     'proveedor_id' => $context['proveedor_id'],
                     'cuenta_origen_id' => null,
                     'cuenta_destino_id' => (int) $context['cuenta']->id,
@@ -683,6 +686,7 @@ class CollectionBatchService
             $companyId,
             $clientIds,
             (string) $collection->moneda,
+            $payload['detalles'],
         );
         $payableSnapshot = $this->payableApplicationSnapshot(
             $companyId,
@@ -699,9 +703,10 @@ class CollectionBatchService
         $replacementPayments = [];
         foreach ($payload['detalles'] as $index => $detail) {
             $clientId = (int) $detail['cliente_id'];
-            $receivablePools[$clientId] ??= [];
+            $account = $detail['cuenta_cliente'];
+            $receivablePools[$clientId][$account] ??= [];
             $applications = $this->allocateApplications(
-                $receivablePools[$clientId],
+                $receivablePools[$clientId][$account],
                 $detail['importe'],
                 'CXC',
             );
@@ -718,6 +723,7 @@ class CollectionBatchService
                         : Pago::TYPE_DIRECT_PAYMENT,
                     'fecha_hora' => $collection->fecha_hora,
                     'cliente_id' => $clientId,
+                    'cuenta_cliente' => $account,
                     'proveedor_id' => $context['proveedor_id'],
                     'cuenta_origen_id' => null,
                     'cuenta_destino_id' => (int) $collection->cuenta_destino_id,
@@ -737,6 +743,7 @@ class CollectionBatchService
             $newDetails[] = [
                 'pago_id' => (int) $movement['pago_id'],
                 'cliente_id' => $clientId,
+                'cuenta_cliente' => $account,
                 'fecha_recepcion' => $detail['fecha_recepcion'],
                 'importe' => $detail['importe'],
                 'orden' => $nextOrder + $index,
@@ -1315,6 +1322,7 @@ class CollectionBatchService
 
             $details[] = [
                 'cliente_id' => $clientId,
+                'cuenta_cliente' => $detail['cuenta_cliente'] ?? CustomerProductAccountService::GENERAL,
                 'fecha_recepcion' => $receiptDate,
                 'importe' => $amount,
             ];
@@ -1339,7 +1347,7 @@ class CollectionBatchService
     {
         return hash('sha256', json_encode([
             'cobranza_id' => $payload['cobranza_id'],
-            'detalles' => $payload['detalles'],
+            'detalles' => $this->detailsForHash($payload['detalles']),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 
@@ -1523,9 +1531,9 @@ class CollectionBatchService
 
     /**
      * @param  list<int>  $clientIds
-     * @return array<int, list<array{id: int, saldo: string}>>
+     * @return array<int, array<string, list<array{id: int, saldo: string}>>>
      */
-    private function receivablePools(int $companyId, array $clientIds, string $currency): array
+    private function receivablePools(int $companyId, array $clientIds, string $currency, array $details): array
     {
         $rows = DB::table('comprobantes')
             ->where('empresa_id', $companyId)
@@ -1537,19 +1545,22 @@ class CollectionBatchService
             ->where('saldo_pendiente', '>', 0)
             ->orderBy('id')
             ->lockForUpdate()
-            ->get(['id', 'tercero_id', 'fecha_emision', 'saldo_pendiente']);
+            ->get(['id', 'tercero_id', 'fecha_emision', 'total', 'saldo_pendiente'])
+            ->sortBy([['fecha_emision', 'asc'], ['id', 'asc']]);
 
-        return $rows
-            ->groupBy('tercero_id')
-            ->map(fn ($documents): array => $documents
-                ->sortBy(fn (object $document): string => $document->fecha_emision.'-'.str_pad((string) $document->id, 20, '0', STR_PAD_LEFT))
-                ->map(fn (object $document): array => [
-                    'id' => (int) $document->id,
-                    'saldo' => FinancialMoney::normalize((string) $document->saldo_pendiente),
-                ])
-                ->values()
-                ->all())
-            ->all();
+        // Un cliente puede abonar a ambas cuentas en el mismo voucher.
+        $pools = [];
+        foreach (array_unique(array_column($details, 'cuenta_cliente')) as $account) {
+            $pending = $this->productAccounts->pendingAmounts($companyId, $rows, $account, true);
+            foreach ($rows as $document) {
+                $amount = $pending[$document->id];
+                if (FinancialMoney::compare($amount, '0.00') > 0) {
+                    $pools[$document->tercero_id][$account][] = ['id' => (int) $document->id, 'saldo' => $amount];
+                }
+            }
+        }
+
+        return $pools;
     }
 
     /** @return list<array{id: int, saldo: string}> */
@@ -1675,6 +1686,7 @@ class CollectionBatchService
 
             $details[] = [
                 'cliente_id' => $clientId,
+                'cuenta_cliente' => $detail['cuenta_cliente'] ?? CustomerProductAccountService::GENERAL,
                 'fecha_recepcion' => $receiptDate,
                 'importe' => $amount,
             ];
@@ -1729,8 +1741,20 @@ class CollectionBatchService
             'importe_total' => $payload['importe_total'],
             'referencia' => $payload['referencia'],
             'observaciones' => $payload['observaciones'],
-            'detalles' => $payload['detalles'],
+            'detalles' => $this->detailsForHash($payload['detalles']),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+    }
+
+    private function detailsForHash(array $details): array
+    {
+        // Los reintentos de cobranzas anteriores a la separación conservan su clave.
+        return array_map(static function (array $detail): array {
+            if ($detail['cuenta_cliente'] === CustomerProductAccountService::GENERAL) {
+                unset($detail['cuenta_cliente']);
+            }
+
+            return $detail;
+        }, $details);
     }
 
     private function assertSameIdempotentRequest(object $collection, string $payloadHash): void

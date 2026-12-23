@@ -99,6 +99,11 @@ function counterpart(record) {
   return firstDefined(record, ["cliente.nombre", "proveedor.nombre"], "Sin contraparte");
 }
 
+function accountLabel(record) {
+  const label = { GENERAL: "General (sin pavo)", PAVO: "Pavo" }[record.cuenta_cliente];
+  return label ? `<small>${escapeHtml(label)}</small>` : "";
+}
+
 function statusBadge(status) {
   const normalized = String(status || "").toUpperCase();
   const label = {
@@ -142,7 +147,7 @@ function renderMovements(records) {
     return `<tr class="${record.estado === "ANULADO" || isReverse ? "is-muted" : ""}">
       <td><strong>${escapeHtml(formatDateTime(record.fecha_hora))}</strong><small>${escapeHtml(record.codigo || `#${record.id}`)}</small></td>
       <td><strong>${escapeHtml(isReverse ? `Reversa de ${TYPE_LABELS[type] || type}` : TYPE_LABELS[type] || type)}</strong>${credit}</td>
-      <td><strong>${escapeHtml(counterpart(record))}</strong><small>${escapeHtml(firstDefined(record, ["cliente.numero_documento", "proveedor.numero_documento"], "—"))}</small></td>
+      <td><strong>${escapeHtml(counterpart(record))}</strong><small>${escapeHtml(firstDefined(record, ["cliente.numero_documento", "proveedor.numero_documento"], "—"))}</small>${accountLabel(record)}</td>
       <td><strong>${escapeHtml(record.referencia || "Sin referencia")}</strong><small>${escapeHtml(record.observaciones || "Sin observaciones")}</small></td>
       <td>${statusBadge(isReverse ? "REVERSA" : record.estado)}</td>
       <td class="fin-text-right"><strong>${escapeHtml(formatMoney(record.importe, record.moneda))}</strong></td>
@@ -172,7 +177,7 @@ function renderDebts(records) {
   }
   elements.debtsRows.innerHTML = records.map((record) => `<tr class="${record.estado === "ANULADO" ? "is-muted" : ""}">
     <td><strong>${escapeHtml(record.fecha_emision)}</strong><small>${escapeHtml(record.codigo || `#${record.id}`)}</small></td>
-    <td><strong>${escapeHtml(record.cliente?.nombre || "Sin cliente")}</strong><small>${escapeHtml(record.cliente?.numero_documento || "—")}</small></td>
+    <td><strong>${escapeHtml(record.cliente?.nombre || "Sin cliente")}</strong><small>${escapeHtml(record.cliente?.numero_documento || "—")}</small>${accountLabel(record)}</td>
     <td><span class="fin-management-detail">${escapeHtml(record.detalle || "Sin detalle")}</span></td>
     <td>${statusBadge(record.estado)}</td>
     <td class="fin-text-right"><strong>${escapeHtml(formatMoney(record.total, record.moneda))}</strong></td>

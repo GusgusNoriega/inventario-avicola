@@ -11,6 +11,7 @@ class AssignCollectionPendingRequest extends FinancialFormRequest
             'idempotency_key' => ['required', 'uuid'],
             'detalles' => ['required', 'array', 'min:1', 'max:200'],
             'detalles.*.cliente_id' => ['required', 'integer', 'min:1'],
+            'detalles.*.cuenta_cliente' => ['sometimes', 'required', 'string', 'in:GENERAL,PAVO'],
             'detalles.*.fecha_recepcion' => ['required', 'date_format:Y-m-d'],
             'detalles.*.importe' => [
                 'required',

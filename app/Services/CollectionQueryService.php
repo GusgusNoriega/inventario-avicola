@@ -287,6 +287,7 @@ class CollectionQueryService
                 'cliente.numero_documento as cliente_documento',
                 'cliente.nombre_razon_social as cliente_nombre',
                 'pago.codigo as movimiento_codigo',
+                'pago.cuenta_cliente',
                 'pago.tipo as pago_tipo',
                 'pago.fecha_hora as pago_fecha_hora',
                 'pago.referencia as pago_referencia',
@@ -335,6 +336,7 @@ class CollectionQueryService
                     : 'ASIGNACION_PENDIENTE',
                 'fecha_recepcion' => $detail->fecha_recepcion,
                 'medio_recepcion' => $detail->medio_recepcion,
+                'cuenta_cliente' => $detail->cuenta_cliente,
                 'importe' => FinancialMoney::normalize((string) $detail->importe),
                 'cliente' => [
                     'id' => (int) $detail->cliente_id,

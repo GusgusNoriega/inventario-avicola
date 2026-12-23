@@ -42,6 +42,13 @@
               <option value="">Cargando clientes...</option>
             </select>
           </label>
+          <label class="fin-field fin-grid-span-2">
+            <span>Cuenta del cliente <b>*</b></span>
+            <select id="customerDiscountAccount" required>
+              <option value="GENERAL">General (sin pavo)</option>
+              <option value="PAVO">Pavo</option>
+            </select>
+          </label>
           <label class="fin-field">
             <span>Fecha de la transacción <b>*</b></span>
             <input id="customerDiscountDate" type="date" value="{{ now()->toDateString() }}" min="1970-01-01" max="{{ now()->toDateString() }}" required>
@@ -74,7 +81,7 @@
 
       <aside class="fin-expense-side">
         <article class="fin-card fin-expense-summary is-total">
-          <span>Deuda actual del cliente</span>
+          <span>Deuda de la cuenta elegida</span>
           <strong id="customerDiscountCurrentDebt">S/ 0.00</strong>
           <small id="customerDiscountCurrentHelp">Selecciona un cliente para consultar su saldo.</small>
         </article>
@@ -86,7 +93,7 @@
         <article class="fin-card fin-expense-help">
           <span class="fin-expense-help-icon" aria-hidden="true">✓</span>
           <strong>Aplicación automática</strong>
-          <p>El sistema descuenta primero las deudas pendientes más antiguas del cliente.</p>
+          <p>El descuento cubre primero las deudas más antiguas de la cuenta elegida. El excedente queda a favor en esa misma cuenta.</p>
         </article>
       </aside>
     </section>
@@ -155,6 +162,14 @@
         <label class="fin-field fin-grid-span-2">
           <span>Cliente <b>*</b></span>
           <select id="customerDiscountEditClient" required></select>
+        </label>
+        <label class="fin-field fin-grid-span-2">
+          <span>Cuenta del cliente <b>*</b></span>
+          <select id="customerDiscountEditAccount" required>
+            <option value="">Selecciona una cuenta</option>
+            <option value="GENERAL">General (sin pavo)</option>
+            <option value="PAVO">Pavo</option>
+          </select>
         </label>
         <label class="fin-field">
           <span>Fecha de la transacción <b>*</b></span>

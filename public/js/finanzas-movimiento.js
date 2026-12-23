@@ -4,7 +4,7 @@ import {
   financeDateRangePhrase,
   isValidFinanceFilterDate
 } from "./finanzas-date-range.js";
-import { movementRepeatContext } from "./finanzas-movimiento-repetido.js";
+import { movementRepeatContext } from "./finanzas-movimiento-repetido.js?v=cuenta-cliente";
 import {
   accountListFromEntities,
   createIdempotencyKey,
@@ -163,6 +163,8 @@ const elements = {
   clientLabel: document.getElementById("financeMovementClientLabel"),
   clientHelp: document.getElementById("financeMovementClientHelp"),
   client: document.getElementById("financeMovementClient"),
+  clientAccountField: document.getElementById("financeMovementClientAccountField"),
+  clientAccount: document.getElementById("financeMovementClientAccount"),
   providerField: document.getElementById("financeMovementProviderField"),
   provider: document.getElementById("financeMovementProvider"),
   originField: document.getElementById("financeMovementOriginField"),
@@ -467,7 +469,8 @@ function syncDailyTodayPreset() {
 
 function dailyCounterpart(record, modeKey) {
   const clientName = String(firstDefined(record, ["cliente.nombre", "cliente.nombre_razon_social"], "Cliente sin nombre"));
-  const clientDocument = String(firstDefined(record, ["cliente.numero_documento"], "Sin documento"));
+  const account = { GENERAL: "General (sin pavo)", PAVO: "Pavo" }[record.cuenta_cliente];
+  const clientDocument = [firstDefined(record, ["cliente.numero_documento"], "Sin documento"), account].filter(Boolean).join(" · ");
   const providerName = String(firstDefined(record, ["proveedor.nombre", "proveedor.nombre_razon_social"], "Proveedor sin nombre"));
   const providerDocument = String(firstDefined(record, ["proveedor.numero_documento"], "Sin documento"));
 
@@ -990,6 +993,16 @@ async function loadProviderCredits() {
   }
 }
 
+function updateClientAccount() {
+  const mode = currentMode();
+  const visible = mode.client && (mode.clientRequired || Boolean(elements.client.value));
+  elements.clientAccountField.hidden = !visible;
+  elements.clientAccount.disabled = !visible || state.saving;
+  const title = currentModeKey() === "REEMBOLSO_CLIENTE" ? "Abonos por devolver al cliente" : "Deudas del cliente";
+  const account = elements.clientAccount.selectedOptions[0]?.textContent;
+  elements.cxcTitle.textContent = visible ? `${title} · ${account}` : title;
+}
+
 function updateMode({ refreshDaily = true } = {}) {
   const mode = currentMode();
   const modeKey = currentModeKey();
@@ -1041,9 +1054,7 @@ function updateMode({ refreshDaily = true } = {}) {
   elements.method.required = hasMethod;
   elements.referenceField.hidden = !hasReference;
   elements.cxcPanel.hidden = !mode.cxc;
-  elements.cxcTitle.textContent = modeKey === "REEMBOLSO_CLIENTE"
-    ? "Abonos por devolver al cliente"
-    : "Deudas del cliente";
+  updateClientAccount();
   elements.cxpPanel.hidden = !mode.cxp;
   elements.cxcSummaryLine.hidden = !mode.cxc;
   elements.cxpSummaryLine.hidden = !mode.cxp;
@@ -1138,6 +1149,7 @@ function sideElements(side) {
 }
 
 function clearApplications(side) {
+  state.requestSequence[side]++;
   state.applications[side].clear();
   state.debts[side] = [];
 }
@@ -1292,7 +1304,10 @@ async function loadPortfolio(side) {
     per_page: "100"
   });
   params.set(side === "CXC" ? "cliente_id" : "proveedor_id", partyId);
-  if (mode.nature) params.set("naturaleza", mode.nature);
+  if (side === "CXC") {
+    params.set("cuenta_cliente", elements.clientAccount.value);
+    params.set("naturaleza", mode.nature || "CARGO");
+  }
 
   try {
     const response = await apiRequest(`/finanzas/cartera?${params.toString()}`);
@@ -1448,6 +1463,7 @@ function movementPayload() {
     return {
       idempotency_key: state.idempotencyKey,
       cliente_id: idValue(elements.client.value),
+      cuenta_cliente: elements.clientAccount.value,
       fecha_emision: elements.date.value.slice(0, 10),
       moneda: elements.currency.value,
       importe: amount.toFixed(2),
@@ -1471,6 +1487,7 @@ function movementPayload() {
   return {
     ...payload,
     cliente_id: mode.client && elements.client.value ? idValue(elements.client.value) : null,
+    ...(mode.client && elements.client.value ? { cuenta_cliente: elements.clientAccount.value } : {}),
     cuenta_origen_id: mode.origin ? idValue(elements.origin.value) : null,
     cuenta_destino_id: mode.destination ? idValue(elements.destination.value) : null,
     metodo_pago_id: idValue(elements.method.value),
@@ -1530,7 +1547,7 @@ function resetMovement({
   const selectedModeInput = document.querySelector(`[name="financeMovementType"][value="${selectedMode}"]`);
   if (selectedModeInput) selectedModeInput.checked = true;
   if (repeatContext) {
-    ["currency", "client", "provider", "method", "date"].forEach((field) => {
+    ["currency", "client", "clientAccount", "provider", "method", "date"].forEach((field) => {
       if (field in repeatContext) elements[field].value = repeatContext[field];
     });
   } else {
@@ -1567,12 +1584,14 @@ async function saveMovement(event) {
     repeatContext = movementRepeatContext(savedMode, {
       currency: elements.currency.value,
       client: elements.client.value,
+      clientAccount: elements.clientAccount.value,
       provider: elements.provider.value,
       method: elements.method.value,
       date: elements.date.value,
       destination: elements.destination.value
     });
     state.saving = true;
+    elements.clientAccount.disabled = true;
     elements.save.disabled = true;
     elements.reset.disabled = true;
     elements.typeInputs.forEach((input) => { input.disabled = true; });
@@ -1641,10 +1660,16 @@ elements.providerPaymentSourceInputs.forEach((input) => input.addEventListener("
   setMessage(elements.message);
   updateMode({ refreshDaily: false });
 }));
-elements.client.addEventListener("change", () => {
-  clearApplications("CXC");
-  void loadPortfolio("CXC");
-});
+for (const input of [elements.client, elements.clientAccount]) {
+  input.addEventListener("change", () => {
+    clearApplications("CXC");
+    updateClientAccount();
+    renderDebt("CXC");
+    updateSummary();
+    setMessage(elements.message);
+    void loadPortfolio("CXC");
+  });
+}
 elements.provider.addEventListener("change", () => {
   clearApplications("CXP");
   populateAccounts();
@@ -1718,6 +1743,7 @@ window.addEventListener("beforeunload", () => {
 initFinanceAccess(loadCatalogData);
 elements.date.value = toLocalDateTimeValue();
 initializeDailyRange();
+if (queryParameters.get("cuenta_cliente") === "PAVO") elements.clientAccount.value = "PAVO";
 if (queryPrefill.type) {
   const requestedMode = document.querySelector(`[name="financeMovementType"][value="${queryPrefill.type}"]`);
   if (requestedMode) requestedMode.checked = true;

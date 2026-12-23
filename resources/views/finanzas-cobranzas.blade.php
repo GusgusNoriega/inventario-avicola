@@ -100,7 +100,7 @@
             <div>
               <p class="fin-eyebrow">Paso 2</p>
               <h2 id="collectionBreakdownTitle">Desglose por cliente</h2>
-              <p class="fin-section-copy">Cada importe se aplicará automáticamente a las deudas más antiguas del cliente; cualquier excedente quedará como saldo a favor.</p>
+              <p class="fin-section-copy">Cada abono cubre primero las deudas más antiguas de la cuenta elegida. El excedente queda a favor en esa cuenta. Si el cliente paga pavo y otros productos, agrega dos filas.</p>
             </div>
             <button id="collectionAddDetail" class="fin-btn fin-btn-ghost fin-btn-small" type="button">Agregar cliente</button>
           </div>
@@ -266,7 +266,7 @@
           <div>
             <p class="fin-eyebrow">Nuevo desglose</p>
             <h2 id="collectionAssignBreakdownTitle">Clientes identificados</h2>
-            <p class="fin-section-copy">Puedes distribuir todo el saldo o solo una parte; el remanente seguirá pendiente.</p>
+            <p class="fin-section-copy">Elige la cuenta de cada abono. Para pagar pavo y otros productos, agrega dos filas. Puedes dejar parte del saldo pendiente.</p>
           </div>
           <button id="collectionAssignAddDetail" class="fin-btn fin-btn-ghost fin-btn-small" type="button">Agregar cliente</button>
         </div>

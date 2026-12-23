@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\TerceroRole;
+use App\Models\TipoPollo;
 use App\Models\User;
 use App\Services\FinancialAccountBalanceService;
 use App\Services\ReportDataService;
@@ -468,6 +469,72 @@ class CollectionApiTest extends TestCase
             'saldo_pendiente' => 30,
             'estado' => 'PARCIAL',
         ]);
+    }
+
+    public function test_one_collection_and_later_assignment_keep_turkey_and_general_payments_separate(): void
+    {
+        $collector = $this->collector('Cobrador dos cuentas');
+        [, $account] = $this->financialAccount('PROPIA', null, 'Banco dos cuentas');
+        $client = $this->thirdParty('CLIENTE', 'Cliente dos cuentas', '10444449');
+        $mixed = $this->document('VENTA', $client, '100.00', 'CXC-MIXTA', '2026-06-01');
+        $turkey = $this->document('VENTA', $client, '20.00', 'CXC-PAVO', '2026-06-02');
+        $general = $this->document('VENTA', $client, '110.00', 'CXC-GENERAL', '2026-06-03');
+        $turkeyId = TipoPollo::query()->where('codigo', TipoPollo::TURKEY)->firstOrFail()->id;
+        $henId = TipoPollo::query()->where('codigo', TipoPollo::HEN_RED)->firstOrFail()->id;
+        DB::table('comprobante_detalles')->insert([
+            ['comprobante_id' => $mixed, 'tipo_pollo_id' => $turkeyId, 'descripcion' => 'Pavo', 'subtotal' => 30],
+            ['comprobante_id' => $mixed, 'tipo_pollo_id' => $henId, 'descripcion' => 'Gallina', 'subtotal' => 70],
+            ['comprobante_id' => $turkey, 'tipo_pollo_id' => $turkeyId, 'descripcion' => 'Pavo', 'subtotal' => 20],
+        ]);
+        $row = ['cliente_id' => $client, 'fecha_recepcion' => '2026-07-31'];
+        $payload = $this->collectionPayload((string) Str::uuid(), $collector, $account, '130.00', [
+            [...$row, 'importe' => '75.00'],
+            [...$row, 'importe' => '20.00', 'cuenta_cliente' => 'PAVO'],
+        ]);
+        $url = '/api/v1/finanzas/cobranzas';
+        $collectionId = $this->postJson($url, $payload)->assertCreated()
+            ->assertJsonPath('data.detalles.0.cuenta_cliente', 'GENERAL')
+            ->assertJsonPath('data.detalles.0.aplicaciones.CXC.0.comprobante_id', $mixed)
+            ->assertJsonPath('data.detalles.0.aplicaciones.CXC.0.importe_aplicado', '70.00')
+            ->assertJsonPath('data.detalles.0.aplicaciones.CXC.1.comprobante_id', $general)
+            ->assertJsonPath('data.detalles.0.aplicaciones.CXC.1.importe_aplicado', '5.00')
+            ->assertJsonPath('data.detalles.1.cuenta_cliente', 'PAVO')
+            ->assertJsonPath('data.detalles.1.aplicaciones.CXC.0.comprobante_id', $mixed)
+            ->assertJsonPath('data.detalles.1.importe_aplicado_cxc', '20.00')
+            ->assertJsonPath('data.importe_pendiente', '35.00')
+            ->json('data.id');
+        $payload['detalles'][0]['cuenta_cliente'] = 'GENERAL';
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('meta.idempotent', true);
+        $payload['detalles'][1]['cuenta_cliente'] = 'GENERAL';
+        $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('idempotency_key');
+        $payload['detalles'][1]['cuenta_cliente'] = 'OTRA';
+        $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('detalles.1.cuenta_cliente');
+
+        $url .= "/{$collectionId}/asignaciones";
+        $assignment = $this->assignmentPayload((string) Str::uuid(), [
+            [...$row, 'importe' => '35.00', 'cuenta_cliente' => 'PAVO'],
+        ]);
+        $this->postJson($url, $assignment)->assertCreated()
+            ->assertJsonPath('data.detalles.2.cuenta_cliente', 'PAVO')
+            ->assertJsonPath('data.detalles.2.importe_aplicado_cxc', '30.00')
+            ->assertJsonPath('data.detalles.2.saldo_favor_cliente', '5.00');
+        $assignment['detalles'][0]['cuenta_cliente'] = 'GENERAL';
+        $this->postJson($url, $assignment)->assertUnprocessable()->assertJsonValidationErrors('idempotency_key');
+        $this->assertDatabaseHas('comprobantes', ['id' => $mixed, 'saldo_pendiente' => 0]);
+        $this->assertDatabaseHas('comprobantes', ['id' => $turkey, 'saldo_pendiente' => 0]);
+        $this->assertDatabaseHas('comprobantes', ['id' => $general, 'saldo_pendiente' => 105]);
+        $this->assertSame('130.00', app(FinancialAccountBalanceService::class)->forAccount($account)['saldo']);
+
+        $reports = app(ReportDataService::class);
+        $company = (int) $this->user->empresa_id;
+        $turkeyStatement = $reports->customerStatement($company, $client, '2026-07-31', '2026-07-31', [$turkeyId]);
+        $this->assertSame(50.0, $turkeyStatement['opening']);
+        $this->assertSame([20.0, 35.0], $turkeyStatement['rows']->pluck('credit')->all());
+        $this->assertSame(-5.0, $turkeyStatement['balance']);
+        $otherStatement = $reports->customerStatement($company, $client, '2026-07-31', '2026-07-31', [$henId]);
+        $this->assertSame([75.0], $otherStatement['rows']->pluck('credit')->all());
+        $this->assertSame(105.0, $otherStatement['balance']);
+        $this->assertSame(100.0, $reports->customerStatement($company, $client, '2026-07-31', '2026-07-31')['balance']);
     }
 
     public function test_provider_credit_from_a_collection_direct_payment_can_be_applied_to_a_later_payable(): void

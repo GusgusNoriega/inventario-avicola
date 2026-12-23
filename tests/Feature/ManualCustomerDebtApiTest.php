@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\TipoPollo;
 use App\Models\User;
+use App\Services\ReportDataService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -134,6 +136,54 @@ class ManualCustomerDebtApiTest extends TestCase
         $this->getJson("/api/v1/finanzas/clientes/{$client}/resumen")
             ->assertOk()
             ->assertJsonPath('data.pending', '85.50');
+    }
+
+    public function test_turkey_debts_credits_and_payments_are_isolated_even_when_general_has_an_open_debt(): void
+    {
+        $client = $this->client('Cliente con dos cuentas', '10444999');
+        $other = $this->client('Solo general', '10444998');
+        $date = today()->subDays(2)->toDateString();
+        $debt = [
+            'idempotency_key' => (string) Str::uuid(), 'cliente_id' => $client, 'fecha_emision' => $date,
+            'moneda' => 'PEN', 'importe' => '80.00', 'detalle' => 'Pendiente de pavo', 'cuenta_cliente' => 'PAVO',
+        ];
+        $url = '/api/v1/finanzas/deudas-clientes';
+        $id = $this->postJson($url, $debt)->assertCreated()->assertJsonPath('data.cuenta_cliente', 'PAVO')->json('data.id');
+        $this->postJson($url, $debt)->assertOk()->assertJsonPath('meta.idempotent', true);
+        $this->postJson($url, [...$debt, 'cuenta_cliente' => 'GENERAL'])->assertUnprocessable()->assertJsonValidationErrors('idempotency_key');
+        foreach ([$client, $other] as $customer) {
+            $this->postJson($url, [
+                ...$debt, 'idempotency_key' => (string) Str::uuid(), 'cliente_id' => $customer,
+                'cuenta_cliente' => 'GENERAL', 'importe' => '120.00', 'detalle' => 'Pendiente de pollo',
+            ])->assertCreated();
+        }
+        $payment = [
+            'idempotency_key' => (string) Str::uuid(), 'cliente_id' => $client, 'tipo' => 'COBRO_CLIENTE',
+            'fecha_hora' => $date.' 12:00:00', 'cuenta_destino_id' => $this->ownAccount(),
+            'metodo_pago_id' => DB::table('metodos_pago')->where('codigo', 'EFECTIVO')->value('id'),
+            'moneda' => 'PEN', 'importe' => '95.00', 'cuenta_cliente' => 'PAVO',
+            'aplicaciones' => [['lado' => 'CXC', 'comprobante_id' => $id, 'importe_aplicado' => '80.00']],
+        ];
+        $this->postJson('/api/v1/finanzas/movimientos', $payment)->assertCreated();
+        $this->getJson("/api/v1/finanzas/clientes/{$client}/resumen?cuenta_cliente=PAVO")
+            ->assertOk()->assertJsonPath('data.pending', '-15.00')->assertJsonPath('data.unapplied', '15.00');
+        $this->getJson("/api/v1/finanzas/clientes/{$client}/resumen?cuenta_cliente=GENERAL")
+            ->assertOk()->assertJsonPath('data.pending', '120.00')->assertJsonPath('data.payments', '0.00');
+        $company = (int) $this->user->empresa_id;
+        $turkey = TipoPollo::query()->where('codigo', TipoPollo::TURKEY)->firstOrFail();
+        $reports = app(ReportDataService::class);
+        $statement = $reports->customerStatement($company, $client, $date, $date, [$turkey->id]);
+        $this->assertCount(2, $statement['rows']);
+        $this->assertSame('Pendiente de pavo', $statement['rows'][0]['detail']);
+        $this->assertNull($statement['rows'][0]['weight']);
+        $this->assertSame([80.0, 0.0], $statement['rows']->pluck('ticket_balance')->all());
+        $this->assertSame([80.0, -15.0], $statement['rows']->pluck('balance')->all());
+        $this->assertEmpty($reports->customerStatement($company, $other, $date, $date, [$turkey->id])['rows']);
+        $summary = $reports->customerDebtSummary($company, $date, $date, 'PEN', [$turkey->id]);
+        $this->assertSame($client, $summary['rows']->sole()['customer_id']);
+        $this->assertSame('95.00', $summary['totals']['payments']);
+        $this->assertSame('-15.00', $summary['totals']['balance']);
+        $this->assertSame(105.0, $reports->customerStatement($company, $client, $date, $date)['balance']);
     }
 
     public function test_manual_customer_debt_list_filters_by_inclusive_issue_date_range(): void

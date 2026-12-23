@@ -1684,20 +1684,25 @@ class RetailDispatchApiTest extends TestCase
         $this->assertSame(95.0, $sales['totals']['amount']);
         $this->assertSame(1, $sales['totals']['birds']);
 
-        $payment = app(FinancialMovementService::class)->register($company, $this->user, [
+        $movements = app(FinancialMovementService::class);
+        $documentId = DB::table('comprobantes')->where('origen_clave', 'VENTA:TICKET:'.$ticket['id'])->value('id');
+        $payment = $movements->register($company, $this->user, [
             ...$this->paymentPayload('50.00'),
-            'tipo' => 'COBRO_CLIENTE', 'cliente_id' => $this->clientId,
+            'tipo' => 'COBRO_CLIENTE', 'cliente_id' => $this->clientId, 'cuenta_cliente' => 'PAVO',
             'aplicaciones' => [[
-                'comprobante_id' => DB::table('comprobantes')->where('origen_clave', 'VENTA:TICKET:'.$ticket['id'])->value('id'),
-                'lado' => 'CXC', 'importe_aplicado' => '50.00',
+                'comprobante_id' => $documentId, 'lado' => 'CXC', 'importe_aplicado' => '50.00',
             ]],
         ]);
         $filtered = $reports->build($company, $date, $date, 1, 'PARCIAL', $turkey)['sections']->sole();
         $this->assertSame(['Pavo'], $filtered['modules']->sole()['rows']->sole()['products']->pluck('name')->all());
         $this->assertSame([
             'tickets' => 1, 'trays' => 1, 'birds' => 1, 'weight' => '9.500',
-            'product_amount' => '95.00', 'total' => '154.50', 'discount' => '0.00', 'paid' => '50.00', 'balance' => '104.50',
+            'product_amount' => '95.00', 'total' => '95.00', 'discount' => '0.00', 'paid' => '50.00', 'balance' => '45.00',
         ], $filtered['totals']);
+        $other = $reports->build($company, $date, $date, 1, 'PENDIENTE', $this->typeId)['sections']->sole();
+        $this->assertSame('59.50', $other['totals']['balance']);
+        $this->assertSame('0.00', $other['totals']['paid']);
+        $this->assertEmpty($reports->build($company, $date, $date, 1, 'PARCIAL', $this->typeId)['sections']);
         $this->assertEmpty($reports->build($company, $date, $date, 2, null, $turkey)['sections']);
         $this->assertEmpty($reports->build($company, $date, $date, 1, 'PAGADO', $turkey)['sections']);
         $products = [$turkey, $this->typeId];
@@ -1728,7 +1733,30 @@ class RetailDispatchApiTest extends TestCase
         }
         $this->get(route('finanzas.reportes.imagen', [...$filters, 'type' => 'ventas-clientes']))
             ->assertOk()->assertDownload("ventas-clientes-pavo-pollo-pelado-{$date}-{$date}.png");
-        app(FinancialMovementService::class)->void($company, $this->user, $payment['pago_id'], 'Anulación de cobro');
+        $discount = $movements->register($company, $this->user, [
+            'idempotency_key' => (string) Str::uuid(), 'tipo' => 'DESCUENTO_CLIENTE', 'cliente_id' => $this->clientId,
+            'cuenta_cliente' => 'PAVO', 'importe' => '45.00', 'observaciones' => 'Descuento exclusivo de pavo',
+            'aplicaciones' => [['comprobante_id' => $documentId, 'lado' => 'CXC', 'importe_aplicado' => '45.00']],
+        ]);
+        $settled = $reports->build($company, $date, $date, 1, 'PAGADO', [$turkey])['sections']->sole();
+        $this->assertSame('PAGADO', $settled['modules']->sole()['rows']->sole()['status']);
+        $this->assertSame('50.00', $settled['totals']['paid']);
+        $this->assertSame('45.00', $settled['totals']['discount']);
+        $this->assertSame('0.00', $settled['totals']['balance']);
+        $this->assertEmpty($reports->build($company, $date, $date, 1, 'CON_SALDO', [$turkey])['sections']);
+        $this->assertSame($other['totals'], $reports->build($company, $date, $date, 1, 'PENDIENTE', [$this->typeId])['sections']->sole()['totals']);
+        $this->assertSame('59.50', $reports->build($company, $date, $date, 1, 'PARCIAL')['sections']->sole()['totals']['balance']);
+        $movements->void($company, $this->user, $discount['pago_id'], 'Anulación de descuento');
+        $movements->void($company, $this->user, $payment['pago_id'], 'Anulación de cobro');
+        $this->assertSame('95.00', $reports->build($company, $date, $date, 1, 'PENDIENTE', [$turkey])['sections']->sole()['totals']['balance']);
+
+        // Una pesada de pavo sin importe identificado no cuenta como una venta de pavo pagada.
+        DB::table('comprobante_detalles')->where('comprobante_id', $documentId)->where('tipo_pollo_id', $turkey)
+            ->update(['tipo_pollo_id' => null]);
+        $unpriced = $reports->build($company, $date, $date, 1, null, [$turkey])['sections']->sole()['modules']->sole()['rows']->sole();
+        $this->assertNull($unpriced['paid']);
+        $this->assertNull($unpriced['status']);
+        $this->assertEmpty($reports->build($company, $date, $date, 1, 'PAGADO', [$turkey])['sections']);
 
         // Un ticket histórico sin comprobante sigue siendo una salida, sin atribuirle un pago.
         DB::table('comprobantes')->where('origen_clave', 'VENTA:TICKET:'.$ticket['id'])->update(['estado' => 'ANULADO']);

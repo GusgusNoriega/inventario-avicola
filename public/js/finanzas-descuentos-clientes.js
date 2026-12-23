@@ -15,6 +15,7 @@ const elements = {
   form: byId("customerDiscountForm"),
   clientSearch: byId("customerDiscountClientSearch"),
   client: byId("customerDiscountClient"),
+  account: byId("customerDiscountAccount"),
   date: byId("customerDiscountDate"),
   amount: byId("customerDiscountAmount"),
   reason: byId("customerDiscountReason"),
@@ -38,6 +39,7 @@ const elements = {
   editForm: byId("customerDiscountEditForm"),
   editId: byId("customerDiscountEditId"),
   editClient: byId("customerDiscountEditClient"),
+  editAccount: byId("customerDiscountEditAccount"),
   editDate: byId("customerDiscountEditDate"),
   editAmount: byId("customerDiscountEditAmount"),
   editReason: byId("customerDiscountEditReason"),
@@ -57,6 +59,8 @@ const state = {
   currentPending: 0,
   currentCredit: 0,
   selectedClientId: null,
+  summaryRequest: 0,
+  summaryReady: false,
   voidId: null,
   page: 1,
   lastPage: 1,
@@ -117,6 +121,7 @@ function fillClientSelects() {
   if (filtered.some((client) => String(client.id) === String(selected))) {
     elements.client.value = selected;
   }
+  if (selected !== elements.client.value) void loadCustomerSummary();
   elements.editClient.innerHTML = clientOptions(state.clients);
 }
 
@@ -130,6 +135,9 @@ async function loadCatalog() {
 
 async function loadCustomerSummary() {
   const clientId = Number(elements.client.value || 0);
+  const request = ++state.summaryRequest;
+  const account = elements.account.value;
+  state.summaryReady = false;
   state.selectedClientId = clientId || null;
   state.currentPending = 0;
   state.currentCredit = 0;
@@ -141,17 +149,21 @@ async function loadCustomerSummary() {
   }
 
   elements.currentHelp.textContent = "Consultando saldo...";
+  updatePreview();
   try {
-    const response = await apiRequest(`/finanzas/clientes/${clientId}/resumen`);
+    const response = await apiRequest(`/finanzas/clientes/${clientId}/resumen?cuenta_cliente=${encodeURIComponent(account)}`);
+    if (request !== state.summaryRequest) return;
     const summary = response.data || {};
     const pending = Number(summary.pending || 0);
     state.currency = summary.currency || "PEN";
     state.currentPending = Math.max(pending, 0);
     state.currentCredit = Math.max(-pending, 0);
+    state.summaryReady = true;
     elements.currentHelp.textContent = state.currentCredit > 0
       ? `Ya tiene ${formatMoney(state.currentCredit, state.currency)} a favor.`
       : "Saldo pendiente antes de este descuento.";
   } catch (error) {
+    if (request !== state.summaryRequest) return;
     elements.currentHelp.textContent = errorMessage(error, "No se pudo consultar el saldo.");
   }
   updatePreview();
@@ -162,8 +174,8 @@ function updatePreview() {
   const projectedCredit = state.currentCredit + Math.max(amount - state.currentPending, 0);
   elements.currencyPrefix.textContent = currencyPrefix(state.currency);
   elements.total.textContent = formatMoney(amount, state.currency);
-  elements.currentDebt.textContent = formatMoney(state.currentPending, state.currency);
-  elements.projectedCredit.textContent = formatMoney(projectedCredit, state.currency);
+  elements.currentDebt.textContent = state.summaryReady ? formatMoney(state.currentPending, state.currency) : "—";
+  elements.projectedCredit.textContent = state.summaryReady ? formatMoney(projectedCredit, state.currency) : "—";
 }
 
 function query() {
@@ -202,7 +214,11 @@ function renderRows(records) {
   elements.rows.innerHTML = records.map((record) => `
     <tr class="${record.estado === "ANULADO" ? "is-muted" : ""}">
       <td><strong>${escapeHtml(transactionDate(record.fecha_transaccion || record.fecha_hora))}</strong><small>${escapeHtml(record.codigo || `#${record.id}`)}</small></td>
-      <td><strong>${escapeHtml(record.cliente?.nombre || "Cliente")}</strong><small>${escapeHtml(record.cliente?.numero_documento || "Sin documento")}</small></td>
+      <td>
+        <strong>${escapeHtml(record.cliente?.nombre || "Cliente")}</strong>
+        <small>${escapeHtml(record.cliente?.numero_documento || "Sin documento")}</small>
+        ${record.cuenta_cliente ? `<small>Cuenta ${record.cuenta_cliente === "PAVO" ? "Pavo" : "general"}</small>` : ""}
+      </td>
       <td><span class="fin-management-detail">${escapeHtml(record.motivo || "Sin motivo")}</span></td>
       <td>${statusBadge(record.estado)}</td>
       <td class="fin-text-right"><strong>${escapeHtml(formatMoney(record.importe, record.moneda))}</strong></td>
@@ -241,8 +257,9 @@ async function loadRecords() {
   }
 }
 
-function validPayload(client, date, amount, reason) {
+function validPayload(client, account, date, amount, reason) {
   if (!client) throw new Error("Selecciona un cliente.");
+  if (!account) throw new Error("Selecciona la cuenta del cliente.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Selecciona la fecha de la transacción.");
   if (date < "1970-01-01") throw new Error("La fecha de la transacción debe ser posterior a 1969.");
   if (date > (elements.date.max || todayLocal())) throw new Error("La fecha de la transacción no puede ser futura.");
@@ -252,6 +269,7 @@ function validPayload(client, date, amount, reason) {
   return {
     idempotency_key: createIdempotencyKey(),
     cliente_id: client,
+    cuenta_cliente: account,
     fecha_transaccion: date,
     importe: amount.toFixed(2),
     motivo: reason
@@ -268,6 +286,7 @@ async function submitCreate(event) {
   try {
     const payload = validPayload(
       Number(elements.client.value || 0),
+      elements.account.value,
       elements.date.value,
       Number(elements.amount.value || 0),
       elements.reason.value.trim()
@@ -306,6 +325,7 @@ function openEdit(record) {
   elements.editId.value = record.id;
   elements.editClient.innerHTML = clientOptions(state.clients);
   elements.editClient.value = String(record.cliente?.id || "");
+  elements.editAccount.value = record.cuenta_cliente || "";
   elements.editDate.value = String(record.fecha_transaccion || record.fecha_hora || "").slice(0, 10);
   elements.editAmount.value = Number(record.importe).toFixed(2);
   elements.editReason.value = record.motivo || "";
@@ -320,6 +340,7 @@ async function submitEdit(event) {
   try {
     const payload = validPayload(
       Number(elements.editClient.value || 0),
+      elements.editAccount.value,
       elements.editDate.value,
       Number(elements.editAmount.value || 0),
       elements.editReason.value.trim()
@@ -380,6 +401,7 @@ async function submitVoid(event) {
 
 elements.clientSearch.addEventListener("input", fillClientSelects);
 elements.client.addEventListener("change", loadCustomerSummary);
+elements.account.addEventListener("change", loadCustomerSummary);
 elements.amount.addEventListener("input", updatePreview);
 elements.form.addEventListener("submit", submitCreate);
 elements.filters.addEventListener("submit", (event) => {

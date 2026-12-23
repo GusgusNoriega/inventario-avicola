@@ -18,11 +18,13 @@ class FinancialCounterpartyController extends Controller
     public function customer(Request $request, int $tercero): JsonResponse
     {
         $customer = $this->thirdParty($request, $tercero, TerceroRole::CLIENT);
+        $filters = $request->validate(['cuenta_cliente' => ['nullable', 'string', 'in:GENERAL,PAVO']]);
 
         return response()->json([
             'data' => $this->summaries->forCustomer(
                 (int) $customer->empresa_id,
                 (int) $customer->id,
+                $filters['cuenta_cliente'] ?? null,
             ),
         ]);
     }

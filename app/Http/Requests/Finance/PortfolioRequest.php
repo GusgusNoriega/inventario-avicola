@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Finance;
 
+use App\Services\CustomerProductAccountService;
 use Illuminate\Validation\Rule;
 
 class PortfolioRequest extends FinancialFormRequest
@@ -13,6 +14,10 @@ class PortfolioRequest extends FinancialFormRequest
             'lado' => ['required', Rule::in(['CXC', 'CXP'])],
             'tercero_id' => ['nullable', 'integer', 'min:1'],
             'cliente_id' => ['nullable', 'integer', 'min:1'],
+            'cuenta_cliente' => [
+                'nullable', 'prohibited_unless:lado,CXC',
+                Rule::in([CustomerProductAccountService::GENERAL, CustomerProductAccountService::PAVO]),
+            ],
             'proveedor_id' => ['nullable', 'integer', 'min:1'],
             'ticket_id' => ['nullable', 'integer', 'min:1'],
             'ticket_tipo' => [

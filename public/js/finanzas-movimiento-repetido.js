@@ -2,6 +2,7 @@ const REPEAT_CONTEXT_FIELDS = Object.freeze({
   COBRO_CLIENTE: Object.freeze([
     "currency",
     "client",
+    "clientAccount",
     "method",
     "date",
     "destination"
@@ -9,6 +10,7 @@ const REPEAT_CONTEXT_FIELDS = Object.freeze({
   PAGO_DIRECTO: Object.freeze([
     "currency",
     "client",
+    "clientAccount",
     "provider",
     "method",
     "date",

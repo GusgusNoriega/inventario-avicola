@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Finance;
 
 use App\Models\Pago;
+use App\Services\CustomerProductAccountService;
 use Illuminate\Validation\Rule;
 
 class StoreFinancialMovementRequest extends FinancialFormRequest
@@ -18,6 +19,11 @@ class StoreFinancialMovementRequest extends FinancialFormRequest
             )))],
             'fecha_hora' => ['nullable', 'date'],
             'cliente_id' => ['nullable', 'prohibited_if:tipo,'.Pago::TYPE_PROVIDER_CREDIT, 'integer', 'min:1'],
+            'cuenta_cliente' => [
+                'nullable',
+                Rule::prohibitedIf(fn (): bool => ! $this->filled('cliente_id')),
+                Rule::in([CustomerProductAccountService::GENERAL, CustomerProductAccountService::PAVO]),
+            ],
             'proveedor_id' => ['nullable', 'integer', 'min:1'],
             'cuenta_origen_id' => ['nullable', 'prohibited_if:tipo,'.Pago::TYPE_PROVIDER_CREDIT, 'integer', 'min:1'],
             'cuenta_destino_id' => ['nullable', 'prohibited_if:tipo,'.Pago::TYPE_PROVIDER_CREDIT, 'integer', 'min:1', 'different:cuenta_origen_id'],

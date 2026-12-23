@@ -24,7 +24,7 @@
         @if($productFiltered)
           <th class="num">Importe filtrado</th>
         @endif
-        <th class="num">{{ $productFiltered ? 'Total ticket' : 'Importe' }}</th>
+        <th class="num">{{ $productFiltered ? 'Total cuenta' : 'Importe' }}</th>
         <th class="num">Descuento</th>
         <th class="num">{{ $paidLabel }}</th>
         <th class="num">{{ $balanceLabel }}</th>

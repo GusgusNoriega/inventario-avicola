@@ -14,6 +14,7 @@ class CustomerDiscountService
 {
     public function __construct(
         private readonly FinancialMovementService $movements,
+        private readonly CustomerProductAccountService $productAccounts,
     ) {}
 
     /**
@@ -27,35 +28,26 @@ class CustomerDiscountService
         ?string $ip = null,
     ): array {
         $this->assertActor($companyId, $actor);
-        $currency = $this->companyCurrency($companyId);
-        $applications = $this->automaticApplications(
-            $companyId,
-            (int) $data['cliente_id'],
-            $currency,
-            (string) $data['importe'],
-        );
-        $result = $this->movements->register(
-            $companyId,
-            $actor,
-            [
-                'idempotency_key' => $data['idempotency_key'],
-                'tipo' => Pago::TYPE_CUSTOMER_DISCOUNT,
-                'fecha_hora' => $this->transactionDateTime(
-                    $data['fecha_transaccion'] ?? today()->toDateString(),
-                ),
-                'cliente_id' => (int) $data['cliente_id'],
-                'moneda' => $currency,
-                'importe' => $data['importe'],
-                'observaciones' => $data['motivo'],
-                'aplicaciones' => $applications,
-            ],
-            $ip,
-        );
+        $data['cuenta_cliente'] ??= CustomerProductAccountService::GENERAL;
 
-        return [
-            'payment_id' => $result['pago_id'],
-            'idempotent' => $result['idempotent'],
-        ];
+        return DB::transaction(function () use ($companyId, $actor, $data, $ip): array {
+            // En un reintento las deudas disponibles ya reflejan el primer descuento.
+            $existing = DB::table('pagos')
+                ->where('empresa_id', $companyId)
+                ->where('tipo', Pago::TYPE_CUSTOMER_DISCOUNT)
+                ->whereNull('reversa_de_pago_id')
+                ->whereNull('referencia')
+                ->where('idempotency_key', $data['idempotency_key'])
+                ->lockForUpdate()
+                ->first();
+            if ($existing) {
+                $this->assertSameDiscount($existing, $data);
+
+                return ['payment_id' => (int) $existing->id, 'idempotent' => true];
+            }
+
+            return $this->createDiscount($companyId, $actor, $data, $ip);
+        }, 3);
     }
 
     /**
@@ -80,7 +72,7 @@ class CustomerDiscountService
             ->where('idempotency_key', $data['idempotency_key'])
             ->first();
         if ($existing) {
-            $this->assertSameReplacement($existing, $data);
+            $this->assertSameDiscount($existing, $data);
 
             return ['payment_id' => (int) $existing->id, 'idempotent' => true];
         }
@@ -96,39 +88,47 @@ class CustomerDiscountService
                 $ip,
             );
 
-            $currency = $this->companyCurrency($companyId);
-            $applications = $this->automaticApplications(
-                $companyId,
-                (int) $data['cliente_id'],
-                $currency,
-                (string) $data['importe'],
-                true,
-            );
-            $result = $this->movements->register(
-                $companyId,
-                $actor,
-                [
-                    'idempotency_key' => $data['idempotency_key'],
-                    'tipo' => Pago::TYPE_CUSTOMER_DISCOUNT,
-                    'fecha_hora' => $this->transactionDateTime(
-                        $data['fecha_transaccion']
-                            ?? CarbonImmutable::parse($original->fecha_hora)->toDateString(),
-                    ),
-                    'cliente_id' => (int) $data['cliente_id'],
-                    'moneda' => $currency,
-                    'importe' => $data['importe'],
-                    'referencia' => mb_substr('EDICIÓN DE '.$original->codigo, 0, 100),
-                    'observaciones' => $data['motivo'],
-                    'aplicaciones' => $applications,
-                ],
-                $ip,
-            );
+            $data['cuenta_cliente'] ??= $original->cuenta_cliente ?? CustomerProductAccountService::GENERAL;
+            $data['fecha_transaccion'] ??= CarbonImmutable::parse($original->fecha_hora)->toDateString();
 
-            return [
-                'payment_id' => $result['pago_id'],
-                'idempotent' => $result['idempotent'],
-            ];
+            return $this->createDiscount($companyId, $actor, $data, $ip, mb_substr('EDICIÓN DE '.$original->codigo, 0, 100));
         }, 3);
+    }
+
+    private function createDiscount(int $companyId, User $actor, array $data, ?string $ip, ?string $reference = null): array
+    {
+        $currency = $this->companyCurrency($companyId);
+        $applications = $this->automaticApplications(
+            $companyId,
+            (int) $data['cliente_id'],
+            $currency,
+            (string) $data['importe'],
+            $data['cuenta_cliente'],
+        );
+        $result = $this->movements->register(
+            $companyId,
+            $actor,
+            [
+                'idempotency_key' => $data['idempotency_key'],
+                'tipo' => Pago::TYPE_CUSTOMER_DISCOUNT,
+                'fecha_hora' => $this->transactionDateTime(
+                    $data['fecha_transaccion'] ?? today()->toDateString(),
+                ),
+                'cliente_id' => (int) $data['cliente_id'],
+                'cuenta_cliente' => $data['cuenta_cliente'],
+                'moneda' => $currency,
+                'importe' => $data['importe'],
+                'referencia' => $reference,
+                'observaciones' => $data['motivo'],
+                'aplicaciones' => $applications,
+            ],
+            $ip,
+        );
+
+        return [
+            'payment_id' => $result['pago_id'],
+            'idempotent' => $result['idempotent'],
+        ];
     }
 
     public function void(
@@ -245,9 +245,9 @@ class CustomerDiscountService
         int $clientId,
         string $currency,
         string $amount,
-        bool $lock = false,
+        string $account,
     ): array {
-        $query = DB::table('comprobantes')
+        $documents = DB::table('comprobantes')
             ->where('empresa_id', $companyId)
             ->where('tercero_id', $clientId)
             ->where('operacion', 'VENTA')
@@ -255,21 +255,23 @@ class CustomerDiscountService
             ->where('moneda', $currency)
             ->whereIn('estado', ['PENDIENTE', 'PARCIAL'])
             ->where('saldo_pendiente', '>', 0)
-            ->orderBy('fecha_emision')
-            ->orderBy('id');
-        if ($lock) {
-            $query->lockForUpdate();
-        }
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id', 'fecha_emision', 'total', 'saldo_pendiente'])
+            ->sortBy([['fecha_emision', 'asc'], ['id', 'asc']]);
+        $pending = $this->productAccounts->pendingAmounts($companyId, $documents, $account, true);
 
         $remaining = FinancialMoney::normalize($amount);
         $applications = [];
-        foreach ($query->get(['id', 'saldo_pendiente']) as $document) {
+        foreach ($documents as $document) {
             if (FinancialMoney::compare($remaining, '0.00') <= 0) {
                 break;
             }
-            $applied = FinancialMoney::compare($remaining, (string) $document->saldo_pendiente) > 0
-                ? FinancialMoney::normalize((string) $document->saldo_pendiente)
-                : $remaining;
+            $available = $pending[$document->id];
+            if (FinancialMoney::compare($available, '0.00') <= 0) {
+                continue;
+            }
+            $applied = FinancialMoney::compare($remaining, $available) > 0 ? $available : $remaining;
             $applications[] = [
                 'lado' => 'CXC',
                 'comprobante_id' => (int) $document->id,
@@ -315,9 +317,10 @@ class CustomerDiscountService
     }
 
     /** @param array<string, mixed> $data */
-    private function assertSameReplacement(object $payment, array $data): void
+    private function assertSameDiscount(object $payment, array $data): void
     {
         $same = (int) $payment->cliente_id === (int) $data['cliente_id']
+            && (! isset($data['cuenta_cliente']) || ($payment->cuenta_cliente ?? CustomerProductAccountService::GENERAL) === $data['cuenta_cliente'])
             && FinancialMoney::compare((string) $payment->importe, (string) $data['importe']) === 0
             && (string) $payment->observaciones === (string) $data['motivo']
             && (($data['fecha_transaccion'] ?? null) === null
@@ -344,6 +347,7 @@ class CustomerDiscountService
             'codigo' => $payment->codigo,
             'fecha_hora' => $payment->fecha_hora,
             'fecha_transaccion' => CarbonImmutable::parse($payment->fecha_hora)->toDateString(),
+            'cuenta_cliente' => $payment->cuenta_cliente,
             'moneda' => $payment->moneda,
             'importe' => FinancialMoney::normalize((string) $payment->importe),
             'importe_aplicado' => $applied,

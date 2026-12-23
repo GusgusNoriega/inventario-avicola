@@ -320,6 +320,12 @@ class ReportController extends Controller
         $validated = $request->validate($rules);
         $productIds = array_map('intval', (array) ($validated['producto_id'] ?? []));
         $selectedProducts = $products->only($productIds);
+        $hasTurkey = $selectedProducts->contains('codigo', TipoPollo::TURKEY);
+        $accountNote = match (true) {
+            $hasTurkey && $selectedProducts->count() === 1 => 'Cuenta Pavo. Los cargos, pagos y saldos corresponden únicamente a pavo, incluso en tickets mixtos.',
+            $hasTurkey => 'Cuenta consolidada. El importe filtrado suma los productos elegidos. Los pagos y saldos incluyen ambas cuentas.',
+            default => 'Cuenta General (sin pavo). El importe filtrado suma los productos elegidos. Los pagos y saldos excluyen pavo.',
+        };
         if ($type === 'ruta-cobranza-2') {
             $validated['desde'] = CarbonImmutable::parse($validated['fecha'])->subDay()->format('Y-m-d');
             $validated['hasta'] = $validated['fecha'];
@@ -399,12 +405,8 @@ class ReportController extends Controller
             'title' => $titles[$type].(count($productIds) === 1 ? ' · '.$selectedProducts->first()->nombre : ''),
             'productNames' => $selectedProducts->pluck('nombre')->all(),
             'productSuffix' => $productIds ? '-'.Str::slug($selectedProducts->implode('codigo', '-')) : '',
-            'productNote' => $productIds ? match ($type) {
-                'estado-cliente' => 'El importe filtrado suma los productos elegidos. El saldo del cliente incluye todos los cargos, devoluciones y pagos.',
-                'deuda-clientes' => 'Solo el importe filtrado corresponde a los productos elegidos. La deuda y los pagos incluyen toda la cuenta de cada cliente.',
-                'despachos-minoristas' => 'Las cantidades y el peso corresponden a los productos elegidos. Los descuentos, pagos y saldos corresponden al ticket completo.',
-                default => null,
-            } : null,
+            'productNote' => $productIds && in_array($type, ['estado-cliente', 'deuda-clientes', 'despachos-minoristas'], true)
+                ? $accountNote : null,
             'from' => $validated['desde'],
             'to' => $validated['hasta'],
             'data' => $data,

@@ -822,11 +822,13 @@ class ReportPdfTest extends TestCase
                 (int) $this->user->empresa_id, $day, $day, 'PEN', $turkey->id,
             )['totals'];
             $this->assertSame($amount, $totals['product_amount']);
-            $this->assertSame($amount === '75.00' ? '120.00' : '0.00', $totals['balance']);
+            $this->assertSame($amount === '75.00' ? '75.00' : '0.00', $totals['balance']);
             $otherProduct = app(ReportDataService::class)->customerDebtSummary(
                 (int) $this->user->empresa_id, $day, $day, 'PEN', [$hen->id],
             )['totals'];
-            $this->assertSame([...$totals, 'product_amount' => '0.00'], $otherProduct);
+            $this->assertSame('0.00', $otherProduct['product_amount']);
+            $this->assertSame($amount === '75.00' ? '45.00' : '-45.00', $otherProduct['period_debt']);
+            $this->assertSame($amount === '75.00' ? '45.00' : '0.00', $otherProduct['balance']);
         }
     }
 
@@ -1848,7 +1850,7 @@ class ReportPdfTest extends TestCase
         $this->assertSame(900.0, $statement['balance']);
     }
 
-    public function test_product_filter_keeps_the_full_customer_balance_and_counts_each_payment_once(): void
+    public function test_product_filter_separates_turkey_and_applies_historical_payments_to_general_first(): void
     {
         $client = $this->thirdParty('Cliente de prueba', TerceroRole::CLIENT);
         $company = (int) $this->user->empresa_id;
@@ -1893,43 +1895,41 @@ class ReportPdfTest extends TestCase
 
         $reports = app(ReportDataService::class);
         $statement = $reports->customerStatement($company, $client->id, $date, $date, $turkey->id);
-        $this->assertSame(['T-MIXTO', 'T-POLLO', 'PG-COMPARTIDO', 'PG-SIN-APLICAR'], $statement['rows']->pluck('code')->all());
+        $this->assertSame(['T-MIXTO', 'PG-COMPARTIDO'], $statement['rows']->pluck('code')->all());
         $this->assertSame('Pavo', $statement['rows'][0]['detail']);
         $this->assertSame(6.0, $statement['rows'][0]['weight']);
         $this->assertSame(10.0, $statement['rows'][0]['price']);
         $this->assertSame(60.0, $statement['rows'][0]['product_amount']);
-        $this->assertSame('Otros productos', $statement['rows'][1]['detail']);
-        $this->assertNull($statement['rows'][1]['weight']);
-        $this->assertNull($statement['rows'][1]['price']);
-        $this->assertNull($statement['rows'][1]['product_amount']);
-        $this->assertStringContainsString('2 tickets', $statement['rows'][2]['detail']);
-        $this->assertSame(75.0, $statement['rows'][2]['credit']);
-        $this->assertSame(10.0, $statement['rows'][3]['credit']);
-        $this->assertSame([100.0, 180.0, 105.0, 95.0], $statement['rows']->pluck('balance')->all());
+        $this->assertStringContainsString('T-MIXTO', $statement['rows'][1]['detail']);
+        $this->assertSame(10.0, $statement['rows'][1]['credit']);
+        $this->assertSame([60.0, 50.0], $statement['rows']->pluck('balance')->all());
+        $this->assertSame([60.0, 50.0], $statement['rows']->pluck('ticket_balance')->all());
         $this->assertSame(60.0, $statement['product_amount']);
-        $this->assertSame(180.0, $statement['charges']);
-        $this->assertSame(85.0, $statement['credits']);
-        $this->assertSame(95.0, $statement['balance']);
+        $this->assertSame(60.0, $statement['charges']);
+        $this->assertSame(10.0, $statement['credits']);
+        $this->assertSame(50.0, $statement['balance']);
         $summary = $reports->customerDebtSummary($company, $date, $date, 'PEN', $turkey->id);
         $this->assertSame([
-            'product_amount' => '60.00', 'opening' => '0.00', 'period_debt' => '180.00',
-            'debt_to_date' => '180.00', 'payments' => '85.00', 'balance' => '95.00',
+            'product_amount' => '60.00', 'opening' => '0.00', 'period_debt' => '60.00',
+            'debt_to_date' => '60.00', 'payments' => '10.00', 'balance' => '50.00',
         ], $summary['totals']);
-        $this->assertSame('95.00', $summary['rows']->sole()['balance']);
+        $this->assertSame('50.00', $summary['rows']->sole()['balance']);
         $this->assertEmpty($reports->customerDebtSummary($company, $date, $date, 'USD', $turkey->id)['rows']);
         $chickenSummary = $reports->customerDebtSummary($company, $date, $date, 'PEN', $chicken->id);
         $this->assertSame('110.00', $chickenSummary['totals']['product_amount']);
-        $this->assertSame('85.00', $chickenSummary['totals']['payments']);
+        $this->assertSame('75.00', $chickenSummary['totals']['payments']);
+        $this->assertSame('45.00', $chickenSummary['totals']['balance']);
         $chickenStatement = $reports->customerStatement($company, $client->id, $date, $date, $chicken->id);
-        $this->assertSame([100.0, 80.0, null, null], $chickenStatement['rows']->pluck('ticket_balance')->all());
-        $this->assertSame([100.0, 180.0, 105.0, 95.0], $chickenStatement['rows']->pluck('balance')->all());
+        $this->assertSame(['T-MIXTO', 'T-POLLO', 'PG-COMPARTIDO', 'PG-SIN-APLICAR'], $chickenStatement['rows']->pluck('code')->all());
+        $this->assertSame([40.0, 80.0, null, null], $chickenStatement['rows']->pluck('ticket_balance')->all());
+        $this->assertSame([40.0, 120.0, 55.0, 45.0], $chickenStatement['rows']->pluck('balance')->all());
         $this->assertSame('85.00', $reports->customerDebtSummary($company, $date, $date)['totals']['payments']);
         $this->assertSame(95.0, $reports->customerStatement($company, $client->id, $date, $date)['balance']);
         $next = '2026-07-16';
-        $this->assertSame(95.0, $reports->customerStatement($company, $client->id, $next, $next, $turkey->id)['opening']);
+        $this->assertSame(50.0, $reports->customerStatement($company, $client->id, $next, $next, $turkey->id)['opening']);
         $later = $reports->customerDebtSummary($company, $next, $next, 'PEN', $turkey->id)['totals'];
         $this->assertSame('0.00', $later['product_amount']);
-        $this->assertSame('95.00', $later['opening']);
+        $this->assertSame('50.00', $later['opening']);
 
         $products = [$chicken->id, $turkey->id];
         $combined = $reports->customerStatement($company, $client->id, $date, $date, $products);
@@ -1977,6 +1977,22 @@ class ReportPdfTest extends TestCase
         $this->assertSame(35.0, $laterStatement['rows']->last()['ticket_balance']);
         $this->assertSame(70.0, $laterStatement['balance']);
         $this->assertSame('70.00', $reports->customerDebtSummary($company, $next, $next, 'PEN', $products)['totals']['balance']);
+        $turkeyStatement = $reports->customerStatement($company, $client->id, $next, $next, [$turkey->id]);
+        $this->assertSame([40.0, 25.0], $turkeyStatement['rows']->pluck('balance')->all());
+        $this->assertSame('25.00', $reports->customerDebtSummary($company, $next, $next, 'PEN', [$turkey->id])['totals']['balance']);
+
+        // Tras anular el primer abono, los 15 históricos vuelven a cubrir General.
+        $voidDate = '2026-07-17';
+        $payment->update(['estado' => Pago::STATUS_VOIDED, 'anulada_at' => $voidDate.' 12:00:00']);
+        $this->assertSame('25.00', $reports->customerDebtSummary($company, $next, $next, 'PEN', [$turkey->id])['totals']['balance']);
+        $turkeyCut = $reports->customerDebtSummary($company, $voidDate, $voidDate, 'PEN', [$turkey->id])['totals'];
+        $this->assertSame('25.00', $turkeyCut['opening']);
+        $this->assertSame('-25.00', $turkeyCut['payments']);
+        $this->assertSame('50.00', $turkeyCut['balance']);
+        $generalCut = $reports->customerDebtSummary($company, $voidDate, $voidDate, 'PEN', [$chicken->id])['totals'];
+        $this->assertSame('45.00', $generalCut['opening']);
+        $this->assertSame('-50.00', $generalCut['payments']);
+        $this->assertSame('95.00', $generalCut['balance']);
     }
 
     public function test_product_filter_preserves_manual_debts_advances_discounts_and_refunds_without_sales(): void

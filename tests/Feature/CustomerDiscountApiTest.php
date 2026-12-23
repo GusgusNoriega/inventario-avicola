@@ -159,6 +159,48 @@ class CustomerDiscountApiTest extends TestCase
             ->assertJsonPath('data.pending', '100.00');
     }
 
+    public function test_discount_and_its_replacement_only_consume_debt_of_the_selected_account(): void
+    {
+        $client = $this->client('CLIENTE DE PAVO', '10990028');
+        $debt = [
+            'cliente_id' => $client, 'fecha_emision' => today()->toDateString(),
+            'moneda' => 'PEN', 'detalle' => 'Saldo inicial del cliente',
+        ];
+        $general = $this->postJson('/api/v1/finanzas/deudas-clientes', [
+            ...$debt, 'idempotency_key' => (string) Str::uuid(), 'importe' => '60.00',
+        ])->assertCreated()->json('data.id');
+        $turkey = $this->postJson('/api/v1/finanzas/deudas-clientes', [
+            ...$debt, 'idempotency_key' => (string) Str::uuid(), 'importe' => '40.00', 'cuenta_cliente' => 'PAVO',
+        ])->assertCreated()->json('data.id');
+
+        $url = '/api/v1/finanzas/descuentos-clientes';
+        $payload = [
+            'idempotency_key' => (string) Str::uuid(), 'cliente_id' => $client,
+            'importe' => '45.00', 'cuenta_cliente' => 'PAVO', 'motivo' => 'Descuento por volumen',
+        ];
+        $discount = $this->postJson($url, $payload)->assertCreated()
+            ->assertJsonPath('data.cuenta_cliente', 'PAVO')
+            ->assertJsonPath('data.importe_aplicado', '40.00')
+            ->assertJsonPath('data.saldo_favor', '5.00')
+            ->json('data.id');
+        $this->assertDatabaseHas('comprobantes', ['id' => $general, 'saldo_pendiente' => 60]);
+        $this->assertDatabaseHas('comprobantes', ['id' => $turkey, 'saldo_pendiente' => 0]);
+        $this->getJson("/api/v1/finanzas/clientes/{$client}/resumen?cuenta_cliente=PAVO")
+            ->assertOk()->assertJsonPath('data.pending', '-5.00')->assertJsonPath('data.unapplied', '5.00');
+        $this->getJson("/api/v1/finanzas/clientes/{$client}/resumen?cuenta_cliente=GENERAL")
+            ->assertOk()->assertJsonPath('data.pending', '60.00')->assertJsonPath('data.unapplied', '0.00');
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('meta.idempotent', true);
+        $this->postJson($url, [...$payload, 'cuenta_cliente' => 'GENERAL'])
+            ->assertUnprocessable()->assertJsonValidationErrors('idempotency_key');
+
+        $replacement = [...$payload, 'idempotency_key' => (string) Str::uuid(), 'importe' => '25.00'];
+        unset($replacement['cuenta_cliente']);
+        $this->putJson("{$url}/{$discount}", $replacement)->assertOk()
+            ->assertJsonPath('data.cuenta_cliente', 'PAVO')->assertJsonPath('data.importe_aplicado', '25.00');
+        $this->assertDatabaseHas('comprobantes', ['id' => $general, 'saldo_pendiente' => 60]);
+        $this->assertDatabaseHas('comprobantes', ['id' => $turkey, 'saldo_pendiente' => 15]);
+    }
+
     public function test_future_transaction_date_is_rejected(): void
     {
         $clientId = $this->client('CLIENTE FECHA FUTURA', '10990033');

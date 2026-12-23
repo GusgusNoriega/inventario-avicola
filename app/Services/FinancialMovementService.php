@@ -19,6 +19,7 @@ class FinancialMovementService
     public function __construct(
         private readonly FinancialAuditService $audit,
         private readonly FinancialAccountBalanceService $balances,
+        private readonly CustomerProductAccountService $customerAccounts,
     ) {}
 
     /**
@@ -689,6 +690,7 @@ class FinancialMovementService
                 'codigo' => null,
                 'tipo' => $payment->tipo,
                 'cliente_id' => $payment->cliente_id,
+                'cuenta_cliente' => $payment->cuenta_cliente,
                 'proveedor_id' => $payment->proveedor_id,
                 'cuenta_origen_id' => $payment->cuenta_destino_id,
                 'cuenta_destino_id' => $payment->cuenta_origen_id,
@@ -762,6 +764,7 @@ class FinancialMovementService
             'codigo' => null,
             'tipo' => $data['tipo'],
             'cliente_id' => $data['cliente_id'] ?? null,
+            'cuenta_cliente' => $data['cuenta_cliente'],
             'proveedor_id' => $data['proveedor_id'] ?? null,
             'cuenta_origen_id' => $data['cuenta_origen_id'] ?? null,
             'cuenta_destino_id' => $data['cuenta_destino_id'] ?? null,
@@ -1094,6 +1097,11 @@ class FinancialMovementService
             throw ValidationException::withMessages(['aplicaciones' => 'Uno o mas comprobantes no existen o pertenecen a otra empresa.']);
         }
 
+        $account = $data['cuenta_cliente'];
+        $receivables = $documents->where('operacion', 'VENTA');
+        $pending = $account !== null && $receivables->isNotEmpty()
+            ? $this->customerAccounts->pendingAmounts($companyId, $receivables, $account, true)
+            : [];
         $sums = ['CXC' => '0.00', 'CXP' => '0.00'];
         foreach ($applications as $index => $application) {
             $document = $documents->get((int) $application['comprobante_id']);
@@ -1129,6 +1137,16 @@ class FinancialMovementService
                 }
             } elseif ($expectedThirdParty === null || (int) $document->tercero_id !== (int) $expectedThirdParty) {
                 throw ValidationException::withMessages(["aplicaciones.{$index}.comprobante_id" => 'El comprobante no pertenece al cliente o proveedor del movimiento.']);
+            }
+
+            if ($side === 'CXC' && $account !== null) {
+                $available = $pending[$document->id] ?? '0.00';
+                if (FinancialMoney::compare($amount, $available) > 0) {
+                    $label = $account === CustomerProductAccountService::PAVO ? 'Pavo' : 'General (sin pavo)';
+                    throw ValidationException::withMessages([
+                        "aplicaciones.{$index}.importe_aplicado" => "El saldo disponible de este comprobante en {$label} es {$available} {$document->moneda}.",
+                    ]);
+                }
             }
 
             $sums[$side] = FinancialMoney::add($sums[$side], $amount);
@@ -1235,11 +1253,21 @@ class FinancialMovementService
         }
 
         $hasExplicitDate = isset($data['fecha_hora']) && trim((string) $data['fecha_hora']) !== '';
+        $account = $data['cuenta_cliente'] ?? null;
+        if (! empty($data['cliente_id'])) {
+            $account ??= CustomerProductAccountService::GENERAL;
+            if (! in_array($account, [CustomerProductAccountService::GENERAL, CustomerProductAccountService::PAVO], true)) {
+                throw ValidationException::withMessages(['cuenta_cliente' => 'Selecciona Pavo o General (sin pavo).']);
+            }
+        } elseif ($account !== null) {
+            throw ValidationException::withMessages(['cuenta_cliente' => 'Selecciona un cliente para indicar su cuenta.']);
+        }
 
         return [
             ...$data,
             'idempotency_key' => strtolower((string) $data['idempotency_key']),
             'tipo' => $type,
+            'cuenta_cliente' => $account,
             'fecha_hora' => CarbonImmutable::parse($data['fecha_hora'] ?? now())->toDateTimeString(),
             '_fecha_hora_explicit' => $hasExplicitDate,
             'moneda' => strtoupper(trim((string) ($data['moneda'] ?? 'PEN'))),
@@ -1350,6 +1378,8 @@ class FinancialMovementService
     {
         $same = $payment->tipo === $data['tipo']
             && (int) ($payment->cliente_id ?? 0) === (int) ($data['cliente_id'] ?? 0)
+            && ($payment->cuenta_cliente ?? CustomerProductAccountService::GENERAL)
+                === ($data['cuenta_cliente'] ?? CustomerProductAccountService::GENERAL)
             && (int) ($payment->proveedor_id ?? 0) === (int) ($data['proveedor_id'] ?? 0)
             && (int) ($payment->cuenta_origen_id ?? 0) === (int) ($data['cuenta_origen_id'] ?? 0)
             && (int) ($payment->cuenta_destino_id ?? 0) === (int) ($data['cuenta_destino_id'] ?? 0)

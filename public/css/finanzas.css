@@ -3096,23 +3096,6 @@ section#financeApplicationsPanel {
   align-items: end;
 }
 
-.fin-collection-line-result {
-  display: grid;
-  min-height: 69px;
-  padding: 9px 10px;
-  align-content: center;
-  border: 1px solid rgba(54, 216, 128, .24);
-  border-radius: 8px;
-  background: rgba(54, 216, 128, .055);
-}
-
-.fin-collection-line-result span,
-.fin-collection-line-result strong,
-.fin-collection-line-result small { display: block; }
-.fin-collection-line-result span { color: var(--fin-muted); font-size: 8px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; }
-.fin-collection-line-result strong { margin-top: 4px; color: #a8f4c9; font-size: 11px; }
-.fin-collection-line-result small { margin-top: 3px; color: var(--fin-muted); font-size: 8px; line-height: 1.35; }
-
 .fin-collection-summary { margin-top: 11px; }
 .fin-collection-difference { padding: 15px 12px; border: 1px solid var(--fin-border); border-radius: 9px; background: rgba(5, 10, 17, .55); }
 .fin-collection-difference.is-short { border-color: rgba(242, 194, 48, .34); background: rgba(242, 194, 48, .07); }
@@ -3267,7 +3250,7 @@ section#financeApplicationsPanel {
 .fin-collection-assign-workspace { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--fin-border); }
 .fin-collection-assign-line-grid {
   display: grid;
-  grid-template-columns: minmax(250px, 1.35fr) minmax(165px, .75fr) minmax(165px, .75fr);
+  grid-template-columns: minmax(230px, 1.35fr) repeat(3, minmax(160px, .75fr));
   gap: 9px;
   margin-top: 12px;
   align-items: end;

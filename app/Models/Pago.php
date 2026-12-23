@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'tercero_id',
     'tipo',
     'cliente_id',
+    'cuenta_cliente',
     'proveedor_id',
     'cuenta_origen_id',
     'cuenta_destino_id',

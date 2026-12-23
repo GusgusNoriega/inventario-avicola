@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\TipoPollo;
 use App\Models\User;
 use App\Services\FinancialCounterpartySummaryService;
 use App\Services\FinancialMovementService;
@@ -144,6 +145,127 @@ class FinancialApiTest extends TestCase
             ->assertJsonPath('data.0.entidad.id', $entity)
             ->assertJsonPath('data.0.saldo', '40.00')
             ->assertJsonPath('cartera.por_cobrar', '60.00');
+    }
+
+    public function test_customer_accounts_limit_the_portfolio_and_validate_mixed_ticket_payments_and_reversals(): void
+    {
+        $client = $this->thirdParty('CLIENTE', 'CLIENTE CUENTAS', '10111222');
+        [, $account] = $this->ownAccount();
+        $regular = $this->document('VENTA', $client, '25.00', 'VENTA-GENERAL');
+        $mixed = $this->document('VENTA', $client, '100.00', 'VENTA-MIXTA');
+        $turkey = $this->document('VENTA', $client, '45.00', 'VENTA-PAVO');
+        $this->turkeyLine($mixed, '60.00');
+        $this->turkeyLine($turkey, '45.00');
+        $url = "/api/v1/finanzas/cartera?lado=CXC&cliente_id={$client}";
+        $this->getJson($url.'&cuenta_cliente=PAVO&per_page=1')->assertOk()
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.id', $mixed)
+            ->assertJsonPath('data.0.total', '60.00')
+            ->assertJsonPath('data.0.saldo_pendiente', '60.00')
+            ->assertJsonPath('resumen.cargos_pendientes', '105.00');
+        $this->getJson($url.'&cuenta_cliente=GENERAL')->assertOk()
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.1.total', '40.00')
+            ->assertJsonPath('resumen.saldo_neto', '65.00');
+        $this->getJson($url)->assertOk()->assertJsonPath('resumen.saldo_neto', '170.00');
+        $this->getJson($url.'&cuenta_cliente=OTRA')->assertUnprocessable()->assertJsonValidationErrors('cuenta_cliente');
+        $this->getJson('/api/v1/finanzas/cartera?lado=CXP&cuenta_cliente=PAVO')->assertUnprocessable()
+            ->assertJsonValidationErrors('cuenta_cliente');
+
+        $payments = '/api/v1/finanzas/movimientos';
+        $payload = [
+            'idempotency_key' => (string) Str::uuid(), 'tipo' => 'COBRO_CLIENTE', 'cliente_id' => $client,
+            'cuenta_destino_id' => $account, 'cuenta_cliente' => 'PAVO', 'moneda' => 'PEN', 'importe' => '65.00',
+            'metodo_pago_id' => DB::table('metodos_pago')->where('codigo', 'EFECTIVO')->value('id'),
+        ];
+        $apply = static fn (int $id, string $amount): array => [[
+            'lado' => 'CXC', 'comprobante_id' => $id, 'importe_aplicado' => $amount,
+        ]];
+        foreach ([['PAVO', $regular, '1.00'], ['GENERAL', $turkey, '1.00'], ['PAVO', $mixed, '60.01'], ['GENERAL', $mixed, '40.01']] as [$side, $id, $amount]) {
+            $this->postJson($payments, [
+                ...$payload, 'cuenta_cliente' => $side, 'aplicaciones' => $apply($id, $amount),
+            ])->assertUnprocessable()->assertJsonValidationErrors('aplicaciones.0.importe_aplicado');
+        }
+        $this->postJson($payments, [...$payload, 'cuenta_cliente' => 'OTRA'])->assertUnprocessable()
+            ->assertJsonValidationErrors('cuenta_cliente');
+        $this->assertDatabaseCount('pagos', 0);
+
+        $payment = [...$payload, 'aplicaciones' => $apply($mixed, '60.00')];
+        $id = $this->postJson($payments, $payment)->assertCreated()->assertJsonPath('data.cuenta_cliente', 'PAVO')->json('data.id');
+        $this->postJson($payments, $payment)->assertOk()->assertJsonPath('meta.idempotent', true);
+        $this->postJson($payments, [...$payment, 'cuenta_cliente' => 'GENERAL'])->assertUnprocessable()
+            ->assertJsonValidationErrors('idempotency_key');
+        $this->getJson($url.'&cuenta_cliente=PAVO')->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $turkey);
+        $this->getJson($url.'&cuenta_cliente=PAVO&solo_pendientes=0&estado=PAGADO')->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $mixed)
+            ->assertJsonPath('data.0.saldo_pendiente', '0.00');
+        $this->getJson($url.'&cuenta_cliente=GENERAL')->assertOk()
+            ->assertJsonPath('data.1.estado', 'PENDIENTE')
+            ->assertJsonPath('data.1.saldo_pendiente', '40.00');
+        $this->postJson($payments, [
+            ...$payload, 'idempotency_key' => (string) Str::uuid(), 'aplicaciones' => $apply($mixed, '1.00'),
+        ])->assertUnprocessable()->assertJsonValidationErrors('aplicaciones.0.importe_aplicado');
+        unset($payload['cuenta_cliente']);
+        $this->postJson($payments, [
+            ...$payload, 'idempotency_key' => (string) Str::uuid(), 'importe' => '15.00', 'aplicaciones' => $apply($mixed, '15.00'),
+        ])->assertCreated()->assertJsonPath('data.cuenta_cliente', 'GENERAL');
+        $this->postJson("{$payments}/{$id}/anular", ['motivo' => 'Anular solo el abono de pavo'])->assertOk()
+            ->assertJsonPath('reversa.cuenta_cliente', 'PAVO');
+        $this->assertDatabaseHas('comprobantes', ['id' => $mixed, 'saldo_pendiente' => 85]);
+        $this->getJson($url.'&cuenta_cliente=PAVO')->assertOk()->assertJsonPath('data.0.saldo_pendiente', '60.00');
+        $this->getJson($url.'&cuenta_cliente=GENERAL')->assertOk()->assertJsonPath('data.1.saldo_pendiente', '25.00');
+    }
+
+    public function test_a_turkey_payment_can_cover_a_payable_without_touching_regular_customer_debt(): void
+    {
+        $client = $this->thirdParty('CLIENTE', 'CLIENTE DIRECTO PAVO', '10222333');
+        $provider = $this->thirdParty('PROVEEDOR', 'PROVEEDOR DIRECTO PAVO', '20222222333');
+        [, $external] = $this->externalAccount($provider);
+        $mixed = $this->document('VENTA', $client, '100.00', 'MIXTO-DIRECTO');
+        $this->turkeyLine($mixed, '30.00');
+        $payable = $this->document('COMPRA', $provider, '80.00', 'CXP-DIRECTO');
+        $this->postJson('/api/v1/finanzas/movimientos', [
+            'idempotency_key' => (string) Str::uuid(), 'tipo' => 'PAGO_DIRECTO', 'cliente_id' => $client,
+            'cuenta_cliente' => 'PAVO', 'proveedor_id' => $provider, 'cuenta_destino_id' => $external,
+            'metodo_pago_id' => DB::table('metodos_pago')->where('codigo', 'DEPOSITO')->value('id'),
+            'moneda' => 'PEN', 'importe' => '50.00', 'referencia' => 'OP-PAVO',
+            'aplicaciones' => [
+                ['lado' => 'CXC', 'comprobante_id' => $mixed, 'importe_aplicado' => '30.00'],
+                ['lado' => 'CXP', 'comprobante_id' => $payable, 'importe_aplicado' => '50.00'],
+            ],
+        ])->assertCreated()->assertJsonPath('data.cuenta_cliente', 'PAVO');
+        $this->assertDatabaseHas('comprobantes', ['id' => $payable, 'saldo_pendiente' => 30]);
+        $this->getJson("/api/v1/finanzas/cartera?lado=CXC&cliente_id={$client}&cuenta_cliente=GENERAL")
+            ->assertOk()->assertJsonPath('resumen.saldo_neto', '70.00');
+    }
+
+    public function test_retail_advances_and_refunds_keep_the_selected_customer_account(): void
+    {
+        $client = $this->thirdParty('CLIENTE', 'CLIENTE MINORISTA PAVO', '10222344');
+        [, $account] = $this->ownAccount();
+        $credit = $this->document('VENTA', $client, '30.00', 'ABONO-MIXTO', 'ABONO');
+        $this->turkeyLine($credit, '10.00');
+        $payments = '/api/v1/finanzas/movimientos';
+        $base = [
+            'cliente_id' => $client, 'cuenta_cliente' => 'PAVO', 'moneda' => 'PEN',
+            'metodo_pago_id' => DB::table('metodos_pago')->where('codigo', 'EFECTIVO')->value('id'),
+        ];
+        $this->postJson($payments, [
+            ...$base, 'idempotency_key' => (string) Str::uuid(), 'tipo' => 'COBRO_MINORISTA',
+            'cuenta_destino_id' => $account, 'importe' => '30.00',
+        ])->assertCreated()->assertJsonPath('data.cuenta_cliente', 'PAVO')->assertJsonCount(0, 'data.aplicaciones');
+        $refund = static fn (string $amount): array => [
+            ...$base, 'idempotency_key' => (string) Str::uuid(), 'tipo' => 'REEMBOLSO_CLIENTE',
+            'cuenta_origen_id' => $account, 'importe' => $amount,
+            'aplicaciones' => [['lado' => 'CXC', 'comprobante_id' => $credit, 'importe_aplicado' => $amount]],
+        ];
+        $this->postJson($payments, $refund('10.01'))->assertUnprocessable()
+            ->assertJsonValidationErrors('aplicaciones.0.importe_aplicado');
+        $this->postJson($payments, $refund('10.00'))->assertCreated()->assertJsonPath('data.cuenta_cliente', 'PAVO');
+        $url = "/api/v1/finanzas/cartera?lado=CXC&naturaleza=ABONO&cliente_id={$client}";
+        $this->getJson($url.'&cuenta_cliente=PAVO')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($url.'&cuenta_cliente=GENERAL')->assertOk()->assertJsonPath('resumen.abonos_pendientes', '20.00');
     }
 
     public function test_movement_list_filters_by_type_and_inclusive_date_range_and_orders_newest_first(): void
@@ -1623,6 +1745,16 @@ class FinancialApiTest extends TestCase
         ]);
 
         return $id;
+    }
+
+    private function turkeyLine(int $documentId, string $amount): void
+    {
+        DB::table('comprobante_detalles')->insert([
+            'comprobante_id' => $documentId,
+            'tipo_pollo_id' => TipoPollo::query()->where('codigo', TipoPollo::TURKEY)->firstOrFail()->id,
+            'descripcion' => 'Pavo',
+            'subtotal' => $amount,
+        ]);
     }
 
     private function document(

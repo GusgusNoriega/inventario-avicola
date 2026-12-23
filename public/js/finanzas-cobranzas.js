@@ -306,6 +306,7 @@ function newDetail() {
   return {
     key: state.nextDetailKey++,
     cliente_id: "",
+    cuenta_cliente: "GENERAL",
     fecha_recepcion: collectionDate(),
     importe: ""
   };
@@ -317,6 +318,11 @@ function clientOptions(selected) {
     const isSelected = id === String(selected || "");
     return `<option value="${escapeHtml(id)}" ${isSelected ? "selected" : ""}>${escapeHtml(clientOptionLabel(client))}</option>`;
   }).join("");
+}
+
+function customerAccountOptions(account) {
+  return `<option value="GENERAL" ${account === "GENERAL" ? "selected" : ""}>General (sin pavo)</option>
+          <option value="PAVO" ${account === "PAVO" ? "selected" : ""}>Pavo</option>`;
 }
 
 function renderDetails() {
@@ -342,6 +348,12 @@ function renderDetails() {
           </select>
         </label>
         <label class="fin-field">
+          <span>Cuenta del cliente <b>*</b></span>
+          <select data-detail-field="cuenta_cliente" required ${disabled}>
+            ${customerAccountOptions(detail.cuenta_cliente)}
+          </select>
+        </label>
+        <label class="fin-field">
           <span>Fecha de recepción <b>*</b></span>
           <input data-detail-field="fecha_recepcion" type="date" min="1970-01-01" max="${escapeHtml(maxDate)}" value="${escapeHtml(detail.fecha_recepcion)}" required ${disabled}>
         </label>
@@ -352,11 +364,6 @@ function renderDetails() {
             <input data-detail-field="importe" type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(detail.importe)}" required placeholder="0.00" ${disabled}>
           </div>
         </label>
-        <div class="fin-collection-line-result">
-          <span>Aplicación</span>
-          <strong>FIFO automático</strong>
-          <small>Primero se cancelan las deudas más antiguas.</small>
-        </div>
       </div>
     </article>
   `).join("");
@@ -526,10 +533,10 @@ function updateDestination() {
   if (accountIsExternal(account)) {
     const provider = account.proveedorNombre || account.entidadNombre || "el proveedor relacionado";
     elements.destinationNotice.className = "fin-collection-destination-note is-external";
-    elements.destinationNotice.innerHTML = `<strong>Depósito directo a proveedor:</strong> ${escapeHtml(provider)}. Los abonos reducirán las deudas de cada cliente y el total se aplicará automáticamente a las cuentas por pagar más antiguas de este proveedor.`;
+    elements.destinationNotice.innerHTML = `<strong>Depósito directo a ${escapeHtml(provider)}.</strong> Cada abono se aplicará a la cuenta elegida del cliente y el total cubrirá las deudas más antiguas con este proveedor.`;
   } else {
     elements.destinationNotice.className = "fin-collection-destination-note is-own";
-    elements.destinationNotice.innerHTML = `<strong>Ingreso a cuenta propia:</strong> el saldo de ${escapeHtml(account.alias)} aumentará y cada abono se aplicará a las deudas más antiguas de su cliente.`;
+    elements.destinationNotice.innerHTML = `<strong>Ingreso a ${escapeHtml(account.alias)}.</strong> Cada abono cubrirá las deudas más antiguas de la cuenta elegida del cliente.`;
   }
 
   renderDetails();
@@ -663,6 +670,7 @@ async function saveCollection(event) {
         observaciones: elements.notes.value.trim() || null,
         detalles: state.details.map((detail) => ({
           cliente_id: Number(detail.cliente_id),
+          cuenta_cliente: detail.cuenta_cliente,
           fecha_recepcion: detail.fecha_recepcion,
           importe: centsToDecimal(parseMoneyCents(detail.importe))
         }))
@@ -838,6 +846,7 @@ function assignmentPayloadFromState() {
     idempotency_key: state.assignIdempotencyKey,
     detalles: state.assignDetails.map((detail) => ({
       cliente_id: Number(detail.cliente_id),
+      cuenta_cliente: detail.cuenta_cliente,
       fecha_recepcion: detail.fecha_recepcion,
       importe: centsToDecimal(parseMoneyCents(detail.importe))
     }))
@@ -848,6 +857,7 @@ function assignmentDetailsFromPayload(payload) {
   return (payload?.detalles || []).map((detail) => ({
     key: state.nextAssignDetailKey++,
     cliente_id: String(detail.cliente_id),
+    cuenta_cliente: detail.cuenta_cliente || "GENERAL",
     fecha_recepcion: String(detail.fecha_recepcion),
     importe: String(detail.importe)
   }));
@@ -899,6 +909,7 @@ function newAssignmentDetail() {
   return {
     key: state.nextAssignDetailKey++,
     cliente_id: "",
+    cuenta_cliente: "GENERAL",
     fecha_recepcion: assignmentMaximumDate(),
     importe: ""
   };
@@ -958,6 +969,12 @@ function renderAssignmentDetails() {
           <select data-assignment-field="cliente_id" required ${disabled}>
             <option value="">Selecciona un cliente</option>
             ${clientOptions(detail.cliente_id)}
+          </select>
+        </label>
+        <label class="fin-field">
+          <span>Cuenta del cliente <b>*</b></span>
+          <select data-assignment-field="cuenta_cliente" required ${disabled}>
+            ${customerAccountOptions(detail.cuenta_cliente)}
           </select>
         </label>
         <label class="fin-field">
@@ -1426,7 +1443,11 @@ function renderCollectionDetail(source, details) {
           <tbody>
             ${normalizedDetails.length ? normalizedDetails.map((detail) => `
               <tr>
-                <td><strong>${escapeHtml(detail.clienteNombre)}</strong>${detail.clienteDocumento ? `<small>${escapeHtml(detail.clienteDocumento)}</small>` : ""}</td>
+                <td>
+                  <strong>${escapeHtml(detail.clienteNombre)}</strong>
+                  ${detail.clienteDocumento ? `<small>${escapeHtml(detail.clienteDocumento)}</small>` : ""}
+                  ${detail.cuenta_cliente ? `<small>Cuenta ${detail.cuenta_cliente === "PAVO" ? "Pavo" : "general"}</small>` : ""}
+                </td>
                 <td>${escapeHtml(String(detail.fechaRecepcion || "Sin fecha"))}</td>
                 <td>${escapeHtml(detail.movimientoCodigo || "—")}</td>
                 <td class="fin-text-right fin-table-amount">${escapeHtml(formatMoney(detail.importe, record.moneda))}</td>
