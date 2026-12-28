@@ -1859,7 +1859,14 @@ class RetailDispatchApiTest extends TestCase
         $chicken['weighings'][0]['weighed_at'] = now('America/Lima')->subMinute()->toIso8601String();
         $next = $this->postJson($endpoint, $chicken)->assertCreated()->json('data.operating_date');
         $collect('11.00', 'GENERAL', false);
-        $collect('5.00', 'PAVO', false);
+        // Caja debe abonar a la misma cuenta Pavo que se usa en Finanzas y en el PDF.
+        Tercero::findOrFail($this->clientId)->update(['nombre_razon_social' => 'VENTA PUBLICO']);
+        $this->postJson('/api/v1/finanzas/caja-efectivo', [
+            'idempotency_key' => (string) Str::uuid(), 'caja_id' => $this->cashAccountId,
+            'direccion' => 'INGRESO', 'contraparte_tipo' => 'CLIENTE', 'cliente_id' => $this->clientId,
+            'estacion_minorista' => 2, 'cuenta_cliente' => 'PAVO', 'importe' => '5.00',
+            'fecha_hora' => $next.'T12:00', 'detalle' => 'Cobro de pavo en efectivo',
+        ])->assertCreated()->assertJsonPath('data.cuenta_cliente', 'PAVO');
         $this->actingAs($this->user, 'web');
         view()->composer('reports.pdf', function ($view) use (&$data): void {
             $data = $view->getData()['data'];

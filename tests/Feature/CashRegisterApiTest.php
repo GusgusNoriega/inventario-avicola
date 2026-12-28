@@ -157,9 +157,9 @@ class CashRegisterApiTest extends TestCase
         $this->getJson("{$url}/catalogo")->assertOk()->assertJsonPath('data.clientes.0.venta_publico', true);
         $general = $this->payload((string) Str::uuid(), ['contraparte_tipo' => 'CLIENTE', 'cliente_id' => $client]);
         $this->postJson($url, $general)->assertCreated()->assertJsonPath('data.estacion_minorista', 1)
-            ->assertJsonPath('data.tipo', 'COBRO_CLIENTE');
+            ->assertJsonPath('data.tipo', 'COBRO_CLIENTE')->assertJsonPath('data.cuenta_cliente', 'GENERAL');
         $this->postJson($url, $general)->assertOk()->assertJsonPath('meta.idempotent', true);
-        $this->postJson($url, [...$general, 'estacion_minorista' => 1])->assertOk();
+        $this->postJson($url, [...$general, 'estacion_minorista' => 1, 'cuenta_cliente' => 'GENERAL'])->assertOk();
         $this->postJson($url, [...$general, 'estacion_minorista' => 2])->assertUnprocessable()
             ->assertJsonValidationErrors('idempotency_key');
 
@@ -190,6 +190,85 @@ class CashRegisterApiTest extends TestCase
         $this->getJson($portfolio)->assertOk()->assertJsonPath('resumen.saldo_publico', '0.00');
         $this->getJson($this->dailyUrl($this->cashRegisterId, '2026-07-31'))->assertOk()
             ->assertJsonCount(2, 'data')->assertJsonPath('resumen.ingresos', '35.00');
+    }
+
+    public function test_public_cash_collections_keep_product_accounts_separate_in_each_station(): void
+    {
+        $url = '/api/v1/finanzas/caja-efectivo';
+        $client = $this->thirdParty((int) $this->user->empresa_id, 'CLIENTE', 'Venta al Público', '10555550');
+        $first = $this->payload((string) Str::uuid(), [
+            'contraparte_tipo' => 'CLIENTE', 'cliente_id' => $client, 'cuenta_cliente' => 'PAVO',
+        ]);
+        $this->postJson($url, $first)->assertCreated()
+            ->assertJsonPath('data.estacion_minorista', 1)->assertJsonPath('data.cuenta_cliente', 'PAVO');
+        $second = [...$first, 'idempotency_key' => (string) Str::uuid(), 'estacion_minorista' => 2, 'importe' => '11.00'];
+        $entry = $this->postJson($url, $second)->assertCreated()
+            ->assertJsonPath('data.estacion_minorista', 2)->assertJsonPath('data.cuenta_cliente', 'PAVO')->json('data');
+        $this->assertDatabaseHas('pagos', [
+            'id' => $entry['pago_id'], 'cliente_id' => null, 'estacion_minorista' => 2, 'cuenta_cliente' => 'PAVO',
+        ]);
+        $this->postJson($url, $second)->assertOk()->assertJsonPath('meta.idempotent', true);
+        $this->postJson($url, [...$second, 'cuenta_cliente' => 'GENERAL'])->assertUnprocessable()
+            ->assertJsonValidationErrors('idempotency_key');
+        $this->postJson($url, [
+            ...$second, 'idempotency_key' => (string) Str::uuid(), 'cuenta_cliente' => 'GENERAL', 'importe' => '9.00',
+        ])->assertCreated();
+
+        $summary = "/api/v1/finanzas/clientes/{$client}/resumen?cuenta_cliente=";
+        $portfolio = '/api/v1/finanzas/cartera?lado=CXC&estacion_minorista=2&cuenta_cliente=';
+        $this->getJson($summary.'PAVO')->assertOk()->assertJsonPath('data.pending', '-25.00');
+        $this->getJson($summary.'GENERAL')->assertOk()->assertJsonPath('data.pending', '0.00');
+        $this->getJson($portfolio.'PAVO')->assertOk()->assertJsonPath('resumen.saldo_publico', '-11.00');
+        $this->getJson($portfolio.'GENERAL')->assertOk()->assertJsonPath('resumen.saldo_publico', '-9.00');
+        $this->getJson($this->dailyUrl($this->cashRegisterId, '2026-07-31'))->assertOk()
+            ->assertJsonCount(3, 'data')->assertJsonPath('resumen.ingresos', '45.00')
+            ->assertJsonPath('data.1.cuenta_cliente', 'PAVO')->assertJsonPath('data.2.cuenta_cliente', 'GENERAL');
+    }
+
+    public function test_cash_account_is_preserved_on_metadata_edits_and_reclassification_requires_reversal_permission(): void
+    {
+        $url = '/api/v1/finanzas/caja-efectivo';
+        $client = $this->thirdParty((int) $this->user->empresa_id, 'CLIENTE', 'Cliente habitual', '10555551');
+        $data = $this->payload(null, ['contraparte_tipo' => 'CLIENTE', 'cliente_id' => $client]);
+        $entry = $this->postJson($url, [...$data, 'idempotency_key' => (string) Str::uuid(), 'cuenta_cliente' => 'PAVO'])
+            ->assertCreated()->assertJsonPath('data.cuenta_cliente', 'PAVO')->json('data');
+        $editUrl = "{$url}/{$entry['id']}";
+        $correction = [...$data, 'cuenta_cliente' => 'GENERAL'];
+        $path = 'access_modules.modules.MODULO_FINANZAS.technical_permissions';
+        $permissions = config($path);
+        config()->set($path, array_values(array_diff($permissions, ['PAGOS_ANULAR'])));
+        try {
+            $this->putJson($editUrl, [...$data, 'detalle' => 'Detalle actualizado'])->assertOk()
+                ->assertJsonPath('data.pago_id', $entry['pago_id'])->assertJsonPath('data.cuenta_cliente', 'PAVO');
+            $this->putJson($editUrl, $correction)->assertForbidden();
+            $this->assertDatabaseCount('pagos', 1);
+        } finally {
+            config()->set($path, $permissions);
+        }
+
+        $this->putJson($editUrl, $correction)->assertOk()->assertJsonPath('data.cuenta_cliente', 'GENERAL');
+        $this->assertDatabaseHas('pagos', ['id' => $entry['pago_id'], 'estado' => 'ANULADO', 'cuenta_cliente' => 'PAVO']);
+        $this->assertDatabaseHas('pagos', ['reversa_de_pago_id' => $entry['pago_id'], 'cuenta_cliente' => 'PAVO']);
+        $summary = "/api/v1/finanzas/clientes/{$client}/resumen?cuenta_cliente=";
+        $this->getJson($summary.'PAVO')->assertOk()->assertJsonPath('data.pending', '0.00');
+        $this->getJson($summary.'GENERAL')->assertOk()->assertJsonPath('data.pending', '-25.00');
+        $this->getJson($this->dailyUrl($this->cashRegisterId, '2026-07-31'))->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('resumen.ingresos', '25.00');
+    }
+
+    public function test_cash_rejects_invalid_accounts_and_product_accounts_outside_customer_income(): void
+    {
+        $client = $this->thirdParty((int) $this->user->empresa_id, 'CLIENTE', 'Cliente habitual', '10555551');
+        foreach ([
+            ['contraparte_tipo' => 'CLIENTE', 'cliente_id' => $client, 'cuenta_cliente' => 'OTRA'],
+            ['contraparte_tipo' => 'OTRO', 'cuenta_cliente' => 'PAVO'],
+            ['direccion' => 'EGRESO', 'contraparte_tipo' => 'TRANSPORTE', 'cuenta_cliente' => 'GENERAL'],
+            ['contraparte_tipo' => 'OTRA_CAJA', 'otra_caja_id' => $this->otherCashRegisterId, 'cuenta_cliente' => 'PAVO'],
+        ] as $overrides) {
+            $this->postJson('/api/v1/finanzas/caja-efectivo', $this->payload((string) Str::uuid(), $overrides))
+                ->assertUnprocessable()->assertJsonValidationErrors('cuenta_cliente');
+        }
+        $this->assertDatabaseCount('pagos', 0);
     }
 
     public function test_cash_metadata_edit_keeps_an_unclassified_historical_payment_and_its_account(): void

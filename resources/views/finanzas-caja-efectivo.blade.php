@@ -165,14 +165,24 @@
           <small id="cashRegisterSelectedClient">Selecciona el cliente que entregó el efectivo.</small>
         </div>
 
-        <label id="cashRegisterStationField" class="fin-field fin-grid-span-2" hidden>
+        <label id="cashRegisterStationField" class="fin-field" hidden>
           <span>Módulo de venta al público</span>
           <select id="cashRegisterStation" disabled>
             <option id="cashRegisterLegacyStation" value="" hidden>Sin módulo registrado (histórico)</option>
-            <option value="1" selected>Despacho minorista 1 · General</option>
+            <option value="1" selected>Despacho minorista 1</option>
             <option value="2">Despacho minorista 2</option>
           </select>
-          <small>Minorista 2 corresponde a las ventas sin cliente asignado de ese módulo.</small>
+          <small>Minorista 2 corresponde a las ventas sin cliente asignado.</small>
+        </label>
+
+        <label id="cashRegisterClientAccountField" class="fin-field" hidden>
+          <span>Cuenta del cliente <b>*</b></span>
+          <select id="cashRegisterClientAccount" required disabled>
+            <option id="cashRegisterLegacyAccount" value="" hidden>Sin cuenta registrada (histórico)</option>
+            <option value="GENERAL" selected>Pollo · General (sin pavo)</option>
+            <option value="PAVO">Pavo</option>
+          </select>
+          <small>El cobro se descuenta solo de la cuenta elegida.</small>
           <strong id="cashRegisterPublicBalance" aria-live="polite" hidden></strong>
         </label>
 
@@ -188,7 +198,7 @@
         </label>
       </div>
 
-      <p class="fin-cash-audit-note">Si cambias importe, tipo, caja, contraparte o módulo, el sistema conserva el movimiento anterior mediante una reversa y registra la corrección.</p>
+      <p class="fin-cash-audit-note">Si cambias el importe, tipo, caja, contraparte, módulo o cuenta del cliente, el sistema conserva el movimiento anterior mediante una reversa y registra la corrección.</p>
       <p id="cashRegisterFormMessage" class="fin-message" role="status" aria-live="polite"></p>
       <footer class="fin-purchase-dialog-actions">
         <button class="fin-btn fin-btn-ghost" type="button" data-cash-dialog-close>Cancelar</button>

@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Finance;
 
 use App\Models\MovimientoCajaEfectivo;
+use App\Services\CustomerProductAccountService;
 use Illuminate\Validation\Rule;
 
 class StoreCashRegisterMovementRequest extends FinancialFormRequest
@@ -26,6 +27,8 @@ class StoreCashRegisterMovementRequest extends FinancialFormRequest
     {
         $direction = strtoupper(trim((string) $this->input('direccion')));
         $counterpart = strtoupper(trim((string) $this->input('contraparte_tipo')));
+        $customerIncome = $direction === MovimientoCajaEfectivo::DIRECTION_INCOME
+            && $counterpart === MovimientoCajaEfectivo::COUNTERPART_CUSTOMER;
         $allowedCounterparts = $direction === MovimientoCajaEfectivo::DIRECTION_EXPENSE
             ? MovimientoCajaEfectivo::EXPENSE_COUNTERPARTS
             : MovimientoCajaEfectivo::INCOME_COUNTERPARTS;
@@ -48,10 +51,15 @@ class StoreCashRegisterMovementRequest extends FinancialFormRequest
             ],
             'estacion_minorista' => [
                 'nullable',
-                Rule::prohibitedIf($direction !== MovimientoCajaEfectivo::DIRECTION_INCOME
-                    || $counterpart !== MovimientoCajaEfectivo::COUNTERPART_CUSTOMER),
+                Rule::prohibitedIf(! $customerIncome),
                 'integer',
                 'in:1,2',
+            ],
+            'cuenta_cliente' => [
+                'nullable',
+                Rule::prohibitedIf(! $customerIncome),
+                'string',
+                Rule::in([CustomerProductAccountService::GENERAL, CustomerProductAccountService::PAVO]),
             ],
             'otra_caja_id' => [
                 'nullable',

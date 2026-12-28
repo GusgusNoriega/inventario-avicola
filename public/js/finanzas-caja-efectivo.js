@@ -45,6 +45,9 @@ const elements = {
   stationField: byId("cashRegisterStationField"),
   station: byId("cashRegisterStation"),
   legacyStation: byId("cashRegisterLegacyStation"),
+  clientAccountField: byId("cashRegisterClientAccountField"),
+  clientAccount: byId("cashRegisterClientAccount"),
+  legacyAccount: byId("cashRegisterLegacyAccount"),
   publicBalance: byId("cashRegisterPublicBalance"),
   otherCashField: byId("cashRegisterOtherCashField"),
   otherCashLabel: byId("cashRegisterOtherCashLabel"),
@@ -227,11 +230,12 @@ function resetSummary() {
 
 function counterpartDescription(record) {
   const counterpart = record.contraparte || {};
-  if (record.estacion_minorista) {
-    return [counterpart.nombre, `Despacho minorista ${record.estacion_minorista}`, counterpart.documento]
-      .filter(Boolean).join(" · ");
+  if (record.estacion_minorista || counterpart.tipo === "CLIENTE") {
+    const station = record.estacion_minorista ? `Despacho minorista ${record.estacion_minorista}` : null;
+    const account = { GENERAL: "General (sin pavo)", PAVO: "Pavo" }[record.cuenta_cliente];
+    return [counterpart.nombre, station, account, counterpart.documento].filter(Boolean).join(" · ");
   }
-  if (["CLIENTE", "PROVEEDOR", "COBRANZA", "GASTO_EMPRESA"].includes(counterpart.tipo)) {
+  if (["PROVEEDOR", "COBRANZA", "GASTO_EMPRESA"].includes(counterpart.tipo)) {
     return counterpart.documento
       ? `${counterpart.nombre} · ${counterpart.documento}`
       : counterpart.nombre;
@@ -583,13 +587,21 @@ function clientLabel(client) {
 }
 
 function updateRetailStation(client) {
-  const visible = elements.direction.value === "INGRESO"
-    && elements.counterpartType.value === "CLIENTE" && client?.venta_publico === true;
-  const original = visible && state.editingRecord?.cliente?.id === client.id ? state.editingRecord : null;
-  elements.stationField.hidden = !visible;
-  elements.station.disabled = !visible || (Boolean(state.editingRecord) && !canReverse);
+  const customerIncome = elements.direction.value === "INGRESO"
+    && elements.counterpartType.value === "CLIENTE" && Boolean(client);
+  const publicSale = customerIncome && client.venta_publico === true;
+  const original = customerIncome && Number(state.editingRecord?.cliente?.id) === Number(client.id)
+    ? state.editingRecord : null;
+  const locked = Boolean(state.editingRecord) && !canReverse;
+  elements.stationField.hidden = !publicSale;
+  elements.station.disabled = !publicSale || locked;
   elements.legacyStation.hidden = !original || original.estacion_minorista != null;
   elements.station.value = original ? String(original.estacion_minorista ?? "") : "1";
+  elements.clientAccountField.hidden = !customerIncome;
+  elements.clientAccount.disabled = !customerIncome || locked;
+  elements.legacyAccount.hidden = !original || original.cuenta_cliente != null;
+  elements.clientAccount.required = elements.legacyAccount.hidden;
+  elements.clientAccount.value = original ? (original.cuenta_cliente ?? "") : "GENERAL";
   state.balanceRequest++;
   elements.publicBalance.hidden = true;
 }
@@ -601,17 +613,19 @@ async function loadPublicBalance() {
   elements.publicBalance.hidden = !visible;
   if (!visible) return;
 
-  elements.publicBalance.textContent = "Consultando saldo de Minorista 2…";
+  const account = elements.clientAccount.value;
+  const label = account === "PAVO" ? "Pavo" : "General (sin pavo)";
+  elements.publicBalance.textContent = `Consultando saldo de ${label}…`;
   const params = new URLSearchParams({
-    lado: "CXC", estacion_minorista: "2", cuenta_cliente: "GENERAL", moneda: currency, per_page: "1"
+    lado: "CXC", estacion_minorista: "2", cuenta_cliente: account, moneda: currency, per_page: "1"
   });
   try {
     const response = await apiRequest("/finanzas/cartera?" + params);
     if (request !== state.balanceRequest) return;
     const balance = Number(response.resumen?.saldo_publico);
     if (!Number.isFinite(balance)) throw new Error();
-    const label = balance < 0 ? "Saldo a favor" : "Saldo por cobrar";
-    elements.publicBalance.textContent = label + " en General (sin pavo) · " + formatMoney(Math.abs(balance), currency);
+    const status = balance < 0 ? "Saldo a favor" : "Saldo por cobrar";
+    elements.publicBalance.textContent = `${status} en ${label} · ${formatMoney(Math.abs(balance), currency)}`;
   } catch {
     if (request === state.balanceRequest) elements.publicBalance.textContent = "Saldo de Minorista 2 no disponible.";
   }
@@ -627,11 +641,12 @@ function clearClient() {
 }
 
 function selectClient(client) {
+  const changed = Number(state.selectedClientId) !== Number(client.id);
   state.selectedClientId = Number(client.id);
   elements.clientId.value = String(client.id);
   elements.clientSearch.value = clientLabel(client);
   elements.selectedClient.textContent = `Cliente seleccionado: ${clientLabel(client)}`;
-  updateRetailStation(client);
+  if (changed) updateRetailStation(client);
   closeClientSuggestions();
 }
 
@@ -735,6 +750,8 @@ function movementPayload() {
     direccion: elements.direction.value,
     contraparte_tipo: type,
     cliente_id: type === "CLIENTE" ? Number(elements.clientId.value || 0) : null,
+    ...(!elements.clientAccount.disabled && elements.clientAccount.value
+      ? { cuenta_cliente: elements.clientAccount.value } : {}),
     ...(!elements.station.disabled && elements.station.value
       ? { estacion_minorista: Number(elements.station.value) } : {}),
     otra_caja_id: type === "OTRA_CAJA" ? Number(elements.otherCash.value || 0) : null,
@@ -898,6 +915,7 @@ elements.add.addEventListener("click", openCreateDialog);
 elements.direction.addEventListener("change", updateConditionalFields);
 elements.counterpartType.addEventListener("change", updateConditionalFields);
 elements.station.addEventListener("change", loadPublicBalance);
+elements.clientAccount.addEventListener("change", loadPublicBalance);
 elements.form.addEventListener("submit", saveMovement);
 elements.list.addEventListener("click", (event) => {
   const editButton = event.target.closest("[data-edit-cash]");

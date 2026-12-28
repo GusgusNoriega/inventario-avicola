@@ -137,7 +137,7 @@ class CashRegisterMovementService
             // Conservar el origen al corregir fecha o detalle, también en registros históricos.
             if (isset($data['cliente_id']) && (int) $data['cliente_id'] === (int) $cashMovement->cliente_id) {
                 $data['estacion_minorista'] ??= $payment->estacion_minorista;
-                $data['cuenta_cliente'] = $payment->cuenta_cliente;
+                $data['cuenta_cliente'] ??= $payment->cuenta_cliente;
             }
             $context = $this->context($companyId, $data);
             $payload = $this->movementPayload(
@@ -156,7 +156,7 @@ class CashRegisterMovementService
                 abort_unless(
                     $actor->hasPermission('PAGOS_ANULAR'),
                     403,
-                    'Para cambiar importe, caja, dirección, contraparte o módulo también se requiere PAGOS_ANULAR.',
+                    'Para cambiar importe, caja, dirección, contraparte, módulo o cuenta del cliente también se requiere PAGOS_ANULAR.',
                 );
                 $this->movements->void(
                     $companyId,
@@ -453,6 +453,10 @@ class CashRegisterMovementService
         if ((int) $payment?->estacion_minorista === 1) {
             $payload['estacion_minorista'] ??= 1;
         }
+        // Finanzas asigna General a los nuevos cobros que no indican una cuenta.
+        if ($payment?->cuenta_cliente === CustomerProductAccountService::GENERAL) {
+            $payload['cuenta_cliente'] ??= CustomerProductAccountService::GENERAL;
+        }
         $same = $payment
             && (int) $cashMovement->caja_id === (int) $data['caja_id']
             && $cashMovement->direccion === $data['direccion']
@@ -477,6 +481,7 @@ class CashRegisterMovementService
     {
         return $payment->tipo === $payload['tipo']
             && (int) ($payment->cliente_id ?? 0) === (int) ($payload['cliente_id'] ?? 0)
+            && $payment->cuenta_cliente === $payload['cuenta_cliente']
             && (int) $payment->estacion_minorista === (int) $payload['estacion_minorista']
             && (int) ($payment->proveedor_id ?? 0) === (int) ($payload['proveedor_id'] ?? 0)
             && (int) ($payment->cuenta_origen_id ?? 0) === (int) ($payload['cuenta_origen_id'] ?? 0)

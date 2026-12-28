@@ -309,6 +309,7 @@ class CashRegisterQueryService
                 'pago.codigo as movimiento_codigo',
                 'pago.tipo as pago_tipo',
                 'pago.estacion_minorista',
+                'pago.cuenta_cliente',
                 'pago.fecha_hora',
                 'pago.moneda',
                 'pago.importe',
@@ -557,6 +558,7 @@ class CashRegisterQueryService
                 'movimiento_codigo' => $movement->movimiento_codigo,
                 'tipo' => $movement->pago_tipo,
                 'estacion_minorista' => $movement->estacion_minorista === null ? null : (int) $movement->estacion_minorista,
+                'cuenta_cliente' => $movement->cuenta_cliente,
                 'fecha_hora' => CarbonImmutable::parse(
                     (string) $movement->fecha_hora,
                     $this->databaseTimezone(),

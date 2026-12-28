@@ -45,8 +45,9 @@ test("las filas de caja y pagos genericos usan identificadores separados", () =>
 test("caja identifica el módulo solo para venta pública y conserva el origen al editar", () => {
   const elements = {
     direction: { value: "INGRESO" }, counterpartType: { value: "CLIENTE" }, clientId: { value: "17" },
-    account: { value: "3" }, amount: { value: "20" }, detail: { value: "Cobro" }, movementDate: {},
-    stationField: {}, station: {}, legacyStation: {}, publicBalance: {}
+    account: { value: "3" }, otherCash: { value: "4" }, amount: { value: "20" }, detail: { value: "Cobro" }, movementDate: {},
+    stationField: {}, station: {}, legacyStation: {}, publicBalance: {},
+    clientAccountField: {}, clientAccount: {}, legacyAccount: {}
   };
   const state = { balanceRequest: 0 };
   const { updateRetailStation, movementPayload, counterpartDescription } = new Function(
@@ -60,26 +61,44 @@ test("caja identifica el módulo solo para venta pública y conserva el origen a
   updateRetailStation(customer);
   assert.equal(elements.stationField.hidden, false);
   assert.equal(movementPayload().estacion_minorista, 1);
+  assert.equal(movementPayload().cuenta_cliente, "GENERAL");
+  elements.clientAccount.value = "PAVO";
   elements.station.value = "2";
   assert.equal(movementPayload().estacion_minorista, 2);
   assert.equal(movementPayload().cliente_id, 17);
-  assert.match(counterpartDescription({ contraparte: { nombre: "Venta público" }, estacion_minorista: 2 }), /Despacho minorista 2/);
+  assert.equal(movementPayload().cuenta_cliente, "PAVO");
+  assert.match(counterpartDescription({
+    contraparte: { nombre: "Venta público" }, estacion_minorista: 2, cuenta_cliente: "PAVO"
+  }), /Despacho minorista 2 · Pavo/);
   updateRetailStation({ id: 15, venta_publico: false });
   assert.equal(elements.stationField.hidden, true);
   assert.equal(movementPayload().estacion_minorista, undefined);
+  assert.equal(elements.clientAccountField.hidden, false);
+  assert.equal(movementPayload().cuenta_cliente, "GENERAL");
+  assert.match(counterpartDescription({
+    contraparte: { tipo: "CLIENTE", nombre: "Cliente" }, cuenta_cliente: "GENERAL"
+  }), /General \(sin pavo\)/);
   updateRetailStation(customer);
   assert.equal(movementPayload().estacion_minorista, 1);
-  state.editingRecord = { cliente: customer, estacion_minorista: 2 };
+  state.editingRecord = { cliente: customer, estacion_minorista: 2, cuenta_cliente: "PAVO" };
   updateRetailStation(customer);
   assert.equal(movementPayload().estacion_minorista, 2);
+  assert.equal(movementPayload().cuenta_cliente, "PAVO");
   state.editingRecord.estacion_minorista = null;
+  state.editingRecord.cuenta_cliente = null;
   updateRetailStation(customer);
   assert.equal(elements.legacyStation.hidden, false);
   assert.equal(movementPayload().estacion_minorista, undefined);
+  assert.equal(elements.legacyAccount.hidden, false);
+  assert.equal(movementPayload().cuenta_cliente, undefined);
+  elements.counterpartType.value = "OTRA_CAJA";
+  updateRetailStation(null);
+  assert.equal(elements.clientAccountField.hidden, true);
+  assert.equal(movementPayload().cuenta_cliente, undefined);
 });
 
-test("el saldo de caja corresponde a la cuenta General de Minorista 2 y descarta respuestas atrasadas", async () => {
-  const elements = { station: { value: "2" }, stationField: {}, publicBalance: {} };
+test("el saldo de Minorista 2 cambia con la cuenta y descarta respuestas atrasadas de pollo", async () => {
+  const elements = { station: { value: "2" }, stationField: {}, clientAccount: { value: "GENERAL" }, publicBalance: {} };
   let resolve;
   const pending = new Promise((done) => { resolve = done; });
   const state = { balanceRequest: 0 };
@@ -87,16 +106,24 @@ test("el saldo de caja corresponde a la cuenta General de Minorista 2 y descarta
     "elements", "state", "selectedCashRegister", "apiRequest", "formatMoney",
     sourceBetween("async function loadPublicBalance", "function clearClient") + "return loadPublicBalance;"
   )(elements, state, () => ({ moneda: "PEN" }), (url) => {
+    if (url.includes("cuenta_cliente=PAVO")) {
+      assert.match(url, /estacion_minorista=2&cuenta_cliente=PAVO&moneda=PEN/);
+      return { resumen: { saldo_publico: "45.00" } };
+    }
     assert.match(url, /estacion_minorista=2&cuenta_cliente=GENERAL&moneda=PEN/);
     return pending;
   }, (amount, currency) => currency + " " + amount);
   const first = load();
-  elements.station.value = "1";
+  elements.clientAccount.value = "PAVO";
   await load();
   resolve({ resumen: { saldo_publico: "-5.25" } });
   await first;
+  assert.match(elements.publicBalance.textContent, /Saldo por cobrar en Pavo · PEN 45/);
+  elements.station.value = "1";
+  await load();
   assert.equal(elements.publicBalance.hidden, true);
   elements.station.value = "2";
+  elements.clientAccount.value = "GENERAL";
   await load();
   assert.equal(elements.publicBalance.hidden, false);
   assert.match(elements.publicBalance.textContent, /Saldo a favor en General .*PEN 5.25/);

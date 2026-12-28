@@ -2888,6 +2888,9 @@ body.fin-page {
 .fin-cash-dialog { width: min(780px, calc(100% - 28px)); }
 .fin-cash-dialog-card { padding: 22px; }
 .fin-cash-form-grid { margin-top: 17px; }
+.fin-cash-form-grid #cashRegisterStationField,
+.fin-cash-form-grid #cashRegisterClientAccountField { align-self: start; }
+#cashRegisterStationField[hidden] + #cashRegisterClientAccountField { grid-column: 1 / -1; }
 
 .fin-cash-client-field > label {
   color: var(--fin-soft);

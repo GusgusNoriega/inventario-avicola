@@ -660,6 +660,7 @@ class WebViewsTest extends TestCase
             ->assertSee('id="cashRegisterDialog"', false)
             ->assertSee('id="cashRegisterCounterpartType"', false)
             ->assertSee('id="cashRegisterClientSearch"', false)
+            ->assertSeeInOrder(['id="cashRegisterStation"', 'id="cashRegisterClientAccount"', 'Pollo · General (sin pavo)', 'value="PAVO"', 'id="cashRegisterPublicBalance"'], false)
             ->assertSee('role="combobox"', false)
             ->assertDontSee('id="cashRegisterOperation"', false)
             ->assertSee(asset('js/finanzas-caja-efectivo.js'), false);
