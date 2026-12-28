@@ -2,7 +2,31 @@
   $money = static fn ($amount) => $amount === null ? '-' : number_format((float) $amount, 2);
 @endphp
 <p class="updated">{{ $data['module'] }} · {{ $data['filter'] }} · Saldos al {{ $generatedAt->format('d/m/Y H:i') }}</p>
-<p class="retail-note">El periodo corresponde a la jornada del ticket. Solo se cuentan los pagos aplicados al comprobante, incluidos los posteriores al periodo.</p>
+@if(!empty($data['public_balances']))
+  <table class="report retail">
+    <thead>
+      <tr><th class="retail-title" colspan="5">Venta público · Minorista 2 · Despachos sin cliente</th></tr>
+      <tr>
+        <th>Moneda</th><th>Saldo anterior</th><th>Despachado en el periodo</th><th>Cobrado en el periodo</th><th>Saldo al cierre</th>
+      </tr>
+    </thead>
+    <tbody>
+      @foreach($data['public_balances'] as $currency => $amounts)
+        <tr>
+          <td>{{ $currency }}</td>
+          <td class="num">{{ $money($amounts['opening']) }}</td>
+          <td class="num">{{ $money($amounts['sales']) }}</td>
+          <td class="num">{{ $money($amounts['payments']) }}</td>
+          <td class="num balance">{{ $money($amounts['balance']) }}</td>
+        </tr>
+      @endforeach
+    </tbody>
+  </table>
+  <p class="retail-note">El saldo al cierre se calcula con los movimientos vigentes, incluidos los cobros sin asignar a un ticket. Un saldo negativo indica un anticipo.
+    @if($productFiltered) El resumen abarca toda la cuenta seleccionada. El detalle muestra los tickets con los productos elegidos. @endif
+  </p>
+@endif
+<p class="retail-note">El detalle por ticket usa la jornada del despacho. Solo descuenta pagos aplicados al comprobante, incluidos los posteriores al periodo.</p>
 
 @forelse($data['sections'] as $section)
   @php

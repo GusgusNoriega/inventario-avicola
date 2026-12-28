@@ -691,6 +691,7 @@ class FinancialMovementService
                 'tipo' => $payment->tipo,
                 'cliente_id' => $payment->cliente_id,
                 'cuenta_cliente' => $payment->cuenta_cliente,
+                'estacion_minorista' => $payment->estacion_minorista,
                 'proveedor_id' => $payment->proveedor_id,
                 'cuenta_origen_id' => $payment->cuenta_destino_id,
                 'cuenta_destino_id' => $payment->cuenta_origen_id,
@@ -753,9 +754,11 @@ class FinancialMovementService
 
         $accounts = $this->lockedAccounts($companyId, $data);
         $method = $this->activeMethod($data['metodo_pago_id'] ?? null);
-        $this->assertThirdParties($companyId, $data);
+        $customerName = $this->assertThirdParties($companyId, $data);
         $this->assertFlow($companyId, $data, $accounts, $method, $allowMissingMethodReference, $allowUnassignedCustomerAccount);
         $documents = $this->validateApplications($companyId, $data);
+        // Los pagos de Despacho de productos no pertenecen a una estación minorista.
+        $station = $allowUnassignedCustomerAccount ? null : $this->publicSaleStation($companyId, $data, $customerName, $documents);
 
         $now = now();
         $paymentId = DB::table('pagos')->insertGetId([
@@ -765,6 +768,7 @@ class FinancialMovementService
             'tipo' => $data['tipo'],
             'cliente_id' => $data['cliente_id'] ?? null,
             'cuenta_cliente' => $data['cuenta_cliente'],
+            'estacion_minorista' => $station,
             'proveedor_id' => $data['proveedor_id'] ?? null,
             'cuenta_origen_id' => $data['cuenta_origen_id'] ?? null,
             'cuenta_destino_id' => $data['cuenta_destino_id'] ?? null,
@@ -879,25 +883,63 @@ class FinancialMovementService
     }
 
     /** @param array<string, mixed> $data */
-    private function assertThirdParties(int $companyId, array $data): void
+    private function assertThirdParties(int $companyId, array $data): ?string
     {
+        $customerName = null;
         foreach (['cliente_id' => 'CLIENTE', 'proveedor_id' => 'PROVEEDOR'] as $field => $role) {
             $id = $data[$field] ?? null;
             if ($id === null) {
                 continue;
             }
 
-            $valid = DB::table('terceros as tercero')
+            $party = DB::table('terceros as tercero')
                 ->join('tercero_roles as tercero_rol', 'tercero_rol.tercero_id', '=', 'tercero.id')
                 ->where('tercero.id', $id)
                 ->where('tercero.empresa_id', $companyId)
                 ->where('tercero.estado', 'ACTIVO')
                 ->where('tercero_rol.rol', $role)
-                ->exists();
-            if (! $valid) {
+                ->first(['tercero.nombre_razon_social']);
+            if (! $party) {
                 throw ValidationException::withMessages([$field => "El {$role} no existe, esta inactivo o pertenece a otra empresa."]);
             }
+            if ($role === 'CLIENTE') {
+                $customerName = $party->nombre_razon_social;
+            }
         }
+
+        return $customerName;
+    }
+
+    private function publicSaleStation(int $companyId, array $data, ?string $customerName, Collection $documents): ?int
+    {
+        $station = $data['estacion_minorista'];
+        $anonymous = $data['tipo'] === Pago::TYPE_RETAIL_COLLECTION && empty($data['cliente_id']);
+        if ($anonymous && $documents->isNotEmpty()) {
+            // Conservar el reparto por aplicaciones de los consumidores que no especifican estación.
+            if ($station === null) {
+                return null;
+            }
+            $second = RetailPublicSale::documentIds($companyId)
+                ->whereIntegerInRaw('ct.comprobante_id', $documents->keys()->all())->pluck('ct.comprobante_id');
+            if (($station === 2 && $second->count() !== $documents->count())
+                || ($station === 1 && $second->isNotEmpty())) {
+                throw ValidationException::withMessages([
+                    'aplicaciones' => 'Selecciona solo tickets de venta al público del módulo elegido.',
+                ]);
+            }
+        }
+        if ($anonymous) {
+            return $station ?? 1;
+        }
+        if (in_array($data['tipo'], [Pago::TYPE_CUSTOMER_COLLECTION, Pago::TYPE_RETAIL_COLLECTION], true)
+            && RetailPublicSale::isPublicName($customerName)) {
+            return 1;
+        }
+        if ($station !== null) {
+            throw ValidationException::withMessages(['estacion_minorista' => 'El módulo solo corresponde a cobros de venta al público.']);
+        }
+
+        return null;
     }
 
     /**
@@ -1253,8 +1295,17 @@ class FinancialMovementService
         }
 
         $hasExplicitDate = isset($data['fecha_hora']) && trim((string) $data['fecha_hora']) !== '';
+        $station = $data['estacion_minorista'] ?? null;
+        if ($station !== null) {
+            if (! in_array($station, [1, 2, '1', '2'], true)
+                || ! in_array($type, [Pago::TYPE_CUSTOMER_COLLECTION, Pago::TYPE_RETAIL_COLLECTION], true)
+                || ((int) $station === 2 && ($type !== Pago::TYPE_RETAIL_COLLECTION || ! empty($data['cliente_id'])))) {
+                throw ValidationException::withMessages(['estacion_minorista' => 'Para Minorista 2 registra un cobro minorista sin cliente.']);
+            }
+            $station = (int) $station;
+        }
         $account = $data['cuenta_cliente'] ?? null;
-        if (! empty($data['cliente_id'])) {
+        if (! empty($data['cliente_id']) || $station === 2) {
             $account ??= CustomerProductAccountService::GENERAL;
             if (! in_array($account, [CustomerProductAccountService::GENERAL, CustomerProductAccountService::PAVO], true)) {
                 throw ValidationException::withMessages(['cuenta_cliente' => 'Selecciona Pavo o General (sin pavo).']);
@@ -1268,6 +1319,7 @@ class FinancialMovementService
             'idempotency_key' => strtolower((string) $data['idempotency_key']),
             'tipo' => $type,
             'cuenta_cliente' => $account,
+            'estacion_minorista' => $station,
             'fecha_hora' => CarbonImmutable::parse($data['fecha_hora'] ?? now())->toDateTimeString(),
             '_fecha_hora_explicit' => $hasExplicitDate,
             'moneda' => strtoupper(trim((string) ($data['moneda'] ?? 'PEN'))),
@@ -1378,6 +1430,7 @@ class FinancialMovementService
     {
         $same = $payment->tipo === $data['tipo']
             && (int) ($payment->cliente_id ?? 0) === (int) ($data['cliente_id'] ?? 0)
+            && (int) ($payment->estacion_minorista ?? 1) === ($data['estacion_minorista'] ?? 1)
             && ($payment->cuenta_cliente ?? CustomerProductAccountService::GENERAL)
                 === ($data['cuenta_cliente'] ?? CustomerProductAccountService::GENERAL)
             && (int) ($payment->proveedor_id ?? 0) === (int) ($data['proveedor_id'] ?? 0)

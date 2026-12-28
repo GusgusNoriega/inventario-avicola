@@ -42,6 +42,10 @@ const elements = {
   clientId: byId("cashRegisterClientId"),
   clientSuggestions: byId("cashRegisterClientSuggestions"),
   selectedClient: byId("cashRegisterSelectedClient"),
+  stationField: byId("cashRegisterStationField"),
+  station: byId("cashRegisterStation"),
+  legacyStation: byId("cashRegisterLegacyStation"),
+  publicBalance: byId("cashRegisterPublicBalance"),
   otherCashField: byId("cashRegisterOtherCashField"),
   otherCashLabel: byId("cashRegisterOtherCashLabel"),
   otherCash: byId("cashRegisterOtherCash"),
@@ -72,6 +76,8 @@ const state = {
   loadPromise: null,
   pollingTimer: null,
   pendingKey: null,
+  editingRecord: null,
+  balanceRequest: 0,
   selectedClientId: null,
   activeSuggestion: -1,
   suggestionClients: [],
@@ -221,6 +227,10 @@ function resetSummary() {
 
 function counterpartDescription(record) {
   const counterpart = record.contraparte || {};
+  if (record.estacion_minorista) {
+    return [counterpart.nombre, `Despacho minorista ${record.estacion_minorista}`, counterpart.documento]
+      .filter(Boolean).join(" · ");
+  }
   if (["CLIENTE", "PROVEEDOR", "COBRANZA", "GASTO_EMPRESA"].includes(counterpart.tipo)) {
     return counterpart.documento
       ? `${counterpart.nombre} · ${counterpart.documento}`
@@ -572,11 +582,47 @@ function clientLabel(client) {
     : client.nombre;
 }
 
+function updateRetailStation(client) {
+  const visible = elements.direction.value === "INGRESO"
+    && elements.counterpartType.value === "CLIENTE" && client?.venta_publico === true;
+  const original = visible && state.editingRecord?.cliente?.id === client.id ? state.editingRecord : null;
+  elements.stationField.hidden = !visible;
+  elements.station.disabled = !visible || (Boolean(state.editingRecord) && !canReverse);
+  elements.legacyStation.hidden = !original || original.estacion_minorista != null;
+  elements.station.value = original ? String(original.estacion_minorista ?? "") : "1";
+  state.balanceRequest++;
+  elements.publicBalance.hidden = true;
+}
+
+async function loadPublicBalance() {
+  const request = ++state.balanceRequest;
+  const currency = selectedCashRegister()?.moneda;
+  const visible = currency && !state.editingRecord && !elements.stationField.hidden && elements.station.value === "2";
+  elements.publicBalance.hidden = !visible;
+  if (!visible) return;
+
+  elements.publicBalance.textContent = "Consultando saldo de Minorista 2…";
+  const params = new URLSearchParams({
+    lado: "CXC", estacion_minorista: "2", cuenta_cliente: "GENERAL", moneda: currency, per_page: "1"
+  });
+  try {
+    const response = await apiRequest("/finanzas/cartera?" + params);
+    if (request !== state.balanceRequest) return;
+    const balance = Number(response.resumen?.saldo_publico);
+    if (!Number.isFinite(balance)) throw new Error();
+    const label = balance < 0 ? "Saldo a favor" : "Saldo por cobrar";
+    elements.publicBalance.textContent = label + " en General (sin pavo) · " + formatMoney(Math.abs(balance), currency);
+  } catch {
+    if (request === state.balanceRequest) elements.publicBalance.textContent = "Saldo de Minorista 2 no disponible.";
+  }
+}
+
 function clearClient() {
   state.selectedClientId = null;
   elements.clientId.value = "";
   if (elements.counterpartType.value !== "CLIENTE") elements.clientSearch.value = "";
   elements.selectedClient.textContent = "Selecciona el cliente que entregó el efectivo.";
+  updateRetailStation(null);
   closeClientSuggestions();
 }
 
@@ -585,6 +631,7 @@ function selectClient(client) {
   elements.clientId.value = String(client.id);
   elements.clientSearch.value = clientLabel(client);
   elements.selectedClient.textContent = `Cliente seleccionado: ${clientLabel(client)}`;
+  updateRetailStation(client);
   closeClientSuggestions();
 }
 
@@ -627,6 +674,7 @@ function closeClientSuggestions() {
 
 function openCreateDialog() {
   if (!canManage || !selectedCashRegister()) return;
+  state.editingRecord = null;
   state.pendingKey = createIdempotencyKey();
   elements.form.reset();
   elements.movementId.value = "";
@@ -648,6 +696,7 @@ function openCreateDialog() {
 function openEditDialog(key) {
   const record = state.records.get(String(key));
   if (!record || !canManage || !record.puede_editar || !record.movimiento_caja_id) return;
+  state.editingRecord = record;
   state.pendingKey = null;
   elements.form.reset();
   elements.movementId.value = String(record.movimiento_caja_id);
@@ -661,6 +710,7 @@ function openEditDialog(key) {
   elements.detail.value = record.detalle || "";
   counterpartOptions();
   elements.counterpartType.value = record.contraparte_tipo;
+  clearClient();
   updateConditionalFields();
   if (record.contraparte_tipo === "CLIENTE") {
     const client = state.clients.find((item) => Number(item.id) === Number(record.contraparte?.id));
@@ -685,6 +735,8 @@ function movementPayload() {
     direccion: elements.direction.value,
     contraparte_tipo: type,
     cliente_id: type === "CLIENTE" ? Number(elements.clientId.value || 0) : null,
+    ...(!elements.station.disabled && elements.station.value
+      ? { estacion_minorista: Number(elements.station.value) } : {}),
     otra_caja_id: type === "OTRA_CAJA" ? Number(elements.otherCash.value || 0) : null,
     fecha_hora: elements.movementDate.value,
     importe: Number.isFinite(amount) ? amount.toFixed(2) : "",
@@ -845,6 +897,7 @@ elements.collectionsByCollector.addEventListener("click", (event) => {
 elements.add.addEventListener("click", openCreateDialog);
 elements.direction.addEventListener("change", updateConditionalFields);
 elements.counterpartType.addEventListener("change", updateConditionalFields);
+elements.station.addEventListener("change", loadPublicBalance);
 elements.form.addEventListener("submit", saveMovement);
 elements.list.addEventListener("click", (event) => {
   const editButton = event.target.closest("[data-edit-cash]");
@@ -863,8 +916,7 @@ document.querySelectorAll("[data-cash-dialog-close]").forEach((button) => {
 elements.clientSearch.addEventListener("input", () => {
   const selected = state.clients.find((client) => Number(client.id) === Number(state.selectedClientId));
   if (!selected || elements.clientSearch.value !== clientLabel(selected)) {
-    state.selectedClientId = null;
-    elements.clientId.value = "";
+    clearClient();
     elements.selectedClient.textContent = "Selecciona una opción de la lista.";
   }
   state.activeSuggestion = -1;

@@ -165,6 +165,17 @@
           <small id="cashRegisterSelectedClient">Selecciona el cliente que entregó el efectivo.</small>
         </div>
 
+        <label id="cashRegisterStationField" class="fin-field fin-grid-span-2" hidden>
+          <span>Módulo de venta al público</span>
+          <select id="cashRegisterStation" disabled>
+            <option id="cashRegisterLegacyStation" value="" hidden>Sin módulo registrado (histórico)</option>
+            <option value="1" selected>Despacho minorista 1 · General</option>
+            <option value="2">Despacho minorista 2</option>
+          </select>
+          <small>Minorista 2 corresponde a las ventas sin cliente asignado de ese módulo.</small>
+          <strong id="cashRegisterPublicBalance" aria-live="polite" hidden></strong>
+        </label>
+
         <label id="cashRegisterOtherCashField" class="fin-field fin-grid-span-2" hidden>
           <span id="cashRegisterOtherCashLabel">Caja de origen <b>*</b></span>
           <select id="cashRegisterOtherCash"></select>
@@ -177,7 +188,7 @@
         </label>
       </div>
 
-      <p class="fin-cash-audit-note">Si cambias importe, tipo, caja o contraparte, el sistema conserva el movimiento anterior mediante una reversa y registra la corrección.</p>
+      <p class="fin-cash-audit-note">Si cambias importe, tipo, caja, contraparte o módulo, el sistema conserva el movimiento anterior mediante una reversa y registra la corrección.</p>
       <p id="cashRegisterFormMessage" class="fin-message" role="status" aria-live="polite"></p>
       <footer class="fin-purchase-dialog-actions">
         <button class="fin-btn fin-btn-ghost" type="button" data-cash-dialog-close>Cancelar</button>

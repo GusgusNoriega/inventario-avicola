@@ -6,6 +6,7 @@ use App\Models\Cobranza;
 use App\Models\CuentaFinanciera;
 use App\Models\MovimientoCajaEfectivo;
 use App\Models\Pago;
+use App\Models\TicketDespacho;
 use App\Support\FinancialMoney;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -251,7 +252,8 @@ class CashRegisterQueryService
                     ->where('entidad_destino.empresa_id', $companyId);
             })
             ->leftJoin('terceros as cliente', function ($join) use ($companyId): void {
-                $join->on('cliente.id', '=', 'pago.cliente_id')
+                // En las ventas públicas de Minorista 2 solo caja guarda la ficha elegida.
+                $join->on('cliente.id', '=', DB::raw('COALESCE(pago.cliente_id, movimiento.cliente_id)'))
                     ->where('cliente.empresa_id', $companyId);
             })
             ->leftJoin('terceros as proveedor', function ($join) use ($companyId): void {
@@ -306,6 +308,7 @@ class CashRegisterQueryService
                 'pago.id as pago_id',
                 'pago.codigo as movimiento_codigo',
                 'pago.tipo as pago_tipo',
+                'pago.estacion_minorista',
                 'pago.fecha_hora',
                 'pago.moneda',
                 'pago.importe',
@@ -315,7 +318,7 @@ class CashRegisterQueryService
                 'metodo_pago.nombre as metodo_nombre',
                 'pago.referencia',
                 'pago.observaciones',
-                'pago.cliente_id as pago_cliente_id',
+                'cliente.id as cliente_id',
                 'pago.proveedor_id as pago_proveedor_id',
                 'pago.cuenta_origen_id',
                 'pago.cuenta_destino_id',
@@ -447,10 +450,10 @@ class CashRegisterQueryService
                     'entidad' => $counterpart['entidad'] ?? null,
                 ]
                 : null;
-            $customer = $movement->pago_cliente_id === null
+            $customer = $movement->cliente_id === null
                 ? null
                 : [
-                    'id' => (int) $movement->pago_cliente_id,
+                    'id' => (int) $movement->cliente_id,
                     'nombre' => $movement->cliente_nombre,
                     'numero_documento' => $movement->cliente_documento,
                 ];
@@ -553,6 +556,7 @@ class CashRegisterQueryService
                 'codigo' => $movement->movimiento_caja_codigo,
                 'movimiento_codigo' => $movement->movimiento_codigo,
                 'tipo' => $movement->pago_tipo,
+                'estacion_minorista' => $movement->estacion_minorista === null ? null : (int) $movement->estacion_minorista,
                 'fecha_hora' => CarbonImmutable::parse(
                     (string) $movement->fecha_hora,
                     $this->databaseTimezone(),
@@ -713,7 +717,7 @@ class CashRegisterQueryService
             return match ($payment->movimiento_contraparte_tipo) {
                 MovimientoCajaEfectivo::COUNTERPART_CUSTOMER => [
                     'tipo' => MovimientoCajaEfectivo::COUNTERPART_CUSTOMER,
-                    'id' => (int) $payment->pago_cliente_id,
+                    'id' => (int) $payment->cliente_id,
                     'nombre' => $payment->cliente_nombre,
                     'documento' => $payment->cliente_documento,
                 ],
@@ -763,12 +767,19 @@ class CashRegisterQueryService
             ];
         }
 
-        if ($payment->pago_cliente_id !== null) {
+        if ($payment->cliente_id !== null) {
             return [
                 'tipo' => MovimientoCajaEfectivo::COUNTERPART_CUSTOMER,
-                'id' => (int) $payment->pago_cliente_id,
+                'id' => (int) $payment->cliente_id,
                 'nombre' => $payment->cliente_nombre,
                 'documento' => $payment->cliente_documento,
+            ];
+        }
+        if ($payment->pago_tipo === Pago::TYPE_RETAIL_COLLECTION && $payment->estacion_minorista !== null) {
+            return [
+                'tipo' => MovimientoCajaEfectivo::COUNTERPART_OTHER,
+                'id' => null,
+                'nombre' => TicketDespacho::PUBLIC_SALE_LABEL,
             ];
         }
         if ($payment->pago_proveedor_id !== null) {

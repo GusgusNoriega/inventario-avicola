@@ -204,6 +204,44 @@ usuario tiene `FINANZAS_VER`. En el proveedor se listan los depósitos directos
 recientes, incluyendo cliente, cuenta destino y referencia. Su resumen acepta
 `?moneda=PEN` o `?moneda=USD` para mantener separadas las carteras.
 
+### Venta público de Minorista 2
+
+En **Finanzas → Nuevo movimiento** elige el cliente **VENTA PUBLICO**.
+El selector de origen conserva **Venta público general** como opción inicial.
+El cobro habitual sigue ingresando a la misma ficha. Para los tickets que se
+guardaron sin cliente en el segundo módulo, elige **Venta público · Minorista 2**.
+También aparece esa opción en **Cobro minorista** sin cliente y en
+**Caja de efectivo → Ingreso → De un cliente** al elegir la ficha genérica.
+Se admiten los nombres exactos «Venta público» y «Venta al público», sin
+distinción de mayúsculas, espacios repetidos ni tildes.
+
+El segundo origen genera un único cobro minorista sin cliente. En Caja se
+conserva la ficha elegida para editar la operación. El pago reduce el saldo
+de Venta público de Minorista 2 y deja intacta la cuenta de la ficha general.
+Caja usa la cuenta General (sin pavo). Para indicar Pavo o aplicar el pago a
+tickets concretos usa Nuevo movimiento. Un despacho con cliente asignado,
+incluso si se hizo en Minorista 2, sigue en la cuenta de ese cliente.
+
+En **Reportes** puedes consultar el desglose de tres formas.
+
+- En **02 · Estado de cuenta de cliente**, elige **Venta público · Minorista 2**
+  y la moneda para ver el saldo anterior, los movimientos y el saldo final.
+  Selecciona la ficha habitual para consultar la cuenta general como antes.
+- En **04 · Pagos y cobros**, filtra por módulo para listar los pagos marcados
+  con ese origen. Los registros antiguos sin módulo siguen disponibles en
+  **Todos los movimientos**. El filtro también está en Movimientos y Trazabilidad.
+- En **08 · Despachos minoristas por módulo**, selecciona **Minorista 2 · Solo
+  venta público sin cliente** y **Todos los estados** para comparar el saldo de
+  la cuenta con los importes aplicados a cada ticket.
+
+El saldo de la cuenta toma los movimientos vigentes y el corte de jornada.
+Por ejemplo, con S/ 100 despachados y un cobro de S/ 40 del que se aplican
+S/ 15 a un ticket, la cuenta queda en S/ 60 y los tickets suman S/ 85
+pendientes de aplicación. El cobro se cuenta una sola vez. De los pagos
+anteriores sin módulo, solo se descuentan las aplicaciones anónimas que se
+pueden vincular a esos comprobantes. Los importes sin origen conocido no se
+reasignan. Las anulaciones y reversas quedan fuera del saldo vigente.
+
 ### Despachos minoristas por módulo
 
 El PDF resume las salidas por módulo y moneda, con una fila por ticket cerrado
@@ -212,9 +250,9 @@ manuales, el ajuste minorista. Los tickets antiguos sin esas marcas se asignan a
 primer módulo, igual que en el resumen diario. Los casos con marcas contradictorias
 aparecen como **Módulo sin identificar** al consultar ambos módulos.
 
-El saldo corresponde al momento de generar el PDF. Incluye pagos aplicados
+El saldo por ticket corresponde al momento de generar el PDF. Incluye pagos aplicados
 después del periodo y refleja las anulaciones. Los cobros sin aplicar a un
-comprobante no se reparten entre módulos. Los descuentos aplicados se muestran
+comprobante no se reparten entre los tickets. Los descuentos aplicados se muestran
 por separado y reducen el saldo sin aumentar la columna **Pagado**.
 
 Usa **Con saldo** para reunir los tickets parciales y pendientes. **Todos los

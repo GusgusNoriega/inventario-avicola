@@ -15,6 +15,7 @@ use App\Services\DispatchTicketVoidService;
 use App\Services\FinancialMovementService;
 use App\Services\ReportDataService;
 use App\Services\RetailDispatchReportService;
+use App\Services\RetailPublicSale;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -1638,6 +1639,114 @@ class RetailDispatchApiTest extends TestCase
         $this->assertSame('234.50', $restored['balance']);
         $this->assertSame('0.00', $restored['paid']);
         $this->assertSame('0.00', $restored['discount']);
+    }
+
+    public function test_public_retail_two_has_its_own_statement_and_never_credits_the_regular_customer(): void
+    {
+        $this->makeAdministrator($this->user);
+        $this->travelTo(now('America/Lima')->setTime(12, 0));
+        $company = (int) $this->user->empresa_id;
+        DB::table('terceros')->where('id', $this->clientId)->update(['nombre_razon_social' => 'VENTA PUBLICO']);
+        $one = $this->postJson('/api/v1/despacho-minorista/tickets', $this->payload())->assertCreated()->json('data');
+        $named = $this->payload();
+        $named['weighings'][0]['weight_source'] = Balanza::CODE_RETAIL_2;
+        $this->postJson('/api/v1/despacho-minorista-2/tickets', $named)->assertCreated();
+        $this->createGeneralPrice(8);
+        $public = $this->payload();
+        unset($public['client_id'], $public['delivery']);
+        $public['weighings'][0]['weight_source'] = 'MANUAL';
+        $public['expected_prices'][TipoPollo::CHICKEN_DRESSED] = 8;
+        $two = $this->postJson('/api/v1/despacho-minorista-2/tickets', $public)->assertCreated()->json('data');
+        $date = $two['operating_date'];
+        $doc = DB::table('comprobantes')->where('origen_clave', 'VENTA:TICKET:'.$two['id'])->value('id');
+        $this->getJson('/api/v1/finanzas/catalogo')->assertOk()
+            ->assertJsonFragment(['venta_publico' => true]);
+        $portfolio = '/api/v1/finanzas/cartera?lado=CXC&estacion_minorista=2&cuenta_cliente=GENERAL';
+        $this->getJson($portfolio)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $doc)->assertJsonPath('resumen.saldo_publico', '56.00');
+        $this->getJson($portfolio.'&cliente_id='.$this->clientId)->assertUnprocessable();
+        $endpoint = '/api/v1/finanzas/movimientos';
+        $this->postJson($endpoint, [
+            ...$this->paymentPayload('19.00'), 'tipo' => 'COBRO_CLIENTE', 'cliente_id' => $this->clientId,
+        ])->assertCreated()->assertJsonPath('data.estacion_minorista', 1);
+        $payment = [
+            ...$this->paymentPayload('32.30'), 'tipo' => 'COBRO_MINORISTA', 'estacion_minorista' => 2,
+            'aplicaciones' => [['comprobante_id' => $doc, 'lado' => 'CXC', 'importe_aplicado' => '20.00']],
+        ];
+        $this->postJson($endpoint, [...$payment, 'cliente_id' => $this->clientId])->assertUnprocessable();
+        $this->postJson($endpoint, [...$payment, 'estacion_minorista' => 1])->assertUnprocessable();
+        $this->postJson($endpoint, [...$payment, 'estacion_minorista' => 3])->assertUnprocessable();
+        $this->postJson($endpoint, [...$payment, 'aplicaciones' => [[
+            'comprobante_id' => DB::table('comprobantes')->where('origen_clave', 'VENTA:TICKET:'.$one['id'])->value('id'),
+            'lado' => 'CXC', 'importe_aplicado' => '1.00',
+        ]]])->assertUnprocessable();
+        $id = $this->postJson($endpoint, $payment)->assertCreated()
+            ->assertJsonPath('data.cliente', null)->assertJsonPath('data.estacion_minorista', 2)
+            ->assertJsonPath('data.cuenta_cliente', 'GENERAL')->json('data.id');
+        $this->postJson($endpoint, $payment)->assertOk()->assertJsonPath('meta.idempotent', true);
+        $this->postJson($endpoint, [...$payment, 'estacion_minorista' => 1])->assertUnprocessable()
+            ->assertJsonValidationErrors('idempotency_key');
+        $this->getJson($portfolio)->assertOk()->assertJsonPath('resumen.saldo_neto', '36.00')
+            ->assertJsonPath('resumen.saldo_publico', '23.70');
+        $reports = app(ReportDataService::class);
+        $this->assertEquals(100, $reports->customerStatement($company, $this->clientId, $date, $date)['balance']);
+        $statement = $reports->publicRetailStatement($company, $date, $date, 'PEN', [$this->typeId]);
+        $this->assertCount(2, $statement['rows']);
+        $this->assertEquals(23.70, $statement['balance']);
+        $this->assertEmpty($reports->publicRetailStatement($company, $date, $date, 'USD')['rows']);
+        $this->assertEmpty($reports->publicRetailStatement(User::factory()->create()->empresa_id, $date, $date, 'PEN')['rows']);
+        $report = app(RetailDispatchReportService::class)->build($company, $date, $date, onlyPublicTwo: true);
+        $this->assertSame(1, $report['sections']->sole()['totals']['tickets']);
+        $this->assertSame('20.00', $report['sections']->sole()['totals']['paid']);
+        $this->assertSame(['opening' => '0.00', 'sales' => '56.00', 'payments' => '32.30', 'balance' => '23.70'],
+            $report['public_balances']['PEN']);
+        $this->travel(1)->day();
+        $this->postJson($endpoint, [
+            ...$this->paymentPayload('25.00'), 'tipo' => 'COBRO_MINORISTA', 'estacion_minorista' => 2,
+        ])->assertCreated();
+        $tomorrow = now('America/Lima')->toDateString();
+        $this->assertSame(['opening' => '23.70', 'sales' => '0.00', 'payments' => '25.00', 'balance' => '-1.30'],
+            app(RetailPublicSale::class)->balances($company, null, $tomorrow, $tomorrow)['PEN']);
+        $this->getJson($portfolio)->assertOk()->assertJsonPath('resumen.saldo_publico', '-1.30');
+        app(FinancialMovementService::class)->void($company, $this->user, $id, 'Corregir el cobro');
+        $this->assertDatabaseHas('pagos', ['reversa_de_pago_id' => $id, 'estacion_minorista' => 2]);
+        $this->getJson($portfolio)->assertOk()->assertJsonPath('resumen.saldo_publico', '31.00')
+            ->assertJsonPath('resumen.saldo_neto', '56.00');
+        $this->assertEquals(100, $reports->customerStatement($company, $this->clientId, $date, $tomorrow)['balance']);
+
+        $this->actingAs($this->user, 'web');
+        $dates = ['desde' => $date, 'hasta' => $tomorrow];
+        $this->get(route('finanzas.reportes.pdf', ['type' => 'despachos-minoristas', 'modulo' => 'publico-2', ...$dates]))
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get(route('finanzas.reportes.pdf', ['type' => 'estado-cliente', 'cliente_id' => 'publico-2', ...$dates]))
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get(route('finanzas.reportes.imagen', [
+            'type' => 'estado-cliente', 'cliente_id' => 'publico-2', 'moneda' => 'PEN', ...$dates,
+        ]))->assertOk()->assertHeader('Content-Type', 'image/png');
+    }
+
+    public function test_public_retail_two_only_uses_the_applied_part_of_a_legacy_anonymous_payment(): void
+    {
+        $this->makeAdministrator($this->user);
+        $this->travelTo(now('America/Lima')->setTime(12, 0));
+        $company = (int) $this->user->empresa_id;
+        $this->createGeneralPrice(8);
+        $public = $this->payload();
+        unset($public['client_id'], $public['delivery']);
+        $public['weighings'][0]['weight_source'] = Balanza::CODE_RETAIL_2;
+        $public['expected_prices'][TipoPollo::CHICKEN_DRESSED] = 8;
+        $ticket = $this->postJson('/api/v1/despacho-minorista-2/tickets', $public)->assertCreated()->json('data');
+        $doc = DB::table('comprobantes')->where('origen_clave', 'VENTA:TICKET:'.$ticket['id'])->value('id');
+        $id = app(FinancialMovementService::class)->register($company, $this->user, [
+            ...$this->paymentPayload('10.00'), 'tipo' => 'COBRO_MINORISTA',
+            'aplicaciones' => [['comprobante_id' => $doc, 'lado' => 'CXC', 'importe_aplicado' => '6.80']],
+        ])['pago_id'];
+        $before = DB::table('pagos')->where('id', $id)->first();
+        $this->assertNull($before->estacion_minorista);
+        $this->assertSame('49.20', app(RetailPublicSale::class)->balances($company, 'GENERAL')['PEN']['balance']);
+        $date = $ticket['operating_date'];
+        $this->assertEquals(49.20, app(ReportDataService::class)->publicRetailStatement($company, $date, $date, 'PEN')['balance']);
+        $this->assertEquals($before, DB::table('pagos')->where('id', $id)->first());
     }
 
     public function test_retail_report_groups_products_by_ticket_in_their_operating_day_and_omits_voids(): void

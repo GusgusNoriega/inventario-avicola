@@ -27,7 +27,10 @@ final class RetailDispatchReportService
         Comprobante::STATUS_PENDING => 'Pendiente',
     ];
 
-    public function __construct(private readonly CustomerProductAccountService $accounts) {}
+    public function __construct(
+        private readonly CustomerProductAccountService $accounts,
+        private readonly RetailPublicSale $publicSale,
+    ) {}
 
     /** @return Builder<TicketDespacho> */
     private function tickets(
@@ -92,11 +95,16 @@ final class RetailDispatchReportService
         ?int $station = null,
         ?string $status = null,
         array|int|null $productIds = null,
+        bool $onlyPublicTwo = false,
     ): array {
         $productIds = (array) $productIds;
         $account = $this->accounts->accountForProducts($productIds);
+        if ($onlyPublicTwo) {
+            $station = 2;
+        }
         $rows = collect();
         $this->tickets($companyId, $from, $to, $status, $productIds, $account)
+            ->when($onlyPublicTwo, fn ($query) => $query->whereNull('tickets_despacho.cliente_destino_id'))
             ->chunkById(500, function (Collection $tickets) use ($companyId, $account, $rows, $productIds, $station, $status): void {
                 $breakdowns = $account === null ? null : $this->accounts->documentBreakdowns(
                     $companyId, $tickets->pluck('comprobantes')->collapse(), $account,
@@ -118,8 +126,10 @@ final class RetailDispatchReportService
             ])->values();
 
         return [
-            'module' => self::MODULES[$station] ?? 'Ambos módulos',
+            'module' => $onlyPublicTwo ? RetailPublicSale::LABEL : (self::MODULES[$station] ?? 'Ambos módulos'),
             'filter' => self::PAYMENT_FILTERS[$status] ?? 'Todos los estados',
+            'public_balances' => $station !== 1 && ! $status
+                ? $this->publicSale->balances($companyId, $account, $from, $to) : [],
             'sections' => $sections,
         ];
     }

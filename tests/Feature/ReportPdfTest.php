@@ -953,6 +953,7 @@ class ReportPdfTest extends TestCase
         $form = $forms->item(0);
         $this->assertInstanceOf(\DOMElement::class, $form);
         $this->assertSame(route('finanzas.reportes.pdf', 'pagos'), $form->getAttribute('action'));
+        $this->assertSame(1, $xpath->query('.//select[@name="estacion_minorista" and not(@required)]', $form)->length);
 
         $userFields = $xpath->query('.//select[@name="usuario_id"]', $form);
         $this->assertNotFalse($userFields);
@@ -1114,6 +1115,45 @@ class ReportPdfTest extends TestCase
         $this->assertSame(120.0, (float) $report['income']);
         $this->assertSame(45.0, (float) $report['expense']);
         $this->assertSame(185.0, (float) $report['total']);
+    }
+
+    public function test_payments_report_filters_public_sales_by_recorded_station_including_cash_and_keeps_history(): void
+    {
+        $company = (int) $this->user->empresa_id;
+        [$register] = $this->cashRegisters();
+        $customer = $this->thirdParty('VENTA PUBLICO', TerceroRole::CLIENT);
+        $identified = ['tipo' => Pago::TYPE_CUSTOMER_COLLECTION, 'cliente_id' => $customer->id];
+        $this->reportPayment('PG-HISTORICO', $identified);
+        $this->reportPayment('PG-UNO', [...$identified, 'estacion_minorista' => 1, 'importe' => '20.00']);
+        $this->reportPayment('PG-DOS', [
+            'tipo' => Pago::TYPE_RETAIL_COLLECTION, 'estacion_minorista' => 2, 'importe' => '30.00',
+        ]);
+        $cash = $this->cashMovement($this->registerCashMovement($this->user, $register, [
+            'contraparte_tipo' => 'CLIENTE', 'cliente_id' => $customer->id, 'estacion_minorista' => 2,
+            'importe' => '40.00', 'detalle' => 'Cobro en efectivo',
+        ]));
+
+        $from = '2026-07-01';
+        $to = '2026-07-31';
+        $reports = app(ReportDataService::class);
+        $all = $reports->payments($company, $from, $to);
+        $this->assertSame(100.0, $all['income']);
+        $this->assertSame('VENTA PUBLICO', $all['rows']->firstWhere('code', 'PG-HISTORICO')['counterparty']);
+        $one = $reports->payments($company, $from, $to, ['estacion_minorista' => 1]);
+        $this->assertSame('Venta público · Minorista 1', $one['rows']->sole()['counterparty']);
+        $two = $reports->payments($company, $from, $to, ['estacion_minorista' => 2]);
+        $this->assertSame(70.0, $two['income']);
+        $this->assertSame([$cash->codigo, 'PG-DOS'], $two['rows']->pluck('code')->all());
+        $this->assertSame('Cobro en efectivo', $two['rows']->first()['detail']);
+
+        $filters = ['desde' => $from, 'hasta' => $to, 'estacion_minorista' => 2];
+        $csv = $this->get(route('finanzas.reportes.pagos.csv', $filters))->assertOk()->streamedContent();
+        $rows = $this->parseExcelCsv($csv);
+        $this->assertCount(3, $rows);
+        $this->assertSame(['Venta público · Minorista 2', 'Venta público · Minorista 2'], array_column(array_slice($rows, 1), 2));
+        $this->get(route('finanzas.reportes.pdf', ['type' => 'pagos', ...$filters]))->assertOk();
+        $this->getJson(route('finanzas.reportes.pagos.csv', [...$filters, 'estacion_minorista' => 3]))
+            ->assertUnprocessable()->assertJsonValidationErrors('estacion_minorista');
     }
 
     public function test_payments_csv_is_excel_compatible_and_respects_account_user_and_date_filters(): void

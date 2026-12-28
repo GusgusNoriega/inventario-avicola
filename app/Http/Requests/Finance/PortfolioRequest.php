@@ -14,6 +14,10 @@ class PortfolioRequest extends FinancialFormRequest
             'lado' => ['required', Rule::in(['CXC', 'CXP'])],
             'tercero_id' => ['nullable', 'integer', 'min:1'],
             'cliente_id' => ['nullable', 'integer', 'min:1'],
+            'estacion_minorista' => [
+                'nullable', 'integer', 'in:2', 'prohibited_unless:lado,CXC',
+                Rule::prohibitedIf(fn (): bool => $this->anyFilled(['cliente_id', 'tercero_id', 'proveedor_id'])),
+            ],
             'cuenta_cliente' => [
                 'nullable', 'prohibited_unless:lado,CXC',
                 Rule::in([CustomerProductAccountService::GENERAL, CustomerProductAccountService::PAVO]),

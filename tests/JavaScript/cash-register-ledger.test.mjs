@@ -42,6 +42,66 @@ test("las filas de caja y pagos genericos usan identificadores separados", () =>
   );
 });
 
+test("caja identifica el módulo solo para venta pública y conserva el origen al editar", () => {
+  const elements = {
+    direction: { value: "INGRESO" }, counterpartType: { value: "CLIENTE" }, clientId: { value: "17" },
+    account: { value: "3" }, amount: { value: "20" }, detail: { value: "Cobro" }, movementDate: {},
+    stationField: {}, station: {}, legacyStation: {}, publicBalance: {}
+  };
+  const state = { balanceRequest: 0 };
+  const { updateRetailStation, movementPayload, counterpartDescription } = new Function(
+    "elements", "state", "canReverse",
+    `${sourceBetween("function updateRetailStation", "function clearClient")}
+     ${sourceBetween("function movementPayload", "async function saveMovement")}
+     ${sourceBetween("function counterpartDescription", "function ledgerKey")}
+     return { updateRetailStation, movementPayload, counterpartDescription };`
+  )(elements, state, true);
+  const customer = { id: 17, venta_publico: true };
+  updateRetailStation(customer);
+  assert.equal(elements.stationField.hidden, false);
+  assert.equal(movementPayload().estacion_minorista, 1);
+  elements.station.value = "2";
+  assert.equal(movementPayload().estacion_minorista, 2);
+  assert.equal(movementPayload().cliente_id, 17);
+  assert.match(counterpartDescription({ contraparte: { nombre: "Venta público" }, estacion_minorista: 2 }), /Despacho minorista 2/);
+  updateRetailStation({ id: 15, venta_publico: false });
+  assert.equal(elements.stationField.hidden, true);
+  assert.equal(movementPayload().estacion_minorista, undefined);
+  updateRetailStation(customer);
+  assert.equal(movementPayload().estacion_minorista, 1);
+  state.editingRecord = { cliente: customer, estacion_minorista: 2 };
+  updateRetailStation(customer);
+  assert.equal(movementPayload().estacion_minorista, 2);
+  state.editingRecord.estacion_minorista = null;
+  updateRetailStation(customer);
+  assert.equal(elements.legacyStation.hidden, false);
+  assert.equal(movementPayload().estacion_minorista, undefined);
+});
+
+test("el saldo de caja corresponde a la cuenta General de Minorista 2 y descarta respuestas atrasadas", async () => {
+  const elements = { station: { value: "2" }, stationField: {}, publicBalance: {} };
+  let resolve;
+  const pending = new Promise((done) => { resolve = done; });
+  const state = { balanceRequest: 0 };
+  const load = new Function(
+    "elements", "state", "selectedCashRegister", "apiRequest", "formatMoney",
+    sourceBetween("async function loadPublicBalance", "function clearClient") + "return loadPublicBalance;"
+  )(elements, state, () => ({ moneda: "PEN" }), (url) => {
+    assert.match(url, /estacion_minorista=2&cuenta_cliente=GENERAL&moneda=PEN/);
+    return pending;
+  }, (amount, currency) => currency + " " + amount);
+  const first = load();
+  elements.station.value = "1";
+  await load();
+  resolve({ resumen: { saldo_publico: "-5.25" } });
+  await first;
+  assert.equal(elements.publicBalance.hidden, true);
+  elements.station.value = "2";
+  await load();
+  assert.equal(elements.publicBalance.hidden, false);
+  assert.match(elements.publicBalance.textContent, /Saldo a favor en General .*PEN 5.25/);
+});
+
 test("la traza muestra cobranza, asignacion, cobrador y asiento", () => {
   const description = helpers.traceDescription({
     cobranza: {

@@ -163,7 +163,7 @@
     <div class="subject">
       {{ $type === 'estado-cliente' ? 'Cliente' : 'Proveedor' }}:
       <strong>{{ $data['counterparty']->nombre_razon_social }}</strong>
-      @if($productFiltered)
+      @if($productFiltered && !isset($data['public_currency']))
         · Saldo final &nbsp;<strong>{{ number_format($data['balance'], 2) }}</strong>
       @endif
       @if($type === 'estado-proveedor' && $data['counterparty']->numero_documento)
@@ -171,6 +171,16 @@
       @endif
     </div>
     @if($type === 'estado-cliente')
+      @if(isset($data['public_currency']))
+        <table class="summary">
+          <tr>
+            <td><span>Saldo anterior</span><strong>{{ number_format($data['opening'], 2) }}</strong></td>
+            <td><span>Despachado</span><strong>{{ number_format($data['charges'], 2) }}</strong></td>
+            <td><span>Cobrado</span><strong>{{ number_format($data['credits'], 2) }}</strong></td>
+            <td><span>Saldo final</span><strong>{{ number_format($data['balance'], 2) }}</strong></td>
+          </tr>
+        </table>
+      @endif
       <table class="report">
         <thead><tr>
           <th style="width: 11%">Fec.</th><th style="width: 15%">Cód.</th>

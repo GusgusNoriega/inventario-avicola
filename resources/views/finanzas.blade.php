@@ -117,6 +117,15 @@
           <span>Método</span>
           <select id="financeFilterMethod" name="metodo_pago_id"><option value="">Todos</option></select>
         </label>
+        <label class="fin-field">
+          <span>Venta al público</span>
+          <select id="financeFilterStation" name="estacion_minorista">
+            <option value="">Sin filtro</option>
+            @foreach(\App\Services\RetailDispatchReportService::MODULES as $station => $label)
+              <option value="{{ $station }}">{{ $label }}</option>
+            @endforeach
+          </select>
+        </label>
         <label class="fin-field fin-filter-search">
           <span>Referencia o ticket</span>
           <input id="financeFilterSearch" type="search" name="buscar" placeholder="Ej: operación, ticket o referencia">
@@ -207,6 +216,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="{{ asset('js/finanzas-dashboard.js') }}"></script>
+  <script type="module" src="{{ asset('js/finanzas-dashboard.js') }}?v={{ filemtime(public_path('js/finanzas-dashboard.js')) }}"></script>
 </body>
 </html>

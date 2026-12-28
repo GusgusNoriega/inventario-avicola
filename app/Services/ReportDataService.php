@@ -21,7 +21,22 @@ use Illuminate\Support\Facades\DB;
 
 class ReportDataService
 {
-    public function __construct(private readonly CustomerProductAccountService $productAccounts) {}
+    public function __construct(
+        private readonly CustomerProductAccountService $productAccounts,
+        private readonly RetailPublicSale $publicSale,
+    ) {}
+
+    /** @return array<string, mixed> */
+    public function publicRetailStatement(int $companyId, string $from, string $to, string $currency, array $productIds = []): array
+    {
+        // Solo para la presentación. No se crea una ficha ni se reasignan comprobantes.
+        $label = new Tercero(['nombre_razon_social' => RetailPublicSale::LABEL.' · '.$currency]);
+
+        return [
+            ...$this->statement($companyId, $label, 'VENTA', 'cliente_id', $from, $to, true, $productIds, $currency),
+            'public_currency' => $currency,
+        ];
+    }
 
     /** @return array<string, mixed> */
     public function customerStatement(int $companyId, int $customerId, string $from, string $to, array|int|null $productIds = null): array
@@ -800,6 +815,7 @@ class ReportDataService
         string $to,
         bool $abbreviateChickenTypes = false,
         array $productIds = [],
+        ?string $publicCurrency = null,
     ): array {
         $timezone = $this->companyTimezone($companyId);
         $databaseTimezone = $this->databaseTimezone();
@@ -813,7 +829,11 @@ class ReportDataService
 
         $dayAfter = CarbonImmutable::parse($to)->addDay()->toDateString();
         $account = $this->productAccounts->accountForProducts($productIds);
-        if ($account) {
+        if ($publicCurrency !== null) {
+            $paymentBase->where('pagos.moneda', $publicCurrency)
+                ->joinSub($this->publicSale->paymentAmounts($companyId, $account), 'portion', 'portion.pago_id', '=', 'pagos.id')
+                ->addSelect('portion.account_payment_amount');
+        } elseif ($account) {
             $paymentBase->joinSub(
                 $this->productAccounts->paymentPortions($companyId, $account, $counterparty->id),
                 'portion', 'portion.account_payment_id', '=', 'pagos.id'
@@ -824,6 +844,7 @@ class ReportDataService
                 ->join('comprobantes as doc', 'doc.id', '=', 'app.comprobante_id')
                 ->where('doc.empresa_id', $companyId)
                 ->where('doc.tercero_id', $counterparty->id)
+                ->when($publicCurrency !== null, fn ($q) => $q->whereIn('doc.id', RetailPublicSale::documentIds($companyId)))
                 ->whereColumn('doc.moneda', 'pay.moneda')
                 ->where('doc.operacion', Comprobante::OPERATION_SALE)
                 ->where('doc.estado', '<>', Comprobante::STATUS_VOIDED)
@@ -846,6 +867,8 @@ class ReportDataService
             ))
             ->where('empresa_id', $companyId)
             ->where('tercero_id', $counterparty->id)
+            ->when($publicCurrency !== null, fn ($q) => $q->where('comprobantes.moneda', $publicCurrency)
+                ->whereIn('comprobantes.id', RetailPublicSale::documentIds($companyId)))
             ->where('operacion', $operation)
             ->where('estado', '<>', Comprobante::STATUS_VOIDED);
         $ticketBalances = [];
@@ -1177,6 +1200,7 @@ class ReportDataService
                 CarbonImmutable::parse($to)->endOfDay(),
             ])
             ->when($filters['tipo'] ?? null, fn (Builder $builder, string $type) => $builder->where('tipo', $type))
+            ->when($filters['estacion_minorista'] ?? null, fn (Builder $builder, int|string $station) => $builder->where('pagos.estacion_minorista', $station))
             ->when($filters['metodo_pago_id'] ?? null, fn (Builder $builder, int|string $id) => $builder->where('metodo_pago_id', $id))
             ->when($filters['cuenta_id'] ?? null, fn (Builder $builder, int|string $id) => $builder->where(
                 fn (Builder $accounts) => $accounts
@@ -1217,9 +1241,12 @@ class ReportDataService
 
         $payments = $query->get();
         $rows = $payments->map(function (Pago $payment): array {
+            $publicSale = $payment->estacion_minorista
+                ? TicketDespacho::PUBLIC_SALE_LABEL.' · Minorista '.$payment->estacion_minorista
+                : null;
             $cashMovement = $payment->movimientoCajaEfectivo;
             if ($cashMovement?->estado === MovimientoCajaEfectivo::STATUS_REGISTERED) {
-                return $this->cashPaymentRow($payment, $cashMovement);
+                return $this->cashPaymentRow($payment, $cashMovement, $publicSale);
             }
 
             $party = $payment->cliente ?: $payment->proveedor ?: $payment->tercero;
@@ -1228,7 +1255,8 @@ class ReportDataService
             return [
                 'date' => $payment->fecha_hora,
                 'code' => $payment->codigo ?: 'PG-'.$payment->id,
-                'counterparty' => $party?->nombre_razon_social ?? 'MOVIMIENTO INTERNO',
+                'counterparty' => $publicSale ?? $party?->nombre_razon_social
+                    ?? ($payment->tipo === Pago::TYPE_RETAIL_COLLECTION ? TicketDespacho::PUBLIC_SALE_LABEL : 'MOVIMIENTO INTERNO'),
                 'type' => str_replace('_', ' ', $payment->tipo ?: $payment->direccion),
                 'method' => $payment->metodoPago?->nombre ?: $payment->metodo,
                 'detail' => collect([
@@ -1275,14 +1303,14 @@ class ReportDataService
     }
 
     /** @return array<string, mixed> */
-    private function cashPaymentRow(Pago $payment, MovimientoCajaEfectivo $cashMovement): array
+    private function cashPaymentRow(Pago $payment, MovimientoCajaEfectivo $cashMovement, ?string $publicSale): array
     {
         $isTransfer = $cashMovement->contraparte_tipo === MovimientoCajaEfectivo::COUNTERPART_CASH_REGISTER;
 
         return [
             'date' => $payment->fecha_hora,
             'code' => $cashMovement->codigo ?: $payment->codigo ?: 'PG-'.$payment->id,
-            'counterparty' => $this->cashCounterparty($payment, $cashMovement),
+            'counterparty' => $publicSale ?? $this->cashCounterparty($payment, $cashMovement),
             'type' => $isTransfer
                 ? 'TRANSFERENCIA ENTRE CAJAS'
                 : ($cashMovement->direccion === MovimientoCajaEfectivo::DIRECTION_INCOME

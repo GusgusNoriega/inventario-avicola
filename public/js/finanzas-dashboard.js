@@ -51,6 +51,7 @@ const elements = {
   filterProvider: document.getElementById("financeFilterProvider"),
   filterEntity: document.getElementById("financeFilterEntity"),
   filterMethod: document.getElementById("financeFilterMethod"),
+  filterStation: document.getElementById("financeFilterStation"),
   filterSearch: document.getElementById("financeFilterSearch"),
   clearFilters: document.getElementById("financeClearFilters"),
   traceMessage: document.getElementById("financeTraceMessage"),
@@ -283,6 +284,7 @@ function filterQuery() {
     proveedor_id: elements.filterProvider.value,
     entidad_financiera_id: elements.filterEntity.value,
     metodo_pago_id: elements.filterMethod.value,
+    estacion_minorista: elements.filterStation.value,
     buscar: elements.filterSearch.value.trim()
   };
 
@@ -301,7 +303,9 @@ function renderTrace(records) {
 
   elements.traceRows.innerHTML = records.map((record) => {
     const type = movementType(record);
-    const client = partyLabel(record, ["cliente", "client", "movimiento.cliente", "origen", "origin"], "—");
+    const client = type === "COBRO_MINORISTA"
+      ? partyLabel(record, ["cliente", "client", "movimiento.cliente"], "Venta público")
+      : partyLabel(record, ["cliente", "client", "movimiento.cliente", "origen", "origin"], "—");
     const entity = partyLabel(record, ["entidad_destino", "entidad", "entity", "cuenta_destino.entidad", "destination.entity"], "—");
     const provider = partyLabel(record, ["proveedor", "provider", "movimiento.proveedor"], "—");
     const method = partyLabel(record, ["metodo_pago", "metodo", "payment_method"], "—");
@@ -324,7 +328,7 @@ function renderTrace(records) {
       <tr>
         <td><strong>${escapeHtml(formatDateTime(date))}</strong><small>${escapeHtml(status)}</small></td>
         <td><span class="fin-operation-tag ${isOutgoing(record, type) ? "is-out" : ""}">${escapeHtml(MOVEMENT_LABELS[type] || type.replaceAll("_", " "))}</span></td>
-        <td>${escapeHtml(client)}</td>
+        <td>${escapeHtml(client)}${record.estacion_minorista ? `<small>Despacho minorista ${escapeHtml(record.estacion_minorista)}</small>` : ""}</td>
         <td>${escapeHtml(entity)}</td>
         <td>${escapeHtml(provider)}</td>
         <td>${escapeHtml(method)}</td>
@@ -688,7 +692,7 @@ function renderRecent(records) {
       <article class="fin-recent-item">
         <span class="fin-recent-mark ${noCashFlow ? "is-neutral" : outgoing ? "is-out" : ""}">${noCashFlow ? "·" : outgoing ? "−" : "+"}</span>
         <div class="fin-recent-copy">
-          <strong>${escapeHtml(MOVEMENT_LABELS[type] || type.replaceAll("_", " "))}</strong>
+          <strong>${escapeHtml(MOVEMENT_LABELS[type] || type.replaceAll("_", " "))}${record.estacion_minorista ? ` · Minorista ${escapeHtml(record.estacion_minorista)}` : ""}</strong>
           <small>${escapeHtml(reference)} · ${escapeHtml(formatDateTime(date))}</small>
         </div>
         <strong>${escapeHtml(formatMoney(movementAmount(record), movementCurrency(record)))}</strong>

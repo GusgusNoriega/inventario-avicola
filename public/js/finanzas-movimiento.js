@@ -163,6 +163,13 @@ const elements = {
   clientLabel: document.getElementById("financeMovementClientLabel"),
   clientHelp: document.getElementById("financeMovementClientHelp"),
   client: document.getElementById("financeMovementClient"),
+  retailStationField: document.getElementById("financeMovementRetailStationField"),
+  retailStation: document.getElementById("financeMovementRetailStation"),
+  retailStationHelp: document.getElementById("financeMovementRetailStationHelp"),
+  retailBalanceLine: document.getElementById("financeRetailBalanceLine"),
+  retailBalanceLabel: document.getElementById("financeRetailBalanceLabel"),
+  retailBalance: document.getElementById("financeRetailBalance"),
+  retailMore: document.getElementById("financeRetailMore"),
   clientAccountField: document.getElementById("financeMovementClientAccountField"),
   clientAccount: document.getElementById("financeMovementClientAccount"),
   providerField: document.getElementById("financeMovementProviderField"),
@@ -199,6 +206,7 @@ const elements = {
   totalLabel: document.getElementById("financeMovementTotalLabel"),
   total: document.getElementById("financeMovementTotal"),
   cxcSummaryLine: document.getElementById("financeCxcSummaryLine"),
+  cxcSummaryLabel: document.getElementById("financeCxcSummaryLabel"),
   cxcApplied: document.getElementById("financeMovementCxcApplied"),
   cxpSummaryLine: document.getElementById("financeCxpSummaryLine"),
   cxpApplied: document.getElementById("financeMovementCxpApplied"),
@@ -246,6 +254,7 @@ const state = {
   debts: { CXC: [], CXP: [] },
   applications: { CXC: new Map(), CXP: new Map() },
   requestSequence: { CXC: 0, CXP: 0 },
+  retailPage: 1,
   providerCreditRequestSequence: 0,
   dailyRequestSequence: 0,
   dailyLoadPromise: null,
@@ -271,6 +280,17 @@ function currentModeKey() {
 
 function currentMode() {
   return MODES[currentModeKey()];
+}
+
+function allowsRetailStation() {
+  const mode = currentModeKey();
+  if (!elements.client.value) return mode === "COBRO_MINORISTA";
+  return ["COBRO_CLIENTE", "COBRO_MINORISTA"].includes(mode)
+    && state.clients.some((client) => String(client.id) === elements.client.value && client.venta_publico === true);
+}
+
+function isRetailTwoPublicSale() {
+  return elements.retailStation.value === "2" && allowsRetailStation();
 }
 
 function isManualCustomerDebt() {
@@ -482,6 +502,12 @@ function dailyCounterpart(record, modeKey) {
   }
   if (["PAGO_PROVEEDOR", "SALDO_FAVOR_PROVEEDOR"].includes(modeKey)) {
     return { primary: providerName, secondary: providerDocument };
+  }
+  if (record.estacion_minorista) {
+    return {
+      primary: record.cliente ? clientName : "Venta público",
+      secondary: [`Despacho minorista ${record.estacion_minorista}`, record.cliente ? clientDocument : account].filter(Boolean).join(" · ")
+    };
   }
   if (modeKey === "COBRO_MINORISTA" && !record.cliente) {
     return { primary: "Sin cliente asignado", secondary: "Cobro minorista" };
@@ -995,12 +1021,38 @@ async function loadProviderCredits() {
 
 function updateClientAccount() {
   const mode = currentMode();
-  const visible = mode.client && (mode.clientRequired || Boolean(elements.client.value));
+  const modeKey = currentModeKey();
+  const showStation = allowsRetailStation();
+  if (!showStation) elements.retailStation.value = "1";
+  const retailTwo = isRetailTwoPublicSale();
+  elements.retailStationField.hidden = !showStation;
+  elements.retailStation.disabled = !showStation || state.saving;
+  elements.retailStationHelp.textContent = retailTwo
+    ? "Se guardará en Cobro minorista, sin cargar el pago a la ficha del cliente."
+    : elements.client.value
+      ? "La venta general corresponde a Despacho minorista 1."
+      : "Para abonar a la cuenta general de Venta público, selecciona su ficha de cliente.";
+  elements.retailBalanceLine.hidden = !retailTwo;
+  elements.cxcSummaryLabel.textContent = retailTwo ? "Aplicado a tickets" : "Aplicado a clientes";
+  elements.clientHelp.textContent = retailTwo
+    ? "Se mostrarán los tickets sin cliente de Minorista 2."
+    : modeKey === "DEUDA_ANTERIOR_CLIENTE"
+      ? "El monto se sumará a la cuenta por cobrar de este cliente."
+      : modeKey === "COBRO_MINORISTA"
+        ? "Déjalo vacío cuando la venta minorista no tenga cliente asignado."
+        : "Se mostrarán sus documentos pendientes.";
+  const visible = mode.client && (mode.clientRequired || Boolean(elements.client.value) || retailTwo);
   elements.clientAccountField.hidden = !visible;
   elements.clientAccount.disabled = !visible || state.saving;
-  const title = currentModeKey() === "REEMBOLSO_CLIENTE" ? "Abonos por devolver al cliente" : "Deudas del cliente";
+  const title = retailTwo ? "Tickets de Venta público · Minorista 2"
+    : modeKey === "REEMBOLSO_CLIENTE" ? "Abonos por devolver al cliente" : "Deudas del cliente";
   const account = elements.clientAccount.selectedOptions[0]?.textContent;
   elements.cxcTitle.textContent = visible ? `${title} · ${account}` : title;
+  elements.applicationHint.textContent = retailTwo
+    ? "El cobro completo reduce el saldo de Minorista 2, aunque no marques tickets. Solo los importes aplicados reducen el saldo de cada ticket."
+    : usesProviderCredit()
+      ? "Esta operación solo distribuye un saldo ya existente; no genera una nueva salida de dinero."
+      : mode.hint;
 }
 
 function updateMode({ refreshDaily = true } = {}) {
@@ -1029,11 +1081,6 @@ function updateMode({ refreshDaily = true } = {}) {
     : modeKey === "REEMBOLSO_CLIENTE"
       ? "Cliente que recibe <b>*</b>"
       : mode.clientRequired ? "Cliente que paga <b>*</b>" : "Cliente asignado (opcional)";
-  elements.clientHelp.textContent = modeKey === "DEUDA_ANTERIOR_CLIENTE"
-    ? "El monto se sumará a la cuenta por cobrar de este cliente."
-    : modeKey === "COBRO_MINORISTA"
-      ? "Déjalo vacío cuando la venta minorista no tenga cliente asignado."
-      : "Se mostrarán sus documentos pendientes.";
   elements.providerField.hidden = !mode.provider;
   elements.provider.required = mode.provider;
   elements.providerPaymentSourcePanel.hidden = modeKey !== "PAGO_PROVEEDOR";
@@ -1060,9 +1107,6 @@ function updateMode({ refreshDaily = true } = {}) {
   elements.cxpSummaryLine.hidden = !mode.cxp;
   elements.applicationsPanel.hidden = !hasApplications;
   elements.applicationColumns.classList.toggle("is-single", !(mode.cxc && mode.cxp));
-  elements.applicationHint.textContent = useCredit
-    ? "Esta operación solo distribuye un saldo ya existente; no genera una nueva salida de dinero."
-    : mode.hint;
   elements.providerCreditAvailableLine.hidden = !useCredit;
   if (useCredit && selectedProviderCreditAvailable() > 0) {
     elements.amount.max = selectedProviderCreditAvailable().toFixed(2);
@@ -1152,6 +1196,12 @@ function clearApplications(side) {
   state.requestSequence[side]++;
   state.applications[side].clear();
   state.debts[side] = [];
+  if (side === "CXC") {
+    elements.retailBalanceLabel.textContent = "Saldo actual · Minorista 2";
+    elements.retailBalance.textContent = "—";
+    elements.retailMore.hidden = true;
+    state.retailPage = 1;
+  }
 }
 
 function appliedTotal(side) {
@@ -1184,7 +1234,8 @@ function renderDebt(side) {
   const selected = state.applications[side];
   const canApply = movementAmount() > 0;
   const totalPending = records.reduce((total, debt) => total + debt.pending, 0);
-  refs.total.textContent = `Pendiente ${formatMoney(totalPending, elements.currency.value)}`;
+  const label = side === "CXC" && isRetailTwoPublicSale() ? "Pendiente en tickets visibles" : "Pendiente";
+  refs.total.textContent = `${label} ${formatMoney(totalPending, elements.currency.value)}`;
 
   if (!records.length) {
     refs.list.innerHTML = "";
@@ -1231,6 +1282,10 @@ function updateSummary() {
   elements.unapplied.textContent = formatMoney(unapplied, currency);
   elements.unapplied.classList.toggle("is-error", appliedMaximum > amount || (useCredit && amount > creditAvailable));
   elements.applicationsPanel.classList.toggle("is-amount-required", amount <= 0);
+  if (isRetailTwoPublicSale()) {
+    elements.applicationsInstructions.textContent = "Opcional. Ingresa el importe y marca los tickets de Minorista 2 que deseas abonar.";
+    return;
+  }
   elements.applicationsInstructions.textContent = amount > 0
     ? useCredit
       ? "Marca las compras que deseas cancelar con esta fuente. El total aplicado debe coincidir con el importe a usar."
@@ -1253,6 +1308,11 @@ function toggleDebt(side, id, checked) {
       return;
     }
     const debt = state.debts[side].find((item) => String(item.id) === key);
+    if (side === "CXC" && isRetailTwoPublicSale() && state.applications.CXC.size >= 100) {
+      setMessage(elements.message, "Puedes aplicar un cobro a 100 tickets como máximo.", "error");
+      renderDebt(side);
+      return;
+    }
     const remaining = Math.max(0, amount - appliedTotal(side));
     if (remaining <= 0) {
       setMessage(elements.message, "El importe del movimiento ya está aplicado por completo.", "error");
@@ -1280,17 +1340,20 @@ function updateDebtAmount(side, id, value, input) {
   updateSummary();
 }
 
-async function loadPortfolio(side) {
+async function loadPortfolio(side, page = 1) {
   const mode = currentMode();
   const refs = sideElements(side);
   const partyId = side === "CXC" ? elements.client.value : elements.provider.value;
   const enabled = side === "CXC" ? mode.cxc : mode.cxp;
   const partyLabel = side === "CXC" ? "cliente" : "proveedor";
+  const retailTwo = side === "CXC" && isRetailTwoPublicSale();
 
-  if (!enabled || !partyId) {
+  if (!enabled || (!partyId && !retailTwo)) {
     clearApplications(side);
     renderDebt(side);
-    setMessage(refs.message, enabled ? `Selecciona un ${partyLabel} para consultar su cartera.` : "");
+    setMessage(refs.message, side === "CXC" && allowsRetailStation()
+      ? "Puedes registrar el cobro general sin asignar un cliente ni elegir tickets."
+      : enabled ? `Selecciona un ${partyLabel} para consultar su cartera.` : "");
     updateSummary();
     return;
   }
@@ -1303,7 +1366,13 @@ async function loadPortfolio(side) {
     moneda: elements.currency.value,
     per_page: "100"
   });
-  params.set(side === "CXC" ? "cliente_id" : "proveedor_id", partyId);
+  if (retailTwo) {
+    params.set("estacion_minorista", "2");
+    params.set("page", String(page));
+    elements.retailMore.disabled = true;
+  } else {
+    params.set(side === "CXC" ? "cliente_id" : "proveedor_id", partyId);
+  }
   if (side === "CXC") {
     params.set("cuenta_cliente", elements.clientAccount.value);
     params.set("naturaleza", mode.nature || "CARGO");
@@ -1312,8 +1381,7 @@ async function loadPortfolio(side) {
   try {
     const response = await apiRequest(`/finanzas/cartera?${params.toString()}`);
     if (sequence !== state.requestSequence[side]) return;
-    state.applications[side].clear();
-    state.debts[side] = responseCollection(response, [
+    const debts = responseCollection(response, [
       "cartera",
       "comprobantes",
       "documentos",
@@ -1321,20 +1389,38 @@ async function loadPortfolio(side) {
       side,
       side.toLowerCase()
     ]).map((record) => normalizeDebt(record, side)).filter((record) => record.id && record.pending > 0);
+    if (retailTwo && page > 1) {
+      const loaded = new Set(state.debts.CXC.map((debt) => debt.id));
+      state.debts.CXC.push(...debts.filter((debt) => !loaded.has(debt.id)));
+    } else {
+      state.applications[side].clear();
+      state.debts[side] = debts;
+    }
+    if (retailTwo) {
+      const balance = response.resumen?.saldo_publico;
+      elements.retailBalanceLabel.textContent = Number(balance) < 0 ? "A favor · Minorista 2" : "Saldo actual · Minorista 2";
+      elements.retailBalance.textContent = balance == null ? "—" : formatMoney(Math.abs(Number(balance)), elements.currency.value);
+      state.retailPage = page;
+      elements.retailMore.hidden = page >= Number(responseMeta(response).last_page || 1);
+    }
     renderDebt(side);
     setMessage(refs.message, state.debts[side].length
       ? `${state.debts[side].length} documento${state.debts[side].length === 1 ? "" : "s"} pendiente${state.debts[side].length === 1 ? "" : "s"}`
-      : currentModeKey() === "PAGO_DIRECTO"
-        ? `Este ${partyLabel} no tiene documentos pendientes. Puedes registrar el pago igualmente.`
-        : `Este ${partyLabel} no tiene documentos pendientes.`);
+      : retailTwo
+        ? "No hay tickets pendientes. Puedes registrar un anticipo para Minorista 2."
+        : currentModeKey() === "PAGO_DIRECTO"
+          ? `Este ${partyLabel} no tiene documentos pendientes. Puedes registrar el pago igualmente.`
+          : `Este ${partyLabel} no tiene documentos pendientes.`);
     updateSummary();
     markFinanceAccessReady();
   } catch (error) {
     if (sequence !== state.requestSequence[side]) return;
-    clearApplications(side);
+    if (page === 1) clearApplications(side);
     renderDebt(side);
     setMessage(refs.message, errorMessage(error, "No se pudo consultar la cartera."), "error");
     updateSummary();
+  } finally {
+    if (retailTwo && sequence === state.requestSequence[side]) elements.retailMore.disabled = false;
   }
 }
 
@@ -1471,9 +1557,10 @@ function movementPayload() {
     };
   }
 
+  const retailTwo = isRetailTwoPublicSale();
   const payload = {
     idempotency_key: state.idempotencyKey,
-    tipo: modeKey,
+    tipo: retailTwo ? "COBRO_MINORISTA" : modeKey,
     fecha_hora: elements.date.value,
     proveedor_id: mode.provider ? idValue(elements.provider.value) : null,
     moneda: elements.currency.value,
@@ -1486,8 +1573,9 @@ function movementPayload() {
 
   return {
     ...payload,
-    cliente_id: mode.client && elements.client.value ? idValue(elements.client.value) : null,
-    ...(mode.client && elements.client.value ? { cuenta_cliente: elements.clientAccount.value } : {}),
+    cliente_id: !retailTwo && mode.client ? idValue(elements.client.value) : null,
+    ...(retailTwo ? { estacion_minorista: 2 } : {}),
+    ...(mode.client && (elements.client.value || retailTwo) ? { cuenta_cliente: elements.clientAccount.value } : {}),
     cuenta_origen_id: mode.origin ? idValue(elements.origin.value) : null,
     cuenta_destino_id: mode.destination ? idValue(elements.destination.value) : null,
     metodo_pago_id: idValue(elements.method.value),
@@ -1544,6 +1632,7 @@ function resetMovement({
   selectedMode = currentModeKey()
 } = {}) {
   elements.form.reset();
+  elements.retailStation.value = "1";
   const selectedModeInput = document.querySelector(`[name="financeMovementType"][value="${selectedMode}"]`);
   if (selectedModeInput) selectedModeInput.checked = true;
   if (repeatContext) {
@@ -1553,10 +1642,9 @@ function resetMovement({
   } else {
     elements.date.value = toLocalDateTimeValue();
   }
-  state.debts = { CXC: [], CXP: [] };
   state.providerCredits = [];
-  state.applications.CXC.clear();
-  state.applications.CXP.clear();
+  clearApplications("CXC");
+  clearApplications("CXP");
   state.idempotencyKey = createIdempotencyKey();
   if (!keepMessage) setMessage(elements.message);
   [elements.cxcMessage, elements.cxpMessage].forEach((message) => setMessage(message));
@@ -1572,6 +1660,8 @@ async function saveMovement(event) {
   if (state.saving) return;
   setMessage(elements.message);
   const savedMode = currentModeKey();
+  const retailTwo = isRetailTwoPublicSale();
+  const registeredMode = retailTwo ? "COBRO_MINORISTA" : savedMode;
   const manualCustomerDebt = isManualCustomerDebt();
   let savedRecordId = null;
   let savedRecordDate = String(elements.date.value || "").slice(0, 10);
@@ -1581,7 +1671,7 @@ async function saveMovement(event) {
   try {
     const creditApplication = usesProviderCredit() ? providerCreditApplicationPayload() : null;
     const payload = creditApplication ? null : movementPayload();
-    repeatContext = movementRepeatContext(savedMode, {
+    repeatContext = movementRepeatContext(registeredMode, {
       currency: elements.currency.value,
       client: elements.client.value,
       clientAccount: elements.clientAccount.value,
@@ -1592,6 +1682,7 @@ async function saveMovement(event) {
     });
     state.saving = true;
     elements.clientAccount.disabled = true;
+    elements.retailStation.disabled = true;
     elements.save.disabled = true;
     elements.reset.disabled = true;
     elements.typeInputs.forEach((input) => { input.disabled = true; });
@@ -1624,12 +1715,11 @@ async function saveMovement(event) {
       refreshDaily: false,
       selectedMode: savedMode
     });
-    setMessage(
-      elements.message,
-      response?.message || `${manualCustomerDebt ? "Deuda" : "Movimiento"}${movementNumber ? ` #${movementNumber}` : ""} registrado correctamente.`,
-      "success"
-    );
-    dailyChannel?.postMessage({ type: "financial-movement-updated", mode: savedMode, date: savedRecordDate });
+    const confirmation = response?.message || `${manualCustomerDebt ? "Deuda" : "Movimiento"}${movementNumber ? ` #${movementNumber}` : ""} registrado correctamente.`;
+    setMessage(elements.message, retailTwo
+      ? `${confirmation} Consulta Venta público · Minorista 2 en el historial de Cobro minorista.`
+      : confirmation, "success");
+    dailyChannel?.postMessage({ type: "financial-movement-updated", mode: registeredMode, date: savedRecordDate });
     refreshDailyAfterSave = true;
   } catch (error) {
     setMessage(
@@ -1648,20 +1738,27 @@ async function saveMovement(event) {
   if (refreshDailyAfterSave) {
     void loadDailyRecords({
       force: true,
-      highlightedId: dailyRangeContains(savedRecordDate) ? savedRecordId : null,
+      highlightedId: registeredMode === savedMode && dailyRangeContains(savedRecordDate) ? savedRecordId : null,
       modeKey: savedMode
     });
   }
 }
 
-elements.typeInputs.forEach((input) => input.addEventListener("change", updateMode));
+elements.typeInputs.forEach((input) => input.addEventListener("change", () => {
+  if (elements.retailStation.value === "2") {
+    elements.retailStation.value = "1";
+    clearApplications("CXC");
+  }
+  updateMode();
+}));
 elements.providerPaymentSourceInputs.forEach((input) => input.addEventListener("change", () => {
   clearApplications("CXP");
   setMessage(elements.message);
   updateMode({ refreshDaily: false });
 }));
-for (const input of [elements.client, elements.clientAccount]) {
+for (const input of [elements.client, elements.clientAccount, elements.retailStation]) {
   input.addEventListener("change", () => {
+    if (input === elements.client) elements.retailStation.value = "1";
     clearApplications("CXC");
     updateClientAccount();
     renderDebt("CXC");
@@ -1699,10 +1796,15 @@ elements.currency.addEventListener("change", () => {
   clearApplications("CXP");
   populateAccounts();
   elements.currencyPrefix.textContent = currencyInputPrefix();
+  if (isRetailTwoPublicSale()) {
+    renderDebt("CXC");
+    updateSummary();
+  }
   void loadVisiblePortfolio();
   void loadProviderCredits();
 });
 elements.refresh.addEventListener("click", loadVisiblePortfolio);
+elements.retailMore.addEventListener("click", () => void loadPortfolio("CXC", state.retailPage + 1));
 elements.dailyRefresh.addEventListener("click", () => void loadDailyRecords({ force: true }));
 elements.dailyFilters.addEventListener("submit", applyDailyFilters);
 elements.dailyFrom.addEventListener("input", clearDailyFilterError);

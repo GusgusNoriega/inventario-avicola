@@ -14,6 +14,7 @@ class FinancialQueryService
     public function __construct(
         private readonly FinancialAccountBalanceService $balances,
         private readonly CustomerProductAccountService $customerAccounts,
+        private readonly RetailPublicSale $publicSale,
     ) {}
 
     /** @return array<string, mixed> */
@@ -50,6 +51,7 @@ class FinancialQueryService
                     'id' => (int) $party->id,
                     'numero_documento' => $party->numero_documento,
                     'nombre' => $party->nombre_razon_social,
+                    ...($role === 'CLIENTE' ? ['venta_publico' => RetailPublicSale::isPublicName($party->nombre_razon_social)] : []),
                 ])->all();
         };
 
@@ -93,6 +95,7 @@ class FinancialQueryService
         $account = $side === 'CXC' ? ($filters['cuenta_cliente'] ?? null) : null;
         $currency = $filters['moneda'] ?? $this->companyCurrency($companyId);
         $operation = $side === 'CXC' ? 'VENTA' : 'COMPRA';
+        $publicTwo = $side === 'CXC' && (int) ($filters['estacion_minorista'] ?? 0) === 2;
         $thirdPartyId = $side === 'CXC'
             ? ($filters['cliente_id'] ?? $filters['tercero_id'] ?? null)
             : ($filters['proveedor_id'] ?? $filters['tercero_id'] ?? null);
@@ -102,6 +105,7 @@ class FinancialQueryService
             ->where('comprobante.empresa_id', $companyId)
             ->where('comprobante.operacion', $operation)
             ->where('comprobante.moneda', $currency)
+            ->when($publicTwo, fn (Builder $query) => $query->whereIn('comprobante.id', RetailPublicSale::documentIds($companyId)))
             ->when($thirdPartyId, fn (Builder $query, int|string $id) => $query->where('comprobante.tercero_id', $id))
             ->when($account === null && isset($filters['estado']), fn (Builder $query) => $query->where('comprobante.estado', $filters['estado']))
             ->when($filters['naturaleza'] ?? null, fn (Builder $query, string $nature) => $query->where('comprobante.naturaleza', $nature))
@@ -223,6 +227,9 @@ class FinancialQueryService
                 'cargos_pendientes' => $charges,
                 'abonos_pendientes' => $credits,
                 'saldo_neto' => FinancialMoney::subtract($charges, $credits),
+                ...($publicTwo ? [
+                    'saldo_publico' => $this->publicSale->balances($companyId, $account)[$currency]['balance'] ?? '0.00',
+                ] : []),
             ],
             'meta' => $this->paginationMeta($paginator),
         ];
@@ -375,6 +382,7 @@ class FinancialQueryService
             })
             ->where('pago.empresa_id', $companyId)
             ->when($filters['tipo'] ?? null, fn (Builder $query, string $type) => $query->where('pago.tipo', $type))
+            ->when($filters['estacion_minorista'] ?? null, fn (Builder $query, $station) => $query->where('pago.estacion_minorista', $station))
             ->when($filters['estado'] ?? null, fn (Builder $query, string $status) => $query->where('pago.estado', $status))
             ->when($filters['aplicacion_estado'] ?? null, function (Builder $query, string $status): void {
                 $appliedSql = "(SELECT COALESCE(SUM(pa.importe_aplicado), 0) FROM pago_aplicaciones pa WHERE pa.pago_id = pago.id AND pa.lado = 'CXP')";
@@ -636,6 +644,7 @@ class FinancialQueryService
                 'codigo' => $payment->codigo,
                 'tipo' => $payment->tipo,
                 'cuenta_cliente' => $payment->cuenta_cliente,
+                'estacion_minorista' => $payment->estacion_minorista === null ? null : (int) $payment->estacion_minorista,
                 'fecha_hora' => $payment->fecha_hora,
                 'cliente' => $payment->cliente_id === null ? null : [
                     'id' => (int) $payment->cliente_id,

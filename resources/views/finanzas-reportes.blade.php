@@ -95,7 +95,18 @@
       <article class="report-card fin-card">
         <div class="report-card-heading"><span>02</span><div><h2>Estado de cuenta de cliente</h2><p>Ventas, devoluciones, cobros, saldo anterior y saldo acumulado.</p></div></div>
         <form method="GET" action="{{ route('finanzas.reportes.pdf', 'estado-cliente') }}" target="_blank" class="report-form">
-          <label class="fin-field report-wide"><span>Cliente</span><select name="cliente_id" required><option value="">Selecciona un cliente</option>@foreach($clients as $client)<option value="{{ $client->id }}">{{ $client->nombre_razon_social }}</option>@endforeach</select></label>
+          <label class="fin-field report-wide"><span>Cliente</span>
+            <select name="cliente_id" required id="reportStatementCustomer">
+              <option value="">Selecciona un cliente</option>
+              <option value="publico-2">Venta público · Minorista 2</option>
+              @foreach($clients as $client)<option value="{{ $client->id }}">{{ $client->nombre_razon_social }}</option>@endforeach
+            </select>
+          </label>
+          <label class="fin-field report-wide" id="reportPublicCurrency" hidden><span>Moneda de los despachos sin cliente</span>
+            <select name="moneda" disabled>
+              @foreach($reportCurrencies as $currency)<option value="{{ $currency }}" @selected($currency === $defaultReportCurrency)>{{ $currency }}</option>@endforeach
+            </select>
+          </label>
           @include('reports.partials.product-field')
           @include('reports.partials.date-fields')
           <p class="report-form-hint report-wide">Marca solo Pavo para ver su cuenta. Los demás productos comparten la cuenta General. Si combinas ambos grupos o dejas el filtro vacío, verás el saldo consolidado.</p>
@@ -113,13 +124,22 @@
       </article>
 
       <article class="report-card fin-card">
-        <div class="report-card-heading"><span>04</span><div><h2>Pagos y cobros</h2><p>Listado general con filtros opcionales por cuenta, usuario, tipo y método de pago.</p></div></div>
+        <div class="report-card-heading"><span>04</span><div><h2>Pagos y cobros</h2><p>Filtra por cuenta, usuario, tipo, método de pago o módulo de venta al público.</p></div></div>
         <form method="GET" action="{{ route('finanzas.reportes.pdf', 'pagos') }}" target="_blank" class="report-form">
           <label class="fin-field"><span>Tipo</span><select name="tipo"><option value="">Todos</option>@foreach($paymentTypes as $paymentType)<option value="{{ $paymentType }}">{{ str_replace('_', ' ', $paymentType) }}</option>@endforeach</select></label>
           <label class="fin-field"><span>Metodo</span><select name="metodo_pago_id"><option value="">Todos</option>@foreach($paymentMethods as $method)<option value="{{ $method->id }}">{{ $method->nombre }}</option>@endforeach</select></label>
           @include('reports.partials.account-field')
           @include('reports.partials.user-field', ['required' => false, 'label' => 'Usuario responsable'])
           @include('reports.partials.date-fields')
+          <label class="fin-field report-wide"><span>Venta al público</span>
+            <select name="estacion_minorista">
+              <option value="">Todos los movimientos</option>
+              @foreach($retailModules as $station => $label)
+                <option value="{{ $station }}">{{ $label }}</option>
+              @endforeach
+            </select>
+          </label>
+          <p class="report-form-hint report-wide">Al elegir un módulo verás solo los cobros registrados con ese origen. Los pagos anteriores sin módulo se conservan en «Todos los movimientos».</p>
           @include('reports.partials.form-actions', ['reportType' => 'pagos'])
         </form>
       </article>
@@ -163,6 +183,7 @@
               @foreach($retailModules as $station => $label)
                 <option value="{{ $station }}">{{ $label }}</option>
               @endforeach
+              <option value="publico-2">Minorista 2 · Solo venta público sin cliente</option>
             </select>
           </label>
           <label class="fin-field"><span>Estado de pago</span>
@@ -176,7 +197,7 @@
           @include('reports.partials.product-field', ['reportProducts' => $retailProducts])
           <label class="fin-field"><span>Desde</span><input type="date" name="desde" value="{{ $retailOperatingDate }}" required></label>
           <label class="fin-field"><span>Hasta</span><input type="date" name="hasta" value="{{ $retailOperatingDate }}" required></label>
-          <p class="report-form-hint report-wide">Marca solo Pavo para consultar sus pagos y saldos por ticket. «Con saldo» reúne pagos parciales y pendientes. «Todos los estados» incluye las devoluciones por separado.</p>
+          <p class="report-form-hint report-wide">Elige «Todos los estados» para ver el saldo de Venta público de Minorista 2 con los cobros sin aplicar. «Con saldo» muestra los tickets pendientes o parciales. Marca solo Pavo para consultar esa cuenta.</p>
           @include('reports.partials.form-actions', ['reportType' => 'despachos-minoristas', 'showImage' => false])
         </form>
       </article>
@@ -184,6 +205,16 @@
   </main>
 
   <script>
+    const statementCustomer = document.getElementById('reportStatementCustomer');
+    const publicCurrency = document.getElementById('reportPublicCurrency');
+    function updateStatementCurrency() {
+      publicCurrency.hidden = statementCustomer.value !== 'publico-2';
+      publicCurrency.querySelector('select').disabled = publicCurrency.hidden;
+    }
+    statementCustomer.addEventListener('change', updateStatementCurrency);
+    window.addEventListener('pageshow', updateStatementCurrency);
+    updateStatementCurrency();
+
     document.querySelectorAll('.report-products').forEach((field) => {
       const options = field.querySelectorAll('input[type="checkbox"]');
       const status = field.querySelector('[role="status"]');

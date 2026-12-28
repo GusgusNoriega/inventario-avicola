@@ -79,6 +79,15 @@
           <span>Hasta</span>
           <input id="financeManagementTo" type="date">
         </label>
+        <label id="financeManagementStationField" class="fin-field">
+          <span>Venta al público</span>
+          <select id="financeManagementStation" name="estacion_minorista">
+            <option value="">Sin filtro</option>
+            @foreach(\App\Services\RetailDispatchReportService::MODULES as $station => $label)
+              <option value="{{ $station }}">{{ $label }}</option>
+            @endforeach
+          </select>
+        </label>
         <div class="fin-filter-actions">
           <button class="fin-btn fin-btn-primary" type="submit">Aplicar filtros</button>
           <button id="financeManagementClear" class="fin-btn fin-btn-ghost" type="button">Limpiar</button>

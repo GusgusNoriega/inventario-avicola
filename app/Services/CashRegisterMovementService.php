@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\CuentaFinanciera;
 use App\Models\MovimientoCajaEfectivo;
 use App\Models\Pago;
+use App\Models\Tercero;
+use App\Models\TerceroRole;
 use App\Models\User;
 use App\Support\FinancialMoney;
 use Carbon\CarbonImmutable;
@@ -132,6 +134,11 @@ class CashRegisterMovementService
                 ]);
             }
 
+            // Conservar el origen al corregir fecha o detalle, también en registros históricos.
+            if (isset($data['cliente_id']) && (int) $data['cliente_id'] === (int) $cashMovement->cliente_id) {
+                $data['estacion_minorista'] ??= $payment->estacion_minorista;
+                $data['cuenta_cliente'] = $payment->cuenta_cliente;
+            }
             $context = $this->context($companyId, $data);
             $payload = $this->movementPayload(
                 $companyId,
@@ -149,7 +156,7 @@ class CashRegisterMovementService
                 abort_unless(
                     $actor->hasPermission('PAGOS_ANULAR'),
                     403,
-                    'Para cambiar importe, caja, direccion o contraparte tambien se requiere PAGOS_ANULAR.',
+                    'Para cambiar importe, caja, dirección, contraparte o módulo también se requiere PAGOS_ANULAR.',
                 );
                 $this->movements->void(
                     $companyId,
@@ -389,6 +396,19 @@ class CashRegisterMovementService
             $type = Pago::TYPE_CUSTOMER_COLLECTION;
             $customerId = (int) $data['cliente_id'];
             $destinationId = (int) $context['caja']->id;
+            if ((int) ($data['estacion_minorista'] ?? 0) === 2) {
+                $name = Tercero::query()->where('empresa_id', $companyId)
+                    ->where('estado', Tercero::STATUS_ACTIVE)->conRol(TerceroRole::CLIENT)
+                    ->whereKey($customerId)->lockForUpdate()->value('nombre_razon_social');
+                if (! RetailPublicSale::isPublicName($name)) {
+                    throw ValidationException::withMessages([
+                        'estacion_minorista' => 'Selecciona Venta al público para registrar un cobro de Despacho minorista 2.',
+                    ]);
+                }
+                // La ficha permite seleccionar el origen en caja. Los tickets públicos del segundo módulo no tienen cliente.
+                $type = Pago::TYPE_RETAIL_COLLECTION;
+                $customerId = null;
+            }
         } elseif ($counterpart === MovimientoCajaEfectivo::COUNTERPART_CASH_REGISTER) {
             $type = Pago::TYPE_INTERNAL_TRANSFER;
             $originId = $isIncome
@@ -411,6 +431,8 @@ class CashRegisterMovementService
                 $this->companyTimezone($companyId),
             ),
             'cliente_id' => $customerId,
+            'cuenta_cliente' => $data['cuenta_cliente'] ?? null,
+            'estacion_minorista' => $data['estacion_minorista'] ?? null,
             'proveedor_id' => null,
             'cuenta_origen_id' => $originId,
             'cuenta_destino_id' => $destinationId,
@@ -427,6 +449,10 @@ class CashRegisterMovementService
     private function assertSameRequest(object $cashMovement, array $data, array $payload): void
     {
         $payment = DB::table('pagos')->where('id', $cashMovement->pago_id)->first();
+        // Omitir la estación al crear un cobro público equivale a elegir Minorista 1.
+        if ((int) $payment?->estacion_minorista === 1) {
+            $payload['estacion_minorista'] ??= 1;
+        }
         $same = $payment
             && (int) $cashMovement->caja_id === (int) $data['caja_id']
             && $cashMovement->direccion === $data['direccion']
@@ -451,6 +477,7 @@ class CashRegisterMovementService
     {
         return $payment->tipo === $payload['tipo']
             && (int) ($payment->cliente_id ?? 0) === (int) ($payload['cliente_id'] ?? 0)
+            && (int) $payment->estacion_minorista === (int) $payload['estacion_minorista']
             && (int) ($payment->proveedor_id ?? 0) === (int) ($payload['proveedor_id'] ?? 0)
             && (int) ($payment->cuenta_origen_id ?? 0) === (int) ($payload['cuenta_origen_id'] ?? 0)
             && (int) ($payment->cuenta_destino_id ?? 0) === (int) ($payload['cuenta_destino_id'] ?? 0)

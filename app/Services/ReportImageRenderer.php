@@ -35,6 +35,7 @@ class ReportImageRenderer
         $firstCapacity = match (true) {
             $landscape => 20,
             $payload['type'] === 'deuda-clientes' => 29,
+            isset($payload['data']['public_currency']) => 34,
             $payload['type'] === 'estado-cliente' => 37,
             default => 34,
         };
@@ -160,7 +161,7 @@ class ReportImageRenderer
                 );
                 $cursorY += 42;
             }
-            if ($payload['type'] === 'estado-cliente') {
+            if ($payload['type'] === 'estado-cliente' && ! isset($payload['data']['public_currency'])) {
                 if (isset($payload['data']['product_amount'])) {
                     $balance = number_format($payload['data']['balance'], 2);
                     $this->centerText($image, 'Saldo final  '.$balance, 15, $cursorY, $primary, true, $width);
@@ -396,6 +397,15 @@ class ReportImageRenderer
      */
     private function summary(string $type, array $data): array
     {
+        if (isset($data['public_currency'])) {
+            return [
+                ['Saldo anterior', number_format($data['opening'], 2)],
+                ['Despachado', number_format($data['charges'], 2)],
+                ['Cobrado', number_format($data['credits'], 2)],
+                ['Saldo final', number_format($data['balance'], 2)],
+            ];
+        }
+
         return match ($type) {
             'deuda-clientes' => [
                 ...(isset($data['totals']['product_amount']) ? [

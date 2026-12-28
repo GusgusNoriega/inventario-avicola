@@ -46,6 +46,13 @@ class StoreCashRegisterMovementRequest extends FinancialFormRequest
                 'integer',
                 'min:1',
             ],
+            'estacion_minorista' => [
+                'nullable',
+                Rule::prohibitedIf($direction !== MovimientoCajaEfectivo::DIRECTION_INCOME
+                    || $counterpart !== MovimientoCajaEfectivo::COUNTERPART_CUSTOMER),
+                'integer',
+                'in:1,2',
+            ],
             'otra_caja_id' => [
                 'nullable',
                 Rule::requiredIf($counterpart === MovimientoCajaEfectivo::COUNTERPART_CASH_REGISTER),

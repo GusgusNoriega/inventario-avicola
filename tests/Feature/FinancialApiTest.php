@@ -329,6 +329,33 @@ class FinancialApiTest extends TestCase
             ->assertJsonValidationErrors('hasta');
     }
 
+    public function test_movement_history_and_trace_filter_by_public_sale_station_without_assigning_old_payments(): void
+    {
+        $client = $this->thirdParty('CLIENTE', 'VENTA PUBLICO', '10555554');
+        foreach ([null, 1, 2] as $station) {
+            DB::table('pagos')->insert([
+                'empresa_id' => $this->user->empresa_id, 'codigo' => 'PG-'.($station ?? 'HISTORICO'),
+                'tipo' => $station === 2 ? 'COBRO_MINORISTA' : 'COBRO_CLIENTE',
+                'cliente_id' => $station === 2 ? null : $client,
+                'estacion_minorista' => $station, 'fecha_hora' => now(), 'direccion' => 'INGRESO',
+                'estado' => 'REGISTRADO', 'moneda' => 'PEN', 'importe' => '10.00', 'metodo' => 'EFECTIVO',
+                'created_by' => $this->user->id, 'created_at' => now(),
+            ]);
+        }
+
+        foreach (['movimientos', 'trazabilidad'] as $endpoint) {
+            $path = '/api/v1/finanzas/'.$endpoint;
+            $this->getJson($path)->assertOk()->assertJsonCount(3, 'data')
+                ->assertJsonFragment(['codigo' => 'PG-HISTORICO', 'estacion_minorista' => null]);
+            foreach ([1, 2] as $station) {
+                $this->getJson($path.'?estacion_minorista='.$station)->assertOk()->assertJsonPath('meta.total', 1)
+                    ->assertJsonPath('data.0.codigo', 'PG-'.$station)->assertJsonPath('data.0.estacion_minorista', $station);
+            }
+            $this->getJson($path.'?estacion_minorista=3')->assertUnprocessable()
+                ->assertJsonValidationErrors('estacion_minorista');
+        }
+    }
+
     public function test_each_movement_flow_rejects_fields_that_do_not_belong_to_it(): void
     {
         $client = $this->thirdParty('CLIENTE', 'CLIENTE FLUJOS', '10555555');

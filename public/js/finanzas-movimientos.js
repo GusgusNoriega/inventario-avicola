@@ -38,6 +38,8 @@ const elements = {
   status: document.getElementById("financeManagementStatus"),
   type: document.getElementById("financeManagementType"),
   typeField: document.getElementById("financeManagementTypeField"),
+  station: document.getElementById("financeManagementStation"),
+  stationField: document.getElementById("financeManagementStationField"),
   from: document.getElementById("financeManagementFrom"),
   to: document.getElementById("financeManagementTo"),
   clear: document.getElementById("financeManagementClear"),
@@ -96,7 +98,8 @@ function localDateTime(value) {
 }
 
 function counterpart(record) {
-  return firstDefined(record, ["cliente.nombre", "proveedor.nombre"], "Sin contraparte");
+  const fallback = record.tipo === "COBRO_MINORISTA" ? "Venta público" : "Sin contraparte";
+  return firstDefined(record, ["cliente.nombre", "proveedor.nombre"], fallback);
 }
 
 function accountLabel(record) {
@@ -140,13 +143,16 @@ function renderMovements(records) {
   elements.movementsRows.innerHTML = records.map((record) => {
     const type = String(record.tipo || "");
     const isReverse = Boolean(record.reversa_de_pago_id);
+    const station = record.estacion_minorista
+      ? `<small>Despacho minorista ${escapeHtml(record.estacion_minorista)}</small>`
+      : "";
     const application = record.aplicacion;
     const credit = application && Number(application.importe_sin_aplicar) > 0
       ? `<small>Disponible: ${escapeHtml(formatMoney(application.importe_sin_aplicar, record.moneda))}</small>`
       : "";
     return `<tr class="${record.estado === "ANULADO" || isReverse ? "is-muted" : ""}">
       <td><strong>${escapeHtml(formatDateTime(record.fecha_hora))}</strong><small>${escapeHtml(record.codigo || `#${record.id}`)}</small></td>
-      <td><strong>${escapeHtml(isReverse ? `Reversa de ${TYPE_LABELS[type] || type}` : TYPE_LABELS[type] || type)}</strong>${credit}</td>
+      <td><strong>${escapeHtml(isReverse ? `Reversa de ${TYPE_LABELS[type] || type}` : TYPE_LABELS[type] || type)}</strong>${station}${credit}</td>
       <td><strong>${escapeHtml(counterpart(record))}</strong><small>${escapeHtml(firstDefined(record, ["cliente.numero_documento", "proveedor.numero_documento"], "—"))}</small>${accountLabel(record)}</td>
       <td><strong>${escapeHtml(record.referencia || "Sin referencia")}</strong><small>${escapeHtml(record.observaciones || "Sin observaciones")}</small></td>
       <td>${statusBadge(isReverse ? "REVERSA" : record.estado)}</td>
@@ -192,7 +198,10 @@ function query() {
   if (elements.status.value) params.set("estado", elements.status.value);
   if (elements.from.value) params.set("desde", elements.from.value);
   if (elements.to.value) params.set("hasta", elements.to.value);
-  if (state.active === "movements" && elements.type.value) params.set("tipo", elements.type.value);
+  if (state.active === "movements") {
+    if (elements.type.value) params.set("tipo", elements.type.value);
+    if (elements.station.value) params.set("estacion_minorista", elements.station.value);
+  }
   return params;
 }
 
@@ -250,6 +259,7 @@ function switchTab(active) {
   elements.movementsPanel.hidden = !movements;
   elements.debtsPanel.hidden = movements;
   elements.typeField.hidden = !movements;
+  elements.stationField.hidden = !movements;
   setStatusOptions(active);
   void loadRecords();
 }

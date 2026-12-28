@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'tipo',
     'cliente_id',
     'cuenta_cliente',
+    'estacion_minorista',
     'proveedor_id',
     'cuenta_origen_id',
     'cuenta_destino_id',
@@ -249,6 +250,7 @@ class Pago extends Model
         return [
             'fecha_hora' => 'datetime',
             'importe' => 'decimal:2',
+            'estacion_minorista' => 'integer',
             'anulada_at' => 'datetime',
         ];
     }

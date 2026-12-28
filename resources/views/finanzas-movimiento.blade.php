@@ -80,6 +80,14 @@
               <select id="financeMovementClient"><option value="">Selecciona un cliente</option></select>
               <small id="financeMovementClientHelp">Se mostrarán sus documentos pendientes.</small>
             </label>
+            <label id="financeMovementRetailStationField" class="fin-field" hidden>
+              <span>Origen de la venta al público</span>
+              <select id="financeMovementRetailStation" disabled>
+                <option value="1">Venta público general</option>
+                <option value="2">Venta público · Minorista 2</option>
+              </select>
+              <small id="financeMovementRetailStationHelp">La venta general corresponde a Despacho minorista 1.</small>
+            </label>
             <label id="financeMovementClientAccountField" class="fin-field">
               <span>Cuenta del cliente <b>*</b></span>
               <select id="financeMovementClientAccount" required>
@@ -161,8 +169,12 @@
           <p class="fin-eyebrow">Resumen</p>
           <h2 id="financeApplicationSummaryTitle">Distribución del importe</h2>
           <div id="financeProviderCreditAvailableLine" class="fin-summary-line" hidden><span>Saldo disponible de la fuente</span><strong id="financeProviderCreditAvailable">S/ 0.00</strong></div>
+          <div id="financeRetailBalanceLine" class="fin-summary-line" aria-live="polite" hidden>
+            <span id="financeRetailBalanceLabel">Saldo actual · Minorista 2</span>
+            <strong id="financeRetailBalance">—</strong>
+          </div>
           <div class="fin-summary-line"><span id="financeMovementTotalLabel">Importe del movimiento</span><strong id="financeMovementTotal">S/ 0.00</strong></div>
-          <div id="financeCxcSummaryLine" class="fin-summary-line"><span>Aplicado a clientes</span><strong id="financeMovementCxcApplied">S/ 0.00</strong></div>
+          <div id="financeCxcSummaryLine" class="fin-summary-line"><span id="financeCxcSummaryLabel">Aplicado a clientes</span><strong id="financeMovementCxcApplied">S/ 0.00</strong></div>
           <div id="financeCxpSummaryLine" class="fin-summary-line" hidden><span>Aplicado a proveedores</span><strong id="financeMovementCxpApplied">S/ 0.00</strong></div>
           <div class="fin-summary-line fin-summary-line-total"><span id="financeMovementUnappliedLabel">Sin aplicar</span><strong id="financeMovementUnapplied">S/ 0.00</strong></div>
           <p id="financeApplicationHint" class="fin-summary-hint">Puedes dejar parte del cobro sin aplicar como saldo a favor del cliente.</p>
@@ -190,6 +202,7 @@
             </div>
             <p id="financeCxcMessage" class="fin-message">Selecciona un cliente para consultar su cartera.</p>
             <div id="financeCxcList" class="fin-debt-list"></div>
+            <button id="financeRetailMore" class="fin-btn fin-btn-ghost fin-btn-small" type="button" hidden>Cargar más tickets</button>
           </section>
 
           <section id="financeCxpPanel" class="fin-debt-panel" aria-labelledby="financeCxpTitle" hidden>

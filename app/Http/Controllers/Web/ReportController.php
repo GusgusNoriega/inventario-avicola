@@ -294,11 +294,16 @@ class ReportController extends Controller
                 $rules['producto_id'] = ['nullable', 'integer', $allowedProduct];
             }
         }
-        if ($type === 'estado-cliente') {
+        $publicStatement = $type === 'estado-cliente' && $request->input('cliente_id') === 'publico-2';
+        $publicDispatches = $type === 'despachos-minoristas' && $request->input('modulo') === 'publico-2';
+        if ($publicStatement) {
+            $rules['cliente_id'] = ['required', 'in:publico-2'];
+            $rules['moneda'] = ['nullable', 'string', 'regex:/^[A-Z]{3}$/'];
+        } elseif ($type === 'estado-cliente') {
             $rules['cliente_id'] = ['required', 'integer'];
         }
         if ($type === 'despachos-minoristas') {
-            $rules['modulo'] = ['nullable', 'integer', Rule::in(array_keys(RetailDispatchReportService::MODULES))];
+            $rules['modulo'] = ['nullable', Rule::in([...array_keys(RetailDispatchReportService::MODULES), 'publico-2'])];
             $rules['estado_pago'] = ['nullable', 'string', Rule::in(array_keys(RetailDispatchReportService::PAYMENT_FILTERS))];
         }
         if ($type === 'deuda-clientes') {
@@ -309,6 +314,7 @@ class ReportController extends Controller
         }
         if ($type === 'pagos') {
             $rules['tipo'] = ['nullable', 'string', Rule::in(Pago::TYPES)];
+            $rules['estacion_minorista'] = ['nullable', 'integer', Rule::in(array_keys(RetailDispatchReportService::MODULES))];
             $rules['metodo_pago_id'] = ['nullable', 'integer'];
             $rules['cuenta_id'] = ['nullable', 'integer'];
             $rules['usuario_id'] = ['nullable', 'integer'];
@@ -375,11 +381,15 @@ class ReportController extends Controller
                 $companyId,
                 $validated['desde'],
                 $validated['hasta'],
-                isset($validated['modulo']) ? (int) $validated['modulo'] : null,
+                $publicDispatches ? 2 : (isset($validated['modulo']) ? (int) $validated['modulo'] : null),
                 $validated['estado_pago'] ?? null,
                 $productIds,
+                $publicDispatches,
             )),
-            'estado-cliente' => $this->reports->customerStatement($companyId, (int) $validated['cliente_id'], $validated['desde'], $validated['hasta'], $productIds),
+            'estado-cliente' => $publicStatement
+                ? $this->reports->publicRetailStatement($companyId, $validated['desde'], $validated['hasta'],
+                    $validated['moneda'] ?? $this->defaultReportCurrency($company), $productIds)
+                : $this->reports->customerStatement($companyId, (int) $validated['cliente_id'], $validated['desde'], $validated['hasta'], $productIds),
             'estado-proveedor' => $this->reports->providerStatement($companyId, (int) $validated['proveedor_id'], $validated['desde'], $validated['hasta']),
             'pagos' => $this->reports->payments($companyId, $validated['desde'], $validated['hasta'], $validated),
             'responsable' => $this->reports->responsibleMovements(
@@ -400,13 +410,16 @@ class ReportController extends Controller
             'pagos' => 'Reporte de pagos y cobros',
             'responsable' => 'Movimientos por responsable',
         ];
+        if ($type === 'pagos' && isset($validated['estacion_minorista'])) {
+            $titles['pagos'] .= ' · '.RetailDispatchReportService::MODULES[$validated['estacion_minorista']];
+        }
 
         return [
             'company' => $company,
             'type' => $type,
             'title' => $titles[$type].(count($productIds) === 1 ? ' · '.$selectedProducts->first()->nombre : ''),
             'productNames' => $selectedProducts->pluck('nombre')->all(),
-            'productSuffix' => $productIds ? '-'.Str::slug($selectedProducts->implode('codigo', '-')) : '',
+            'productSuffix' => ($publicStatement ? '-publico-2' : '').($productIds ? '-'.Str::slug($selectedProducts->implode('codigo', '-')) : ''),
             'productNote' => $productIds && in_array($type, ['estado-cliente', 'deuda-clientes', 'despachos-minoristas'], true)
                 ? $accountNote : null,
             'from' => $validated['desde'],
@@ -467,7 +480,7 @@ class ReportController extends Controller
                 ->pluck('moneda'))
             ->merge(DB::table('pagos')
                 ->where('empresa_id', $companyId)
-                ->whereNotNull('cliente_id')
+                ->where(fn ($query) => $query->whereNotNull('cliente_id')->orWhere('estacion_minorista', 2))
                 ->distinct()
                 ->pluck('moneda'))
             ->map(fn (mixed $currency): string => strtoupper(trim((string) $currency)))

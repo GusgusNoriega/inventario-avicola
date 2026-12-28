@@ -13,6 +13,7 @@ class ListFinancialMovementsRequest extends FinancialFormRequest
         return [
             'buscar' => ['nullable', 'string', 'max:100'],
             'tipo' => ['nullable', Rule::in(Pago::TYPES)],
+            'estacion_minorista' => ['nullable', 'integer', Rule::in([1, 2])],
             'estado' => ['nullable', Rule::in(['REGISTRADO', 'ANULADO'])],
             'aplicacion_estado' => ['nullable', Rule::in([
                 'SIN_APLICAR', 'PARCIAL', 'APLICADO', 'CON_SALDO',

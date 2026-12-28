@@ -19,9 +19,10 @@ class StoreFinancialMovementRequest extends FinancialFormRequest
             )))],
             'fecha_hora' => ['nullable', 'date'],
             'cliente_id' => ['nullable', 'prohibited_if:tipo,'.Pago::TYPE_PROVIDER_CREDIT, 'integer', 'min:1'],
+            'estacion_minorista' => ['nullable', 'integer', Rule::in([1, 2])],
             'cuenta_cliente' => [
                 'nullable',
-                Rule::prohibitedIf(fn (): bool => ! $this->filled('cliente_id')),
+                Rule::prohibitedIf(fn (): bool => ! $this->filled('cliente_id') && $this->integer('estacion_minorista') !== 2),
                 Rule::in([CustomerProductAccountService::GENERAL, CustomerProductAccountService::PAVO]),
             ],
             'proveedor_id' => ['nullable', 'integer', 'min:1'],
