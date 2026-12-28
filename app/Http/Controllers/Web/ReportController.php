@@ -52,7 +52,7 @@ class ReportController extends Controller
             ->where('tercero.empresa_id', $companyId)
             ->where('rol.rol', $role)
             ->orderBy('tercero.nombre_razon_social')
-            ->get(['tercero.id', 'tercero.nombre_razon_social']);
+            ->get(['tercero.id', 'tercero.nombre_razon_social', 'tercero.numero_documento']);
 
         $products = $this->reportProducts();
 
@@ -136,7 +136,12 @@ class ReportController extends Controller
         if ($type === 'despachos-minoristas') {
             $colors = array_map($this->reportPalettes->dompdfColor(...), $payload['reportPalette']);
             (new RetailDispatchPdfTable($dompdf, $colors))->render($payload);
-            $prefix .= isset($validated['modulo']) ? '-'.$validated['modulo'] : '';
+            if (($validated['cliente_id'] ?? null) === 'publico-2') {
+                $prefix .= '-publico-2';
+            } else {
+                $prefix .= isset($validated['modulo']) ? '-'.$validated['modulo'] : '';
+                $prefix .= isset($validated['cliente_id']) ? '-cliente-'.$validated['cliente_id'] : '';
+            }
             $prefix .= isset($validated['estado_pago']) ? '-'.strtolower($validated['estado_pago']) : '';
         } else {
             $this->addPageNumbers(
@@ -295,7 +300,9 @@ class ReportController extends Controller
             }
         }
         $publicStatement = $type === 'estado-cliente' && $request->input('cliente_id') === 'publico-2';
-        $publicDispatches = $type === 'despachos-minoristas' && $request->input('modulo') === 'publico-2';
+        // Los enlaces anteriores enviaban la venta sin cliente en el campo de módulo.
+        $publicDispatches = $type === 'despachos-minoristas'
+            && ($request->input('modulo') === 'publico-2' || $request->input('cliente_id') === 'publico-2');
         if ($publicStatement) {
             $rules['cliente_id'] = ['required', 'in:publico-2'];
             $rules['moneda'] = ['nullable', 'string', 'regex:/^[A-Z]{3}$/'];
@@ -303,7 +310,8 @@ class ReportController extends Controller
             $rules['cliente_id'] = ['required', 'integer'];
         }
         if ($type === 'despachos-minoristas') {
-            $rules['modulo'] = ['nullable', Rule::in([...array_keys(RetailDispatchReportService::MODULES), 'publico-2'])];
+            $rules['modulo'] = ['nullable', Rule::in($publicDispatches ? [2, 'publico-2'] : array_keys(RetailDispatchReportService::MODULES))];
+            $rules['cliente_id'] = $publicDispatches ? ['nullable', 'in:publico-2'] : ['nullable', 'integer'];
             $rules['estado_pago'] = ['nullable', 'string', Rule::in(array_keys(RetailDispatchReportService::PAYMENT_FILTERS))];
         }
         if ($type === 'deuda-clientes') {
@@ -385,6 +393,7 @@ class ReportController extends Controller
                 $validated['estado_pago'] ?? null,
                 $productIds,
                 $publicDispatches,
+                ! $publicDispatches && isset($validated['cliente_id']) ? (int) $validated['cliente_id'] : null,
             )),
             'estado-cliente' => $publicStatement
                 ? $this->reports->publicRetailStatement($companyId, $validated['desde'], $validated['hasta'],

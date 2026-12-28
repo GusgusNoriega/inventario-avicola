@@ -1641,6 +1641,60 @@ class RetailDispatchApiTest extends TestCase
         $this->assertSame('0.00', $restored['discount']);
     }
 
+    public function test_retail_pdf_filters_the_selected_client_before_totals_and_separates_anonymous_sales(): void
+    {
+        $this->makeAdministrator($this->user);
+        $this->travelTo(now('America/Lima')->setTime(12, 0));
+        $client = Tercero::findOrFail($this->clientId);
+        $client->update(['nombre_razon_social' => 'VENTA PUBLICO']);
+        $other = $client->replicate();
+        $other->numero_documento = '20222222222';
+        $other->save();
+        $other->roles()->create(['rol' => 'CLIENTE']);
+
+        $one = $this->postJson('/api/v1/despacho-minorista/tickets', $this->payload())->assertCreated()->json('data');
+        $second = '/api/v1/despacho-minorista-2/tickets';
+        $named = $this->payload();
+        $named['weighings'][0]['weight_source'] = Balanza::CODE_RETAIL_2;
+        $this->postJson($second, $named)->assertCreated();
+        $this->createGeneralPrice(8);
+        $public = $this->payload();
+        unset($public['client_id'], $public['delivery']);
+        $public['weighings'][0]['weight_source'] = 'MANUAL';
+        $public['expected_prices'][TipoPollo::CHICKEN_DRESSED] = 8;
+        $this->postJson($second, $public)->assertCreated();
+        $this->postJson($second, [
+            ...$public, 'draft_id' => (string) Str::uuid(), 'client_id' => $other->id, 'delivery' => $named['delivery'],
+        ])->assertCreated();
+
+        $this->actingAs($this->user, 'web');
+        $query = ['type' => 'despachos-minoristas', 'desde' => $one['operating_date'], 'hasta' => $one['operating_date']];
+        view()->composer('reports.pdf', function ($view) use (&$data): void {
+            $data = $view->getData()['data'];
+        });
+        $this->get(route('finanzas.reportes.pdf', [...$query, 'modulo' => 2, 'cliente_id' => '']))->assertOk();
+        $this->assertSame(3, $data['sections']->sole()['totals']['tickets']);
+        $this->assertSame('171.50', $data['sections']->sole()['totals']['total']);
+
+        $this->get(route('finanzas.reportes.pdf', [...$query, 'cliente_id' => $client->id]))->assertOk();
+        $this->assertCount(2, $data['sections']->sole()['modules']);
+        $this->assertSame('119.00', $data['sections']->sole()['totals']['total']);
+        $this->assertEmpty($data['public_balances']);
+
+        $this->get(route('finanzas.reportes.pdf', [
+            ...$query, 'modulo' => 2, 'cliente_id' => $client->id, 'producto_id' => [$this->typeId],
+            'estado_pago' => 'CON_SALDO', 'descargar' => 1,
+        ]))->assertOk()->assertDownload();
+        $this->assertSame('Con saldo · VENTA PUBLICO', $data['filter']);
+        $this->assertSame(1, $data['sections']->sole()['totals']['tickets']);
+        $this->assertSame('59.50', $data['sections']->sole()['totals']['balance']);
+
+        $this->get(route('finanzas.reportes.pdf', [...$query, 'modulo' => 2, 'cliente_id' => 'publico-2']))->assertOk();
+        $this->assertSame(1, $data['sections']->sole()['totals']['tickets']);
+        $this->assertSame('56.00', $data['sections']->sole()['totals']['total']);
+        $this->assertSame('56.00', $data['public_balances']['PEN']['balance']);
+    }
+
     public function test_public_retail_two_has_its_own_statement_and_never_credits_the_regular_customer(): void
     {
         $this->makeAdministrator($this->user);

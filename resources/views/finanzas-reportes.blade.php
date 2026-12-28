@@ -178,12 +178,11 @@
         <div class="report-card-heading"><span>08</span><div><h2>Despachos minoristas por módulo</h2><p>Consulta las salidas de cada módulo por jornada, con el importe pagado y el saldo actual de cada ticket.</p></div></div>
         <form method="GET" action="{{ route('finanzas.reportes.pdf', 'despachos-minoristas') }}" target="_blank" class="report-form">
           <label class="fin-field"><span>Módulo</span>
-            <select name="modulo">
+            <select name="modulo" id="retailReportModule">
               <option value="">Ambos módulos</option>
               @foreach($retailModules as $station => $label)
                 <option value="{{ $station }}">{{ $label }}</option>
               @endforeach
-              <option value="publico-2">Minorista 2 · Solo venta público sin cliente</option>
             </select>
           </label>
           <label class="fin-field"><span>Estado de pago</span>
@@ -194,16 +193,40 @@
               @endforeach
             </select>
           </label>
+          <label class="fin-field"><span>Buscar cliente</span>
+            <input id="retailReportSearch" type="search" placeholder="Nombre o número de documento" autocomplete="off" aria-controls="retailReportClient" disabled>
+          </label>
+          <label class="fin-field"><span>Cliente</span>
+            <select name="cliente_id" id="retailReportClient">
+              <option value="">General · Todos los despachos</option>
+              <option value="publico-2">Venta al público · Sin cliente (Minorista 2)</option>
+              <optgroup label="Clientes registrados">
+                @foreach($clients as $client)
+                  <option value="{{ $client->id }}">{{ $client->nombre_razon_social }} · {{ $client->numero_documento }}</option>
+                @endforeach
+              </optgroup>
+            </select>
+          </label>
+          <p class="report-form-hint report-wide">Para las ventas al público de Minorista 1, busca la ficha «Venta Público». En Minorista 2, elige «Venta al público · Sin cliente» para ver las ventas sin ficha.</p>
           @include('reports.partials.product-field', ['reportProducts' => $retailProducts])
           <label class="fin-field"><span>Desde</span><input type="date" name="desde" value="{{ $retailOperatingDate }}" required></label>
           <label class="fin-field"><span>Hasta</span><input type="date" name="hasta" value="{{ $retailOperatingDate }}" required></label>
-          <p class="report-form-hint report-wide">Elige «Todos los estados» para ver el saldo de Venta público de Minorista 2 con los cobros sin aplicar. «Con saldo» muestra los tickets pendientes o parciales. Marca solo Pavo para consultar esa cuenta.</p>
+          <p class="report-form-hint report-wide">Para incluir los cobros sin aplicar de las ventas sin cliente de Minorista 2, elige «Todos los estados». «Con saldo» muestra los tickets pendientes o parciales. Marca solo Pavo para consultar esa cuenta.</p>
           @include('reports.partials.form-actions', ['reportType' => 'despachos-minoristas', 'showImage' => false])
         </form>
       </article>
     </section>
   </main>
 
+  <script type="module">
+    import { bindRetailReportClient } from "{{ asset('js/retail-report-client.js') }}?v={{ filemtime(public_path('js/retail-report-client.js')) }}";
+
+    bindRetailReportClient(
+      document.getElementById('retailReportModule'),
+      document.getElementById('retailReportSearch'),
+      document.getElementById('retailReportClient'),
+    );
+  </script>
   <script>
     const statementCustomer = document.getElementById('reportStatementCustomer');
     const publicCurrency = document.getElementById('reportPublicCurrency');

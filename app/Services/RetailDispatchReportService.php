@@ -6,12 +6,15 @@ use App\Models\Comprobante;
 use App\Models\Pago;
 use App\Models\PagoAplicacion;
 use App\Models\Pesada;
+use App\Models\Tercero;
+use App\Models\TerceroRole;
 use App\Models\TicketDespacho;
 use App\Support\FinancialMoney;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final class RetailDispatchReportService
 {
@@ -96,7 +99,18 @@ final class RetailDispatchReportService
         ?string $status = null,
         array|int|null $productIds = null,
         bool $onlyPublicTwo = false,
+        ?int $clientId = null,
     ): array {
+        $filter = self::PAYMENT_FILTERS[$status] ?? 'Todos los estados';
+        if ($clientId !== null) {
+            $name = Tercero::query()->where('empresa_id', $companyId)
+                ->conRol(TerceroRole::CLIENT)->whereKey($clientId)->value('nombre_razon_social');
+            if ($name === null) {
+                throw ValidationException::withMessages(['cliente_id' => 'Selecciona un cliente de esta empresa.']);
+            }
+            $filter .= ' · '.$name;
+        }
+
         $productIds = (array) $productIds;
         $account = $this->accounts->accountForProducts($productIds);
         if ($onlyPublicTwo) {
@@ -105,6 +119,7 @@ final class RetailDispatchReportService
         $rows = collect();
         $this->tickets($companyId, $from, $to, $status, $productIds, $account)
             ->when($onlyPublicTwo, fn ($query) => $query->whereNull('tickets_despacho.cliente_destino_id'))
+            ->when($clientId !== null, fn ($query) => $query->where('tickets_despacho.cliente_destino_id', $clientId))
             ->chunkById(500, function (Collection $tickets) use ($companyId, $account, $rows, $productIds, $station, $status): void {
                 $breakdowns = $account === null ? null : $this->accounts->documentBreakdowns(
                     $companyId, $tickets->pluck('comprobantes')->collapse(), $account,
@@ -127,8 +142,8 @@ final class RetailDispatchReportService
 
         return [
             'module' => $onlyPublicTwo ? RetailPublicSale::LABEL : (self::MODULES[$station] ?? 'Ambos módulos'),
-            'filter' => self::PAYMENT_FILTERS[$status] ?? 'Todos los estados',
-            'public_balances' => $station !== 1 && ! $status
+            'filter' => $filter,
+            'public_balances' => $clientId === null && $station !== 1 && ! $status
                 ? $this->publicSale->balances($companyId, $account, $from, $to) : [],
             'sections' => $sections,
         ];

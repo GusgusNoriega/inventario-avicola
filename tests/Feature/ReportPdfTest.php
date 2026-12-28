@@ -124,13 +124,18 @@ class ReportPdfTest extends TestCase
     public function test_retail_report_card_opens_and_downloads_by_module_and_payment_status(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-07-14 21:05', 'America/Lima'));
+        $client = $this->thirdParty('Ángela Mercado', TerceroRole::CLIENT);
+        $client->update(['estado' => Tercero::STATUS_INACTIVE]);
         $type = 'despachos-minoristas';
         $this->get(route('finanzas.reportes'))
             ->assertOk()
             ->assertSeeInOrder([
                 'Despachos minoristas por módulo', route('finanzas.reportes.pdf', $type),
                 'Ambos módulos', 'Despacho minorista 1', 'Despacho minorista 2', 'Estado de pago',
-                'Con saldo', 'Pagado', 'Parcial', 'Pendiente', '2026-07-15', '2026-07-15', 'Ver PDF', 'Descargar PDF',
+                'Con saldo', 'Pagado', 'Parcial', 'Pendiente',
+                'Buscar cliente', 'General · Todos los despachos', 'Venta al público · Sin cliente (Minorista 2)',
+                $client->nombre_razon_social.' · '.$client->numero_documento,
+                '2026-07-15', '2026-07-15', 'Ver PDF', 'Descargar PDF',
             ])
             ->assertDontSee(route('finanzas.reportes.imagen', $type));
 
@@ -143,10 +148,34 @@ class ReportPdfTest extends TestCase
             ...$query, 'modulo' => 2, 'estado_pago' => 'CON_SALDO', 'descargar' => 1,
         ]))->assertOk()->assertDownload('despachos-minoristas-2-con_saldo-2026-07-15-2026-07-15.pdf');
         $this->get(route('finanzas.reportes.imagen', $query))->assertNotFound();
+        $this->get(route('finanzas.reportes.pdf', [...$query, 'cliente_id' => $client->id]))
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Disposition', 'inline; filename="despachos-minoristas-cliente-'.$client->id.'-2026-07-15-2026-07-15.pdf"');
+        $this->get(route('finanzas.reportes.pdf', [
+            ...$query, 'modulo' => 2, 'cliente_id' => 'publico-2', 'descargar' => 1,
+        ]))->assertOk()->assertDownload('despachos-minoristas-publico-2-2026-07-15-2026-07-15.pdf');
 
         $this->from(route('finanzas.reportes'))->get(route('finanzas.reportes.pdf', [
             ...$query, 'modulo' => 3, 'estado_pago' => 'ANULADO', 'hasta' => '2026-07-14',
         ]))->assertSessionHasErrors(['modulo', 'estado_pago', 'hasta']);
+    }
+
+    public function test_retail_report_rejects_foreign_clients_providers_and_conflicting_filters(): void
+    {
+        $query = ['type' => 'despachos-minoristas', 'desde' => '2026-07-15', 'hasta' => '2026-07-15'];
+        $provider = $this->thirdParty('Proveedor', TerceroRole::PROVIDER);
+        $foreign = $this->thirdParty('Otra empresa', TerceroRole::CLIENT);
+        $foreign->update(['empresa_id' => User::factory()->create()->empresa_id]);
+        foreach ([$provider->id, $foreign->id, 'no-existe', 0] as $client) {
+            $this->getJson(route('finanzas.reportes.pdf', [...$query, 'cliente_id' => $client]))
+                ->assertUnprocessable()->assertJsonValidationErrors('cliente_id');
+        }
+        $this->getJson(route('finanzas.reportes.pdf', [
+            ...$query, 'modulo' => 'publico-2', 'cliente_id' => $this->thirdParty('Cliente', TerceroRole::CLIENT)->id,
+        ]))->assertUnprocessable()->assertJsonValidationErrors('cliente_id');
+        $this->getJson(route('finanzas.reportes.pdf', [
+            ...$query, 'modulo' => 1, 'cliente_id' => 'publico-2',
+        ]))->assertUnprocessable()->assertJsonValidationErrors('modulo');
     }
 
     public function test_collection_route_two_requires_the_selected_date(): void
