@@ -1803,6 +1803,84 @@ class RetailDispatchApiTest extends TestCase
         $this->assertEquals($before, DB::table('pagos')->where('id', $id)->first());
     }
 
+    public function test_public_retail_two_keeps_turkey_balances_separate_after_a_general_payment_on_a_mixed_ticket(): void
+    {
+        $this->makeAdministrator($this->user);
+        $this->travelTo(now('America/Lima')->setTime(12, 0));
+        $company = (int) $this->user->empresa_id;
+        $turkey = (int) TipoPollo::where('codigo', TipoPollo::TURKEY)->value('id');
+        $price = $this->createGeneralPrice(8);
+        DB::table('precios_historial')->insert([
+            'lista_precio_id' => DB::table('precios_historial')->where('id', $price)->value('lista_precio_id'),
+            'tipo_pollo_id' => $turkey, 'precio_kg' => 10, 'vigente_desde' => now()->subMinute(),
+            'registrado_por' => $this->user->id, 'created_at' => now(),
+        ]);
+        $chicken = $this->payload();
+        unset($chicken['client_id'], $chicken['delivery']);
+        $chicken['weighings'][0]['weight_source'] = Balanza::CODE_RETAIL_2;
+        $chicken['expected_prices'][TipoPollo::CHICKEN_DRESSED] = 8;
+        $mixed = $chicken;
+        $mixed['expected_prices'][TipoPollo::TURKEY] = 10;
+        $mixed['weighings'][] = [
+            ...$chicken['weighings'][0], 'local_id' => 2, 'chicken_type_code' => TipoPollo::TURKEY,
+            'adjustment_code' => AjustePesoMinorista::TURKEY, 'tray_type_code' => 'JABA_PAVO_9KG',
+            'birds_per_tray' => 1, 'tray_count' => 1,
+        ];
+        $endpoint = '/api/v1/despacho-minorista-2/tickets';
+        $ticket = $this->postJson($endpoint, $mixed)->assertCreated()->json('data');
+        $date = $ticket['operating_date'];
+        $document = DB::table('comprobantes')->where('origen_clave', 'VENTA:TICKET:'.$ticket['id'])->value('id');
+        $movements = app(FinancialMovementService::class);
+        $collect = fn (string $amount, ?string $account, bool $apply = true) => $movements->register($company, $this->user, [
+            ...$this->paymentPayload($amount), 'tipo' => 'COBRO_MINORISTA',
+            'estacion_minorista' => $account ? 2 : null, 'cuenta_cliente' => $account,
+            'aplicaciones' => $apply ? [[
+                'comprobante_id' => $document, 'lado' => 'CXC', 'importe_aplicado' => $amount,
+            ]] : [],
+        ]);
+
+        // El pollo queda cubierto. El cobro sin cuenta solo puede cubrir pavo.
+        $collect('56.00', 'GENERAL');
+        $collect('50.00', null);
+        $reports = app(RetailDispatchReportService::class);
+        $pavo = $reports->build($company, $date, $date, 2, null, [$turkey], true);
+        $this->assertSame([
+            'opening' => '0.00', 'sales' => '95.00', 'payments' => '50.00', 'balance' => '45.00',
+        ], $pavo['public_balances']['PEN']);
+        $this->assertSame('45.00', $pavo['sections']->sole()['totals']['balance']);
+        $general = $reports->build($company, $date, $date, 2, null, [$this->typeId], true);
+        $this->assertSame('0.00', $general['public_balances']['PEN']['balance']);
+        $this->assertSame('56.00', $general['sections']->sole()['totals']['paid']);
+        $this->assertSame('45.00', $reports->build($company, $date, $date, 2)['public_balances']['PEN']['balance']);
+        $this->assertEquals(45, app(ReportDataService::class)->publicRetailStatement($company, $date, $date, 'PEN', [$turkey])['balance']);
+
+        $this->travel(1)->day();
+        $chicken['draft_id'] = (string) Str::uuid();
+        $chicken['weighings'][0]['weighed_at'] = now('America/Lima')->subMinute()->toIso8601String();
+        $next = $this->postJson($endpoint, $chicken)->assertCreated()->json('data.operating_date');
+        $collect('11.00', 'GENERAL', false);
+        $collect('5.00', 'PAVO', false);
+        $this->actingAs($this->user, 'web');
+        view()->composer('reports.pdf', function ($view) use (&$data): void {
+            $data = $view->getData()['data'];
+        });
+        $this->get(route('finanzas.reportes.pdf', [
+            'type' => 'despachos-minoristas', 'modulo' => 2, 'cliente_id' => 'publico-2',
+            'producto_id' => [$turkey], 'desde' => $next, 'hasta' => $next,
+        ]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertEmpty($data['sections']);
+        $this->assertSame([
+            'opening' => '45.00', 'sales' => '0.00', 'payments' => '5.00', 'balance' => '40.00',
+        ], $data['public_balances']['PEN']);
+
+        // El saldo de pollo queda abierto y solo se suma al consolidar ambas cuentas.
+        $later = now('America/Lima')->addDay()->toDateString();
+        $opening = fn (array $products) => $reports->build($company, $later, $later, 2, null, $products)['public_balances']['PEN']['opening'];
+        $this->assertSame('40.00', $opening([$turkey]));
+        $this->assertSame('45.00', $opening([$this->typeId]));
+        $this->assertSame('85.00', $opening([$turkey, $this->typeId]));
+    }
+
     public function test_retail_report_groups_products_by_ticket_in_their_operating_day_and_omits_voids(): void
     {
         $this->makeAdministrator($this->user);

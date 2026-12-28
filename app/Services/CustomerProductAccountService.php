@@ -64,9 +64,9 @@ final class CustomerProductAccountService
     }
 
     /**
-     * En cobros anteriores a la separación, cada aplicación cubre primero el
-     * saldo general, en orden de alta. Un pago anulado no consume saldo
-     * general al distribuir los demás cobros vigentes al corte del reporte.
+     * Cada cobro sin cuenta cubre primero el saldo general disponible en orden
+     * de alta. En Minorista 2, el pollo ya cobrado en General también reduce
+     * ese saldo. Los cobros de Pavo y los anulados no lo consumen.
      */
     private function historicalTurkeyApplications(
         int $companyId,
@@ -88,7 +88,11 @@ final class CustomerProductAccountService
                 $join->on('prev_pay.id', '=', 'prev_app.pago_id')
                     ->on('prev_pay.empresa_id', '=', 'current_pay.empresa_id')
                     ->whereNull('prev_pay.reversa_de_pago_id')
-                    ->whereNull('prev_pay.cuenta_cliente')
+                    ->where(fn ($prior) => $prior->whereNull('prev_pay.cuenta_cliente')
+                        ->orWhere(fn ($public) => $public->where('prev_pay.estacion_minorista', 2)
+                            ->where('prev_pay.cuenta_cliente', self::GENERAL)
+                            ->where('prev_pay.tipo', Pago::TYPE_RETAIL_COLLECTION)
+                            ->whereNull('prev_pay.cliente_id')))
                     ->where(fn ($active) => $active->where('prev_pay.estado', Pago::STATUS_REGISTERED)
                         ->when($cutoff, fn ($asOf) => $asOf->orWhere('prev_pay.anulada_at', '>=', $cutoff)));
             })
