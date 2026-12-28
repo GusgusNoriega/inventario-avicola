@@ -133,20 +133,71 @@ final class RetailDispatchReportService
             ->map(fn (Collection $items): array => [
                 'is_return' => $items->first()['is_return'],
                 'currency' => $items->first()['currency'],
-                'totals' => $this->totals($items),
+                'totals' => $this->totals($items, (bool) $productIds),
                 'modules' => $items->groupBy('module')->sortKeys()->map(fn (Collection $group): array => [
                     'rows' => $group,
-                    'totals' => $this->totals($group),
+                    'totals' => $this->totals($group, (bool) $productIds),
                 ]),
-            ])->values();
+            ]);
+
+        // Un cobro sin aplicar no tiene estado de ticket.
+        $unapplied = $status ? [] : $this->publicSale->unappliedByStation(
+            $companyId, $from, $to, $account, $station, $clientId,
+        );
 
         return [
             'module' => $onlyPublicTwo ? RetailPublicSale::LABEL : (self::MODULES[$station] ?? 'Ambos módulos'),
             'filter' => $filter,
             'public_balances' => $clientId === null && $station !== 1 && ! $status
                 ? $this->publicSale->balances($companyId, $account, $from, $to) : [],
-            'sections' => $sections,
+            'summaries' => $this->summaries($sections, $unapplied, (bool) $productIds, ! $status),
+            'sections' => $sections->values(),
         ];
+    }
+
+    /** Los cobros sin ticket solo afectan al resumen de salidas de su módulo y moneda. */
+    private function summaries(Collection $sections, array $unapplied, bool $productFiltered, bool $allStatuses): Collection
+    {
+        // También puede haber un cobro en una jornada sin despachos.
+        $empty = $this->totals(collect(), $productFiltered);
+        $collections = collect(array_keys($unapplied))->mapWithKeys(fn ($currency) => [
+            '0-'.$currency => ['is_return' => false, 'currency' => $currency, 'modules' => collect(), 'totals' => $empty],
+        ]);
+
+        $summaries = collect();
+        foreach ($sections->union($collections)->sortKeys() as $section) {
+            $currency = $section['currency'];
+            $showNet = $allStatuses && ! $section['is_return'] && $currency;
+            $rows = $section['modules']->map(fn (array $module) => $module['totals']);
+            if ($showNet) {
+                foreach ($unapplied[$currency] ?? [] as $station => $amount) {
+                    $name = self::MODULES[$station];
+                    $rows->put($name, [...$rows->get($name, $empty), 'unapplied' => $amount]);
+                }
+                $rows = $rows->sortKeys();
+            }
+            if ($rows->count() > 1) {
+                $rows->put('Total', [
+                    ...$section['totals'],
+                    ...($showNet ? ['unapplied' => $this->sum($rows, 'unapplied')] : []),
+                ]);
+            }
+            if ($showNet) {
+                $rows = $rows->map(function (array $row) {
+                    $row['unapplied'] ??= '0.00';
+                    $row['net_balance'] = FinancialMoney::subtract($row['balance'], $row['unapplied']);
+
+                    return $row;
+                });
+            }
+
+            $summaries->push([
+                'is_return' => $section['is_return'], 'currency' => $currency,
+                'show_net' => $showNet, 'rows' => $rows,
+            ]);
+        }
+
+        return $summaries;
     }
 
     private function appendRows(
@@ -228,14 +279,14 @@ final class RetailDispatchReportService
         }
     }
 
-    private function totals(Collection $rows): array
+    private function totals(Collection $rows, bool $productFiltered): array
     {
         return [
             'tickets' => $rows->count(),
             'trays' => $rows->sum('trays'),
             'birds' => $rows->sum('birds'),
             'weight' => $this->sum($rows, 'weight', 3),
-            ...(array_key_exists('product_amount', $rows->first()) ? [
+            ...($productFiltered ? [
                 'product_amount' => $rows->containsStrict('product_amount', null) ? null : $this->sum($rows, 'product_amount'),
             ] : []),
             'total' => $this->sum($rows, 'total'),
@@ -249,7 +300,7 @@ final class RetailDispatchReportService
     {
         return $rows->reduce(
             fn (string $sum, $row): string => bcadd($sum, (string) ($row[$field] ?? 0), $scale),
-            '0',
+            number_format(0, $scale, '.', ''),
         );
     }
 }

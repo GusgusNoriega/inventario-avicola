@@ -22,46 +22,53 @@
       @endforeach
     </tbody>
   </table>
-  <p class="retail-note">El saldo al cierre se calcula con los movimientos vigentes, incluidos los cobros sin asignar a un ticket. Un saldo negativo indica un anticipo.
-    @if($productFiltered) El resumen abarca toda la cuenta seleccionada. El detalle muestra los tickets con los productos elegidos. @endif
-  </p>
+  <p class="retail-note">El saldo al cierre incluye el saldo anterior y todos los cobros vigentes de Venta público de Minorista 2. Un saldo negativo indica un anticipo.</p>
 @endif
-<p class="retail-note">El detalle por ticket usa la jornada del despacho. Solo descuenta pagos aplicados al comprobante, incluidos los posteriores al periodo.</p>
+@if($data['summaries']->contains('show_net', true))
+  <p class="retail-note"><strong>Saldo neto por módulo (sin saldo anterior) = pendiente en tickets − cobros sin asignar del periodo.</strong></p>
+  <p class="retail-note">Solo se resta la parte sin aplicar de los cobros con módulo registrado.
+    @if($productFiltered) Estos cobros abarcan toda la cuenta seleccionada. @endif
+    Cada ticket refleja sus pagos aplicados, incluso los posteriores al periodo.</p>
+@elseif(!empty($validated['estado_pago']))
+  <p class="retail-note">Cada ticket refleja solo sus pagos aplicados, incluso los posteriores al periodo. Elige «Todos los estados» para incluir los cobros sin asignar en el resumen.</p>
+@endif
 
-@forelse($data['sections'] as $section)
+@forelse($data['summaries'] as $section)
   @php
     $returns = $section['is_return'];
     $currency = $section['currency'];
+    $showNet = $section['show_net'];
     $sectionName = ($returns ? 'Devoluciones' : 'Salidas').' · '.($currency ?: 'Sin comprobante vigente');
-    $paidLabel = $returns ? 'Reembolsado' : 'Pagado';
-    $balanceLabel = $returns ? 'Por devolver' : 'Por cobrar';
   @endphp
   <table class="report retail" @if($loop->last) id="retail-summary" @endif>
     <thead>
-      <tr><th class="retail-title" colspan="{{ $productFiltered ? 10 : 9 }}">{{ $sectionName }}</th></tr>
+      <tr><th class="retail-title" colspan="{{ ($productFiltered ? 10 : 9) + ($showNet ? 2 : 0) }}">{{ $sectionName }}</th></tr>
       <tr>
-        <th class="left" style="width: {{ $productFiltered ? 17 : 22 }}%">Módulo</th>
-        <th class="num" style="width: 6%">Tickets</th>
-        <th class="num" style="width: 8%">Bandejas</th>
-        <th class="num" style="width: 7%">Aves</th>
-        <th class="num" style="width: 11%">Kg netos</th>
+        <th class="left" style="width: {{ $showNet ? 15 : ($productFiltered ? 17 : 22) }}%">Módulo</th>
+        <th class="num" style="width: 5%">Tickets</th>
+        <th class="num" style="width: 6%">Bandejas</th>
+        <th class="num" style="width: 5%">Aves</th>
+        <th class="num" style="width: 9%">Kg netos</th>
         @if($productFiltered)
-          <th class="num">Importe filtrado</th>
+          <th class="num">Importe<br>filtrado</th>
         @endif
-        <th class="num">{{ $productFiltered ? 'Total cuenta' : 'Importe' }}</th>
+        <th class="num">{{ $productFiltered ? 'Total cuenta' : ($returns ? 'Importe' : 'Despachado') }}</th>
         <th class="num">Descuento</th>
-        <th class="num">{{ $paidLabel }}</th>
-        <th class="num">{{ $balanceLabel }}</th>
+        @if($returns)
+          <th class="num">Reembolsado</th>
+          <th class="num">Por devolver</th>
+        @else
+          <th class="num">Aplicado<br>a tickets</th>
+          <th class="num">Pendiente<br>en tickets</th>
+          @if($showNet)
+            <th class="num">Cobros<br>sin asignar</th>
+            <th class="num">Saldo neto</th>
+          @endif
+        @endif
       </tr>
     </thead>
     <tbody>
-      @php
-        $summaries = $section['modules']->map(fn ($module) => $module['totals']);
-        if ($summaries->count() > 1) {
-            $summaries->put('Total', $section['totals']);
-        }
-      @endphp
-      @foreach($summaries as $name => $summary)
+      @foreach($section['rows'] as $name => $summary)
         <tr @class(['retail-total' => $name === 'Total'])>
           <td>{{ $name }}</td>
           <td class="num">{{ number_format($summary['tickets']) }}</td>
@@ -74,7 +81,11 @@
           <td class="num">{{ $currency ? $money($summary['total']) : '-' }}</td>
           <td class="num">{{ $currency ? $money($summary['discount']) : '-' }}</td>
           <td class="num balance">{{ $currency ? $money($summary['paid']) : '-' }}</td>
-          <td @class(['num', 'credit' => $summary['balance'] > 0])>{{ $currency ? $money($summary['balance']) : '-' }}</td>
+          <td @class(['num', 'credit' => !$showNet && $summary['balance'] > 0])>{{ $currency ? $money($summary['balance']) : '-' }}</td>
+          @if($showNet)
+            <td class="num balance">{{ $money($summary['unapplied']) }}</td>
+            <td @class(['num', 'credit' => $summary['net_balance'] > 0, 'balance' => $summary['net_balance'] <= 0])>{{ $money($summary['net_balance']) }}</td>
+          @endif
         </tr>
       @endforeach
     </tbody>

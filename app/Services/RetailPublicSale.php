@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Balanza;
 use App\Models\Comprobante;
 use App\Models\Pago;
+use App\Models\PagoAplicacion;
 use App\Models\Pesada;
 use App\Models\TicketDespacho;
 use App\Support\FinancialMoney;
@@ -83,6 +84,67 @@ final class RetailPublicSale
         return $tagged->unionAll($applied);
     }
 
+    /**
+     * El módulo de un remanente solo se conoce cuando quedó registrado en el cobro.
+     * Se descuentan todas las aplicaciones CXC, incluso las de tickets de otras jornadas.
+     *
+     * @return array<string, array<int, string>> Importes por moneda y módulo.
+     */
+    public function unappliedByStation(
+        int $companyId,
+        string $from,
+        string $to,
+        ?string $account,
+        ?int $station,
+        ?int $clientId,
+    ): array {
+        [$start, $end] = $this->periodRange($companyId, $from, $to);
+        $payments = DB::table('pagos as p')
+            ->leftJoin('pago_aplicaciones as a', fn ($join) => $join
+                ->on('a.pago_id', '=', 'p.id')->where('a.lado', PagoAplicacion::SIDE_RECEIVABLE))
+            ->where('p.empresa_id', $companyId)
+            ->where('p.estado', Pago::STATUS_REGISTERED)
+            ->whereNull('p.reversa_de_pago_id')
+            ->where('p.fecha_hora', '>=', $start)->where('p.fecha_hora', '<', $end)
+            ->where(fn ($modules) => $modules
+                ->where(fn ($one) => $one->where('p.estacion_minorista', 1)
+                    ->whereIn('p.tipo', [Pago::TYPE_CUSTOMER_COLLECTION, Pago::TYPE_RETAIL_COLLECTION]))
+                ->orWhere(fn ($two) => $two->where('p.estacion_minorista', 2)
+                    ->where('p.tipo', Pago::TYPE_RETAIL_COLLECTION)->whereNull('p.cliente_id')))
+            ->when($station, fn ($q) => $q->where('p.estacion_minorista', $station))
+            ->when($clientId, fn ($q) => $q->where('p.cliente_id', $clientId))
+            ->when($account, fn ($q) => $q->where(fn ($accounts) => $accounts
+                ->where('p.cuenta_cliente', $account)
+                ->when($account === CustomerProductAccountService::GENERAL, fn ($general) => $general
+                    ->orWhere(fn ($old) => $old->where('p.estacion_minorista', 1)->whereNull('p.cuenta_cliente')))))
+            ->groupBy('p.id', 'p.moneda', 'p.estacion_minorista', 'p.importe')
+            ->select('p.moneda', 'p.estacion_minorista')
+            ->selectRaw('ROUND(p.importe - COALESCE(SUM(a.importe_aplicado), 0), 2) AS restante');
+
+        $amounts = DB::query()->fromSub($payments, 'cobros')
+            ->where('restante', '>', 0)
+            ->groupBy('moneda', 'estacion_minorista')
+            ->selectRaw('moneda, estacion_minorista, ROUND(SUM(restante), 2) AS importe')->get();
+        $result = [];
+        foreach ($amounts as $row) {
+            $result[$row->moneda][(int) $row->estacion_minorista] = FinancialMoney::normalize($row->importe);
+        }
+
+        return $result;
+    }
+
+    /** @return array{string, string} */
+    private function periodRange(int $companyId, string $from, string $to): array
+    {
+        $company = DB::table('empresas')->where('id', $companyId)->first();
+
+        return OperatingDate::databaseRange(
+            $from, $to, $company->zona_horaria ?: config('app.timezone'),
+            config('database.connections.'.DB::connection()->getName().'.timezone') ?: config('app.timezone'),
+            $company->hora_corte_operativo ?: '21:00:00',
+        );
+    }
+
     /** @return array<string, array<string, string>> Saldos por moneda, sin duplicar aplicaciones. */
     public function balances(int $companyId, ?string $account, ?string $from = null, ?string $to = null): array
     {
@@ -93,12 +155,7 @@ final class RetailPublicSale
         $payments = DB::table('pagos as p')->joinSub($this->paymentAmounts($companyId, $account), 'amounts', 'amounts.pago_id', '=', 'p.id');
         $start = null;
         if ($from && $to) {
-            $company = DB::table('empresas')->where('id', $companyId)->first();
-            [$start, $end] = OperatingDate::databaseRange(
-                $from, $to, $company->zona_horaria ?: config('app.timezone'),
-                config('database.connections.'.DB::connection()->getName().'.timezone') ?: config('app.timezone'),
-                $company->hora_corte_operativo ?: '21:00:00',
-            );
+            [$start, $end] = $this->periodRange($companyId, $from, $to);
             $documents->where('c.fecha_emision', '<', CarbonImmutable::parse($to)->addDay()->toDateString());
             $payments->where('p.fecha_hora', '<', $end);
         }

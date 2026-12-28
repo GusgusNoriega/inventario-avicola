@@ -211,7 +211,7 @@
           @include('reports.partials.product-field', ['reportProducts' => $retailProducts])
           <label class="fin-field"><span>Desde</span><input type="date" name="desde" value="{{ $retailOperatingDate }}" required></label>
           <label class="fin-field"><span>Hasta</span><input type="date" name="hasta" value="{{ $retailOperatingDate }}" required></label>
-          <p class="report-form-hint report-wide">Para incluir los cobros sin aplicar de las ventas sin cliente de Minorista 2, elige «Todos los estados». «Con saldo» muestra los tickets pendientes o parciales. Marca solo Pavo para consultar esa cuenta.</p>
+          <p class="report-form-hint report-wide">Elige «Todos los estados» para ver los pagos aplicados, los cobros sin asignar y el saldo neto por módulo. «Con saldo» muestra los tickets pendientes o parciales. Marca solo Pavo para consultar esa cuenta.</p>
           @include('reports.partials.form-actions', ['reportType' => 'despachos-minoristas', 'showImage' => false])
         </form>
       </article>

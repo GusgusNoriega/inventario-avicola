@@ -1617,6 +1617,8 @@ class RetailDispatchApiTest extends TestCase
         ], $sales['totals']);
         $this->assertTrue($returns['is_return']);
         $this->assertSame('59.50', $returns['totals']['balance']);
+        $this->assertFalse($report['summaries']->last()['show_net']);
+        $this->assertSame('106.00', $report['summaries']->first()['rows']['Total']['net_balance']);
         $this->assertSame('119.00', $sales['modules']['Despacho minorista 1']['totals']['paid']);
         $rows = $sales['modules']['Despacho minorista 2']['rows'];
         $this->assertSame(['PARCIAL', 'PENDIENTE'], $rows->pluck('status')->all());
@@ -1749,11 +1751,30 @@ class RetailDispatchApiTest extends TestCase
         $this->assertEquals(23.70, $statement['balance']);
         $this->assertEmpty($reports->publicRetailStatement($company, $date, $date, 'USD')['rows']);
         $this->assertEmpty($reports->publicRetailStatement(User::factory()->create()->empresa_id, $date, $date, 'PEN')['rows']);
-        $report = app(RetailDispatchReportService::class)->build($company, $date, $date, onlyPublicTwo: true);
+        $dispatches = app(RetailDispatchReportService::class);
+        $report = $dispatches->build($company, $date, $date, onlyPublicTwo: true);
         $this->assertSame(1, $report['sections']->sole()['totals']['tickets']);
         $this->assertSame('20.00', $report['sections']->sole()['totals']['paid']);
         $this->assertSame(['opening' => '0.00', 'sales' => '56.00', 'payments' => '32.30', 'balance' => '23.70'],
             $report['public_balances']['PEN']);
+        $summary = $report['summaries']->sole()['rows']->sole();
+        $this->assertSame('36.00', $summary['balance']);
+        $this->assertSame('12.30', $summary['unapplied']);
+        $this->assertSame('23.70', $summary['net_balance']);
+
+        $modules = $dispatches->build($company, $date, $date)['summaries']->sole()['rows'];
+        $this->assertSame(['19.00', '12.30', '31.30'], $modules->pluck('unapplied')->all());
+        $this->assertSame([
+            'Despacho minorista 1' => '40.50', 'Despacho minorista 2' => '83.20', 'Total' => '123.70',
+        ], $modules->map(fn ($row) => $row['net_balance'])->all());
+        $this->assertSame('20.00', $modules['Total']['paid']);
+        $namedOnly = $dispatches->build($company, $date, $date, clientId: $this->clientId)['summaries']->sole()['rows'];
+        $this->assertSame(['19.00', '0.00', '19.00'], $namedOnly->pluck('unapplied')->all());
+        $this->assertSame('100.00', $namedOnly['Total']['net_balance']);
+        $pending = $dispatches->build($company, $date, $date, status: 'CON_SALDO', onlyPublicTwo: true)['summaries']->sole();
+        $this->assertFalse($pending['show_net']);
+        $this->assertArrayNotHasKey('unapplied', $pending['rows']->sole());
+        $this->assertSame('36.00', $pending['rows']->sole()['balance']);
         $this->travel(1)->day();
         $this->postJson($endpoint, [
             ...$this->paymentPayload('25.00'), 'tipo' => 'COBRO_MINORISTA', 'estacion_minorista' => 2,
@@ -1764,6 +1785,9 @@ class RetailDispatchApiTest extends TestCase
         $this->getJson($portfolio)->assertOk()->assertJsonPath('resumen.saldo_publico', '-1.30');
         app(FinancialMovementService::class)->void($company, $this->user, $id, 'Corregir el cobro');
         $this->assertDatabaseHas('pagos', ['reversa_de_pago_id' => $id, 'estacion_minorista' => 2]);
+        $voided = $dispatches->build($company, $date, $date, onlyPublicTwo: true)['summaries']->sole()['rows']->sole();
+        $this->assertSame('0.00', $voided['unapplied']);
+        $this->assertSame('56.00', $voided['net_balance']);
         $this->getJson($portfolio)->assertOk()->assertJsonPath('resumen.saldo_publico', '31.00')
             ->assertJsonPath('resumen.saldo_neto', '56.00');
         $this->assertEquals(100, $reports->customerStatement($company, $this->clientId, $date, $tomorrow)['balance']);
@@ -1777,6 +1801,51 @@ class RetailDispatchApiTest extends TestCase
         $this->get(route('finanzas.reportes.imagen', [
             'type' => 'estado-cliente', 'cliente_id' => 'publico-2', 'moneda' => 'PEN', ...$dates,
         ]))->assertOk()->assertHeader('Content-Type', 'image/png');
+    }
+
+    public function test_retail_summary_excludes_amounts_applied_to_earlier_tickets_and_separates_currencies(): void
+    {
+        $this->makeAdministrator($this->user);
+        $this->travelTo(now('America/Lima')->setTime(12, 0));
+        $company = (int) $this->user->empresa_id;
+        $this->createGeneralPrice(8);
+        $public = $this->payload();
+        unset($public['client_id'], $public['delivery']);
+        $public['weighings'][0]['weight_source'] = Balanza::CODE_RETAIL_2;
+        $public['expected_prices'][TipoPollo::CHICKEN_DRESSED] = 8;
+        $ticket = $this->postJson('/api/v1/despacho-minorista-2/tickets', $public)->assertCreated()->json('data');
+        $doc = DB::table('comprobantes')->where('origen_clave', 'VENTA:TICKET:'.$ticket['id'])->value('id');
+        $this->travel(1)->day();
+        $date = now('America/Lima')->toDateString();
+        $movements = app(FinancialMovementService::class);
+        $movements->register($company, $this->user, [
+            ...$this->paymentPayload('25.40'), 'tipo' => 'COBRO_MINORISTA', 'estacion_minorista' => 2,
+            'aplicaciones' => [['comprobante_id' => $doc, 'lado' => 'CXC', 'importe_aplicado' => '20.20']],
+        ]);
+        $usd = DB::table('cuentas_financieras')->insertGetId([
+            'entidad_financiera_id' => DB::table('cuentas_financieras')->where('id', $this->cashAccountId)->value('entidad_financiera_id'),
+            'tipo' => 'CAJA', 'alias' => 'Caja dólares', 'moneda' => 'USD', 'estado' => 'ACTIVO',
+            'created_by' => $this->user->id, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $movements->register($company, $this->user, [
+            ...$this->paymentPayload('8.50'), 'tipo' => 'COBRO_MINORISTA', 'estacion_minorista' => 2,
+            'moneda' => 'USD', 'cuenta_destino_id' => $usd,
+        ]);
+
+        $reports = app(RetailDispatchReportService::class);
+        $today = $reports->build($company, $date, $date, 2);
+        $this->assertEmpty($today['sections']);
+        $byCurrency = $today['summaries']->keyBy('currency');
+        $this->assertSame('-5.20', $byCurrency['PEN']['rows']->sole()['net_balance']);
+        $this->assertSame('-8.50', $byCurrency['USD']['rows']->sole()['net_balance']);
+        $this->assertSame('30.60', $today['public_balances']['PEN']['balance']);
+        $this->assertEmpty($reports->build($company, $date, $date, 1)['summaries']);
+        $this->assertEmpty($reports->build(User::factory()->create()->empresa_id, $date, $date)['summaries']);
+        $oldDate = $ticket['operating_date'];
+        $old = $reports->build($company, $oldDate, $oldDate)['summaries']->sole()['rows']->sole();
+        $this->assertSame('20.20', $old['paid']);
+        $this->assertSame('0.00', $old['unapplied']);
+        $this->assertSame('35.80', $old['net_balance']);
     }
 
     public function test_public_retail_two_only_uses_the_applied_part_of_a_legacy_anonymous_payment(): void
@@ -1800,6 +1869,10 @@ class RetailDispatchApiTest extends TestCase
         $this->assertSame('49.20', app(RetailPublicSale::class)->balances($company, 'GENERAL')['PEN']['balance']);
         $date = $ticket['operating_date'];
         $this->assertEquals(49.20, app(ReportDataService::class)->publicRetailStatement($company, $date, $date, 'PEN')['balance']);
+        $summary = app(RetailDispatchReportService::class)->build($company, $date, $date)['summaries']->sole()['rows']->sole();
+        $this->assertSame('6.80', $summary['paid']);
+        $this->assertSame('0.00', $summary['unapplied']);
+        $this->assertSame('49.20', $summary['net_balance']);
         $this->assertEquals($before, DB::table('pagos')->where('id', $id)->first());
     }
 
@@ -1879,6 +1952,20 @@ class RetailDispatchApiTest extends TestCase
         $this->assertSame([
             'opening' => '45.00', 'sales' => '0.00', 'payments' => '5.00', 'balance' => '40.00',
         ], $data['public_balances']['PEN']);
+        $cash = $data['summaries']->sole()['rows']->sole();
+        $this->assertSame(0, $cash['tickets']);
+        $this->assertSame('5.00', $cash['unapplied']);
+        $this->assertSame('-5.00', $cash['net_balance']);
+        $turkeySummary = $reports->build($company, $date, $next, 2, null, [$turkey])['summaries']->sole()['rows']->sole();
+        $this->assertSame('50.00', $turkeySummary['paid']);
+        $this->assertSame('5.00', $turkeySummary['unapplied']);
+        $this->assertSame('40.00', $turkeySummary['net_balance']);
+        $chickenSummary = $reports->build($company, $date, $next, 2, null, [$this->typeId])['summaries']->sole()['rows']->sole();
+        $this->assertSame('11.00', $chickenSummary['unapplied']);
+        $this->assertSame('45.00', $chickenSummary['net_balance']);
+        $both = $reports->build($company, $date, $next, 2)['summaries']->sole()['rows']->sole();
+        $this->assertSame('16.00', $both['unapplied']);
+        $this->assertSame('85.00', $both['net_balance']);
 
         // El saldo de pollo queda abierto y solo se suma al consolidar ambas cuentas.
         $later = now('America/Lima')->addDay()->toDateString();
