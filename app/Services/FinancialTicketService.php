@@ -38,10 +38,11 @@ class FinancialTicketService
     public function paginate(int $companyId, array $filters): array
     {
         $query = $this->filteredQuery($companyId, $filters);
-        $priceTypes = $this->priceTypesForQuery(clone $query);
+        $priceTypes = $this->priceTypesForQuery(clone $query, (int) ($filters['producto_id'] ?? 0));
 
         /** @var LengthAwarePaginator<int, TicketDespacho> $paginator */
         $paginator = $query
+            ->selectSub(FinancialTicketFilters::retailStation($companyId), 'retail_station')
             ->with([
                 'clienteDestino:id,nombre_razon_social,numero_documento,estado',
                 'anuladoPor:id,nombre',
@@ -664,6 +665,7 @@ class FinancialTicketService
     private function filteredQuery(int $companyId, array $filters): Builder
     {
         $query = $this->companyTicketQuery($companyId);
+        FinancialTicketFilters::apply($query, $companyId, $filters);
         $ticket = trim((string) ($filters['ticket'] ?? ''));
         $client = trim((string) ($filters['cliente'] ?? ''));
         $clientId = (int) ($filters['cliente_id'] ?? 0);
@@ -759,11 +761,12 @@ class FinancialTicketService
      * @param  Builder<TicketDespacho>  $ticketQuery
      * @return array<int, array{id: int, code: string, name: string, ticket_count: int}>
      */
-    private function priceTypesForQuery(Builder $ticketQuery): array
+    private function priceTypesForQuery(Builder $ticketQuery, int $productId): array
     {
         return DB::table('ticket_precios as precio')
             ->join('tipos_pollo as tipo', 'tipo.id', '=', 'precio.tipo_pollo_id')
             ->whereIn('precio.ticket_id', $ticketQuery->select('tickets_despacho.id'))
+            ->when($productId, fn ($query) => $query->where('precio.tipo_pollo_id', $productId))
             ->where('tipo.estado', 'ACTIVO')
             ->groupBy('tipo.id', 'tipo.codigo', 'tipo.nombre')
             ->orderBy('tipo.nombre')
@@ -786,6 +789,7 @@ class FinancialTicketService
     private function freshFormattedTicket(int $companyId, int $ticketId): array
     {
         $ticket = $this->companyTicketQuery($companyId)
+            ->selectSub(FinancialTicketFilters::retailStation($companyId), 'retail_station')
             ->where('tickets_despacho.id', $ticketId)
             ->with([
                 'clienteDestino:id,nombre_razon_social,numero_documento,estado',
@@ -875,6 +879,8 @@ class FinancialTicketService
                 : null,
             'channel' => (string) $ticket->canal,
             'source_module' => $ticket->modulo_origen,
+            'module_label' => FinancialTicketFilters::moduleLabel($ticket),
+            'is_public_sale' => FinancialTicketFilters::isPublicSale($ticket),
             'operation_type' => (string) $ticket->tipo_operacion,
             'status' => (string) $ticket->estado,
             'registered_at' => $this->formattedRegisteredAt($ticket, $timezone),
@@ -1157,6 +1163,11 @@ class FinancialTicketService
         ];
         if (isset($data['cliente_id'])) {
             $payload['cliente_id'] = (int) $data['cliente_id'];
+        }
+        foreach (['modulo', 'producto_id', 'tipo_venta'] as $field) {
+            if (isset($data[$field])) {
+                $payload[$field] = $field === 'producto_id' ? (int) $data[$field] : $data[$field];
+            }
         }
 
         return hash(

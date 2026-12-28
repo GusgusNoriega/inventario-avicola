@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\AjustePesoMinorista;
+use App\Models\Balanza;
 use App\Models\ListaPrecio;
 use App\Models\MovimientoJava;
 use App\Models\Pesada;
@@ -154,6 +156,101 @@ class FinancialTicketApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.code', 'FILTRO-001');
+    }
+
+    public function test_ticket_filters_distinguish_public_sales_modules_and_mixed_products(): void
+    {
+        $endpoint = '/api/v1/finanzas/tickets?';
+        $public = $this->createClient('Venta al Público', '20333333333');
+        $this->createRetailTicket('FICHA-1', $public, Balanza::CODE_RETAIL_1);
+        $anonymous = $this->createRetailTicket('PUBLICO-2', null);
+        $named = $this->createRetailTicket('CLIENTE-2', $this->sourceClientId, 'MANUAL');
+        $adjustment = AjustePesoMinorista::create([
+            'empresa_id' => $this->user->empresa_id, 'estacion' => 2,
+            'codigo' => AjustePesoMinorista::MALE_CLOSED, 'nombre' => 'Macho cerrado',
+            'sexo' => 'MACHO', 'presentacion' => 'CERRADO',
+        ]);
+        DB::table('pesadas')->where('ticket_id', $named['id'])->update(['ajuste_peso_minorista_id' => $adjustment->id]);
+        // La balanza del primer producto identifica el módulo de todo el ticket.
+        DB::table('pesadas')->where('ticket_id', $anonymous['id'])->where('tipo_pollo_id', $this->secondChickenTypeId)
+            ->update(['origen_peso' => 'MANUAL']);
+        $this->createTicket('MAYORISTA', CarbonImmutable::parse('2026-07-20 10:00:00'), $this->sourceClientId);
+
+        $this->getJson($endpoint.'modulo=MINORISTA_1')->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.code', 'FICHA-1')
+            ->assertJsonPath('data.0.module_label', 'Despacho minorista 1')->assertJsonPath('data.0.is_public_sale', true);
+        $this->getJson($endpoint.'modulo=MINORISTA_2')->assertOk()->assertJsonPath('meta.total', 2);
+        $this->getJson($endpoint.'modulo=MAYORISTA_1')->assertOk()->assertJsonPath('meta.total', 1);
+        $this->getJson($endpoint.'tipo_venta=PUBLICO')->assertOk()->assertJsonPath('meta.total', 2);
+        $this->getJson($endpoint.'tipo_venta=SIN_CLIENTE')->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.code', 'PUBLICO-2');
+        $this->getJson($endpoint.'tipo_venta=CON_CLIENTE&modulo=MINORISTA_2')->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.code', 'CLIENTE-2')
+            ->assertJsonPath('data.0.is_public_sale', false);
+        $this->getJson($endpoint.http_build_query([
+            'modulo' => 'MINORISTA_2', 'tipo_venta' => 'PUBLICO', 'producto_id' => $this->secondChickenTypeId,
+        ]))->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.code', 'PUBLICO-2')
+            ->assertJsonPath('data.0.module_label', 'Despacho minorista 2')->assertJsonPath('data.0.is_public_sale', true)
+            ->assertJsonPath('data.0.amount', '145.00')->assertJsonCount(2, 'data.0.prices')
+            ->assertJsonCount(1, 'meta.price_types')->assertJsonPath('meta.price_types.0.id', $this->secondChickenTypeId);
+
+        DB::table('tipos_pollo')->where('id', $this->secondChickenTypeId)->update(['estado' => 'INACTIVO']);
+        $this->getJson($endpoint.'producto_id='.$this->secondChickenTypeId)->assertOk()
+            ->assertJsonPath('meta.total', 3)->assertJsonCount(0, 'meta.price_types');
+    }
+
+    public function test_ticket_module_filter_separates_both_wholesale_modules_and_live_reception(): void
+    {
+        $date = CarbonImmutable::parse('2026-07-20 10:00:00');
+        $modules = [
+            'MAYORISTA_1' => null,
+            'MAYORISTA_2' => TicketDespacho::SOURCE_WHOLESALE_TWO,
+            'RECEPCION_POLLO_VIVO' => TicketDespacho::SOURCE_LIVE_CHICKEN_RECEPTION,
+        ];
+        foreach ($modules as $module => $source) {
+            $ticket = $this->createTicket($module, $date, $this->sourceClientId);
+            DB::table('tickets_despacho')->where('id', $ticket['id'])->update(['modulo_origen' => $source]);
+        }
+        foreach (array_keys($modules) as $module) {
+            $this->getJson('/api/v1/finanzas/tickets?modulo='.$module)->assertOk()
+                ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.code', $module);
+        }
+    }
+
+    public function test_ticket_filters_reject_unknown_options_and_incompatible_clients(): void
+    {
+        $endpoint = '/api/v1/finanzas/tickets?';
+        $this->getJson($endpoint.'modulo=MINORISTA_3&producto_id=999999&tipo_venta=OTRA')
+            ->assertUnprocessable()->assertJsonValidationErrors(['modulo', 'producto_id', 'tipo_venta']);
+        foreach (['cliente' => 'origen', 'cliente_id' => $this->sourceClientId] as $key => $value) {
+            $this->getJson($endpoint.http_build_query(['tipo_venta' => 'SIN_CLIENTE', $key => $value]))
+                ->assertUnprocessable()->assertJsonValidationErrors('tipo_venta');
+        }
+    }
+
+    public function test_bulk_adjustment_respects_the_module_product_and_public_sale_filters(): void
+    {
+        $endpoint = '/api/v1/finanzas/tickets/ajustar-precios';
+        $public = $this->createClient('VENTA PUBLICO', '20333333333');
+        $one = $this->createRetailTicket('PUBLICO-1', $public, Balanza::CODE_RETAIL_1);
+        $two = $this->createRetailTicket('PUBLICO-2', null);
+        $client = $this->createRetailTicket('CLIENTE-2', $this->sourceClientId);
+        $payload = [
+            'modulo' => 'MINORISTA_2', 'tipo_venta' => 'PUBLICO', 'producto_id' => $this->secondChickenTypeId,
+            'idempotency_key' => (string) Str::uuid(), 'tipo_pollo_id' => $this->secondChickenTypeId,
+            'operacion' => 'AUMENTAR', 'monto' => '1.00',
+        ];
+        $this->postJson($endpoint, [...$payload, 'tipo_pollo_id' => $this->firstChickenTypeId])
+            ->assertUnprocessable()->assertJsonValidationErrors('tipo_pollo_id');
+        $this->postJson($endpoint, $payload)->assertOk()
+            ->assertJsonPath('data.matched_tickets', 1)->assertJsonPath('data.updated_prices', 1);
+        foreach (['modulo' => 'MINORISTA_1', 'tipo_venta' => 'CON_CLIENTE', 'producto_id' => null] as $key => $value) {
+            $this->postJson($endpoint, [...$payload, $key => $value])
+                ->assertUnprocessable()->assertJsonValidationErrors('idempotency_key');
+        }
+        $this->assertPricesForTickets(collect([$two['id']]), $this->secondChickenTypeId, '13.0000');
+        $this->assertPricesForTickets(collect([$two['id']]), $this->firstChickenTypeId, '8.5000');
+        $this->assertPricesForTickets(collect([$one['id'], $client['id']]), $this->secondChickenTypeId, '12.0000');
     }
 
     public function test_selected_client_filter_uses_the_exact_client_id(): void
@@ -2871,6 +2968,10 @@ class FinancialTicketApiTest extends TestCase
                 ->assertOk()
                 ->assertJsonPath('data.0.amount', '60.00');
 
+            $filter = '/api/v1/finanzas/tickets?estado=ANULADOS&producto_id=';
+            $this->getJson($filter.$this->firstChickenTypeId)->assertOk()->assertJsonPath('meta.total', 0);
+            $this->getJson($filter.$this->secondChickenTypeId)->assertOk()->assertJsonPath('meta.total', 1);
+
             $this->postJson("/api/v1/finanzas/tickets/{$ticket['id']}/restablecer")
                 ->assertOk()
                 ->assertJsonPath('data.restored_weighing_ids.0', $ticketRecord->id)
@@ -3099,6 +3200,16 @@ class FinancialTicketApiTest extends TestCase
         }
     }
 
+    /** @return array{id: int, price_ids: array<int, int>} */
+    private function createRetailTicket(string $code, ?int $clientId, string $source = Balanza::CODE_RETAIL_2): array
+    {
+        $ticket = $this->createTicket($code, CarbonImmutable::parse('2026-07-20 10:00:00'), $clientId, $this->twoTypeValues());
+        DB::table('tickets_despacho')->where('id', $ticket['id'])->update(['canal' => TicketDespacho::CHANNEL_RETAIL]);
+        DB::table('pesadas')->where('ticket_id', $ticket['id'])->update(['origen_peso' => $source]);
+
+        return $ticket;
+    }
+
     /**
      * @param  array<int, array{price: string, weight: string, cages: int}>|null  $typeValues
      * @return array{id: int, price_ids: array<int, int>}
@@ -3106,7 +3217,7 @@ class FinancialTicketApiTest extends TestCase
     private function createTicket(
         string $code,
         CarbonImmutable $registeredAt,
-        int $clientId,
+        ?int $clientId,
         ?array $typeValues = null,
     ): array {
         $typeValues ??= [

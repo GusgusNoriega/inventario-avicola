@@ -25,7 +25,7 @@
       <div class="fin-management-notice-mark" aria-hidden="true">i</div>
       <div>
         <strong>Debes aplicar al menos un filtro para consultar tickets.</strong>
-        <p>Puedes buscar por número, cliente o rango de fecha. También puedes seleccionar “Solo anulados” para consultarlos directamente.</p>
+        <p>Puedes combinar módulo, producto y tipo de venta con el número, el cliente o las fechas. Para ver las ventas sin cliente junto con la ficha «Venta Público», elige «Venta al público» y deja Cliente vacío.</p>
       </div>
     </section>
 
@@ -89,6 +89,33 @@
           <span>Hasta</span>
           <input id="financeTicketUntil" type="datetime-local">
         </label>
+        <label class="fin-field">
+          <span>Módulo</span>
+          <select id="financeTicketModule">
+            <option value="">Todos los módulos</option>
+            @foreach($ticketModules ?? [] as $code => $label)
+              <option value="{{ $code }}">{{ $label }}</option>
+            @endforeach
+          </select>
+        </label>
+        <label class="fin-field">
+          <span>Producto</span>
+          <select id="financeTicketProduct">
+            <option value="">Todos los productos</option>
+            @foreach($ticketProducts ?? [] as $product)
+              <option value="{{ $product->id }}">{{ $product->nombre }}</option>
+            @endforeach
+          </select>
+        </label>
+        <label class="fin-field fin-grid-span-2">
+          <span>Tipo de venta</span>
+          <select id="financeTicketSaleType">
+            <option value="">Todos los tipos de venta</option>
+            @foreach($ticketSaleTypes ?? [] as $code => $label)
+              <option value="{{ $code }}">{{ $label }}</option>
+            @endforeach
+          </select>
+        </label>
         <div class="fin-filter-actions">
           <button id="financeTicketSearch" class="fin-btn fin-btn-primary" type="submit">Consultar tickets</button>
           <button id="financeTicketClear" class="fin-btn fin-btn-ghost" type="button">Limpiar</button>
@@ -106,7 +133,7 @@
               <th>Ticket</th>
               <th>Cliente</th>
               <th>Precio asignado</th>
-              <th class="fin-text-right">Monto</th>
+              <th class="fin-text-right">Total del ticket</th>
               <th>Fecha y hora</th>
               <th>Estado</th>
               <th>Acciones</th>

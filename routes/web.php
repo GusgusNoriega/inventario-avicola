@@ -11,6 +11,8 @@ use App\Http\Controllers\Web\ProductDispatchQuickReportController;
 use App\Http\Controllers\Web\ProductDispatchWholesaleReportController;
 use App\Http\Controllers\Web\ReportController;
 use App\Http\Controllers\Web\WholesaleDispatchReportController;
+use App\Models\TipoPollo;
+use App\Services\FinancialTicketFilters;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/login', [WebAuthController::class, 'create'])->name('login');
@@ -233,8 +235,11 @@ Route::middleware(['auth', 'active'])->group(function (): void {
                 ->name('finanzas.gastos');
             Route::view('/finanzas/descuentos-clientes', 'finanzas-descuentos-clientes')
                 ->name('finanzas.descuentos-clientes');
-            Route::view('/finanzas/tickets', 'finanzas-tickets')
-                ->name('finanzas.tickets');
+            Route::get('/finanzas/tickets', static fn () => view('finanzas-tickets', [
+                'ticketModules' => FinancialTicketFilters::MODULES,
+                'ticketSaleTypes' => FinancialTicketFilters::SALE_TYPES,
+                'ticketProducts' => TipoPollo::query()->orderBy('nombre')->get(['id', 'codigo', 'nombre']),
+            ]))->name('finanzas.tickets');
             Route::view('/compras', 'compras')->name('compras.index');
             Route::view('/compras/nueva', 'compra-form')->name('compras.create');
             Route::view('/compras/{compra}/editar', 'compra-form')

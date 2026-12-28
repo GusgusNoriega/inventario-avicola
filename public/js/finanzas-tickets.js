@@ -39,6 +39,9 @@ const elements = {
   clientCombobox: document.getElementById("financeTicketClientCombobox"),
   clientSuggestions: document.getElementById("financeTicketClientSuggestions"),
   status: document.getElementById("financeTicketStatus"),
+  module: document.getElementById("financeTicketModule"),
+  product: document.getElementById("financeTicketProduct"),
+  saleType: document.getElementById("financeTicketSaleType"),
   from: document.getElementById("financeTicketFrom"),
   until: document.getElementById("financeTicketUntil"),
   clear: document.getElementById("financeTicketClear"),
@@ -198,10 +201,22 @@ function normalizeSearch(value) {
     .trim();
 }
 
+function syncClientFilter() {
+  elements.client.disabled = elements.saleType.value === "SIN_CLIENTE";
+  if (elements.client.disabled) {
+    closeFilterClientSuggestions();
+    state.filterClientId = null;
+    elements.client.value = "";
+  }
+}
+
 function currentFilters() {
   const filters = {
     ticket: elements.ticket.value.trim(),
     estado: elements.status.value,
+    modulo: elements.module.value,
+    producto_id: elements.product.value,
+    tipo_venta: elements.saleType.value,
     desde: elements.from.value,
     hasta: elements.until.value
   };
@@ -231,17 +246,20 @@ function validateFilters(filters) {
     !filters.ticket
     && !filters.cliente
     && !filters.cliente_id
+    && !filters.modulo
+    && !filters.producto_id
+    && !filters.tipo_venta
     && !hasRangeValue
     && filters.estado !== "ANULADOS"
   ) {
-    return "Debes filtrar por número de ticket, cliente, un rango de fecha y hora o seleccionar solo los anulados.";
+    return "Elige un módulo, producto, tipo de venta, número, cliente, rango de fechas o «Solo anulados».";
   }
   return "";
 }
 
 function filtersEqual(first, second) {
   if (!first || !second) return false;
-  return ["ticket", "cliente", "cliente_id", "desde", "hasta", "estado"]
+  return ["ticket", "cliente", "cliente_id", "modulo", "producto_id", "tipo_venta", "desde", "hasta", "estado"]
     .every((key) => String(first[key] || "") === String(second[key] || ""));
 }
 
@@ -265,6 +283,9 @@ function filterSnapshot(filters) {
   const snapshot = {
     ticket: String(filters?.ticket || "").trim(),
     estado: String(filters?.estado || "VIGENTES").toUpperCase(),
+    modulo: String(filters?.modulo || ""),
+    producto_id: String(filters?.producto_id || ""),
+    tipo_venta: String(filters?.tipo_venta || ""),
     desde: String(filters?.desde || ""),
     hasta: String(filters?.hasta || "")
   };
@@ -344,7 +365,14 @@ function formatWeight(value) {
 }
 
 function ticketCustomerName(ticket) {
-  return ticket?.client?.name || ticket?.destination?.name || "Sin cliente registrado";
+  return ticket?.client?.name || ticket?.destination?.name
+    || (ticket?.is_public_sale ? "Venta al público" : "Sin cliente registrado");
+}
+
+function ticketCustomerDetail(ticket) {
+  if (!ticket.client) return ticket.is_public_sale ? "Sin cliente asignado" : "Sin documento";
+  const number = ticket.client.document_number || "Sin documento";
+  return ticket.is_public_sale ? `Ficha registrada · ${number}` : number;
 }
 
 function usesWholesaleTwoVariants(ticket) {
@@ -534,23 +562,29 @@ function rememberWeighingRecord(record) {
 
 function operationLabel(record) {
   const operation = String(record.operation_type || "").toUpperCase();
+  if (record.module_label) {
+    return operation === "DEVOLUCION" ? `Devolución · ${record.module_label}` : record.module_label;
+  }
   const channel = String(record.channel || "").toUpperCase();
   const operationText = operation === "DEVOLUCION" ? "Devolución" : "Despacho";
   const channelText = channel === "MINORISTA" ? "minorista" : "mayorista";
   return `${operationText} ${channelText}`;
 }
 
-function pricesHtml(record) {
+function pricesHtml(record, productId) {
   if (!record.prices?.length) {
     return '<span class="fin-management-muted">Sin precio asignado</span>';
   }
 
-  return `<div class="fin-ticket-prices">${record.prices.map((price) => `
-    <span class="fin-ticket-price-line">
+  const lines = record.prices.map((price) => {
+    const selected = productId && String(price.chicken_type?.id) === String(productId);
+    return `<span class="fin-ticket-price-line${selected ? " is-filtered" : ""}">
       <strong>${escapeHtml(price.chicken_type?.name || "Tipo de pollo")}</strong>
       <small>${escapeHtml(formatUnitPrice(price.price_kg, record.currency))} / kg</small>
-    </span>
-  `).join("")}</div>`;
+      ${selected && record.prices.length > 1 ? `<small>Subtotal ${escapeHtml(formatMoney(price.subtotal, record.currency))}</small>` : ""}
+    </span>`;
+  });
+  return `<div class="fin-ticket-prices">${lines.join("")}</div>`;
 }
 
 function statusHtml(record) {
@@ -617,10 +651,10 @@ function renderTickets(records) {
         <small>${escapeHtml(operationLabel(record))}</small>
       </td>
       <td>
-        <strong>${escapeHtml(record.client?.name || "Sin cliente registrado")}</strong>
-        <small>${escapeHtml(record.client?.document_number || "Sin documento")}</small>
+        <strong>${escapeHtml(ticketCustomerName(record))}</strong>
+        <small>${escapeHtml(ticketCustomerDetail(record))}</small>
       </td>
-      <td>${pricesHtml(record)}</td>
+      <td>${pricesHtml(record, state.appliedFilters?.producto_id)}</td>
       <td class="fin-text-right">
         <strong class="fin-table-amount ${Number(record.amount) < 0 ? "is-negative" : ""}">
           ${escapeHtml(formatMoney(record.amount, record.currency))}
@@ -1238,6 +1272,7 @@ async function loadTickets(
     setMessage(
       elements.message,
       `${state.total} ticket${state.total === 1 ? "" : "s"} encontrado${state.total === 1 ? "" : "s"}.`
+        + (state.total && filtersToApply.producto_id ? " El total de cada ticket incluye todos sus productos." : "")
     );
     markFinanceAccessReady();
 
@@ -1945,7 +1980,12 @@ function openBulkDialog() {
 
   state.selectedBulkTypeId = null;
   elements.bulkAmount.value = "";
-  elements.bulkScope.textContent = `El filtro actual contiene ${state.total} ticket${state.total === 1 ? "" : "s"} en ${state.lastPage} página${state.lastPage === 1 ? "" : "s"}.`;
+  const scope = [elements.module, elements.product, elements.saleType]
+    .filter(field => field.value)
+    .map(field => field.selectedOptions[0].textContent)
+    .join(" · ");
+  elements.bulkScope.textContent = `El filtro actual contiene ${state.total} ticket${state.total === 1 ? "" : "s"} en ${state.lastPage} página${state.lastPage === 1 ? "" : "s"}.`
+    + (scope ? ` ${scope}` : "");
   setMessage(elements.bulkMessage, "");
   renderBulkTypes();
   elements.bulkDialog.showModal();
@@ -2034,7 +2074,12 @@ elements.filters.addEventListener("submit", (event) => {
 });
 
 elements.filters.addEventListener("input", updateBulkAvailability);
-elements.status.addEventListener("change", updateBulkAvailability);
+elements.saleType.addEventListener("change", syncClientFilter);
+elements.filters.addEventListener("change", updateBulkAvailability);
+window.addEventListener("pageshow", () => {
+  syncClientFilter();
+  updateBulkAvailability();
+});
 elements.client.addEventListener("focus", () => {
   void openFilterClientSuggestions();
 });
@@ -2105,6 +2150,7 @@ document.addEventListener("pointerdown", (event) => {
 });
 elements.clear.addEventListener("click", () => {
   elements.filters.reset();
+  syncClientFilter();
   resetResults();
 });
 elements.previous.addEventListener("click", () => {

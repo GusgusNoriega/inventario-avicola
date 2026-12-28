@@ -1795,8 +1795,8 @@ body.fin-page {
   padding: 21px;
 }
 
-.fin-ticket-filters {
-  grid-template-columns: repeat(6, minmax(120px, 1fr));
+@media (max-width: 1300px) {
+  .fin-ticket-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 .fin-ticket-filter-combobox {
@@ -1928,6 +1928,10 @@ body.fin-page {
   padding-top: 7px;
   border-top: 1px solid rgba(61, 80, 105, .5);
 }
+
+.fin-ticket-price-line.is-filtered { border-color: var(--fin-blue); }
+.fin-ticket-price-line.is-filtered strong,
+.fin-ticket-price-line.is-filtered small:last-child { color: var(--fin-blue); }
 
 .fin-ticket-actions {
   min-width: 220px;

@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Finance;
 
 use App\Models\TipoPollo;
+use Closure;
 use Illuminate\Validation\Rule;
 
 class BulkAdjustFinancialTicketPricesRequest extends ListFinancialTicketsRequest
@@ -18,6 +19,11 @@ class BulkAdjustFinancialTicketPricesRequest extends ListFinancialTicketsRequest
             'tipo_pollo_id' => [
                 'required',
                 'integer',
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    if ($this->filled('producto_id') && (int) $value !== (int) $this->input('producto_id')) {
+                        $fail('El ajuste solo puede aplicarse al producto filtrado.');
+                    }
+                },
                 Rule::exists('tipos_pollo', 'id')
                     ->where(fn ($query) => $query->where('estado', TipoPollo::STATUS_ACTIVE)),
             ],

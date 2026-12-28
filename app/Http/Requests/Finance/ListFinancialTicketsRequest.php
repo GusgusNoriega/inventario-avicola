@@ -4,6 +4,7 @@ namespace App\Http\Requests\Finance;
 
 use App\Models\Tercero;
 use App\Models\TerceroRole;
+use App\Services\FinancialTicketFilters;
 use Closure;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +17,9 @@ class ListFinancialTicketsRequest extends FinancialFormRequest
     {
         return [
             'ticket' => ['nullable', 'string', 'max:40'],
+            'modulo' => ['nullable', 'string', Rule::in(array_keys(FinancialTicketFilters::MODULES))],
+            'producto_id' => ['bail', 'nullable', 'integer', 'min:1', Rule::exists('tipos_pollo', 'id')],
+            'tipo_venta' => ['nullable', 'string', Rule::in(array_keys(FinancialTicketFilters::SALE_TYPES))],
             'cliente' => [
                 'nullable',
                 'string',
@@ -64,6 +68,10 @@ class ListFinancialTicketsRequest extends FinancialFormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
+            if ($this->input('tipo_venta') === 'SIN_CLIENTE' && $this->anyFilled(['cliente', 'cliente_id'])) {
+                $validator->errors()->add('tipo_venta', 'Borra el cliente para consultar las ventas sin cliente asignado.');
+            }
+
             if ($this->filled('cliente') && $this->filled('cliente_id')) {
                 $validator->errors()->add(
                     'cliente',
@@ -98,12 +106,13 @@ class ListFinancialTicketsRequest extends FinancialFormRequest
                 ! $this->filled('ticket')
                 && ! $this->filled('cliente')
                 && ! $this->filled('cliente_id')
+                && ! $this->anyFilled(['modulo', 'producto_id', 'tipo_venta'])
                 && ! ($this->filled('desde') && $this->filled('hasta'))
                 && $this->input('estado') !== 'ANULADOS'
             ) {
                 $validator->errors()->add(
                     'filtros',
-                    'Debes filtrar por número de ticket, cliente, un rango completo de fecha y hora o seleccionar solo los anulados.',
+                    'Filtra por ticket, cliente, módulo, producto, tipo de venta, rango de fechas o solo anulados.',
                 );
             }
         });
@@ -136,6 +145,9 @@ class ListFinancialTicketsRequest extends FinancialFormRequest
             'hasta.date_format' => 'La fecha y hora final no tiene un formato válido.',
             'hasta.after_or_equal' => 'La fecha y hora final debe ser igual o posterior a la inicial.',
             'estado.in' => 'Selecciona un estado de ticket válido.',
+            'modulo.in' => 'Selecciona un módulo válido.',
+            'producto_id.exists' => 'Selecciona un producto del catálogo.',
+            'tipo_venta.in' => 'Selecciona un tipo de venta válido.',
         ];
     }
 }
